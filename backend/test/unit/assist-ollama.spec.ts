@@ -1,9 +1,12 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { SuggestionInput } from '../../src/assist/providers/assist-providers';
 import { ollamaSuggestionProvider, type OllamaRequest, type OllamaTransport } from '../../src/assist/providers/ollama-suggestion';
 
 /** Connecteur Ollama (analyse locale), sur un transport simulé : aucun appel réseau. */
 describe('ollamaSuggestionProvider', () => {
-  const CONFIG = { url: 'http://ljj-ollama:11434', model: 'qwen3:4b' };
+  const CONFIG = { url: 'http://ljj-ollama:11434', model: 'qwen3:4b', caFile: null };
   const INPUT: SuggestionInput = {
     text: 'La photocopieuse du premier étage est en panne depuis ce matin.',
     categories: [
@@ -120,6 +123,56 @@ describe('ollamaSuggestionProvider', () => {
     });
     const error = (await ollamaSuggestionProvider(CONFIG, transport).suggest(INPUT, new AbortController().signal).catch((e: Error) => e)) as Error;
     expect(error.message).toBe('Appel au modèle impossible');
+  });
+
+  describe('certificat de l’autorité interne (ASSIST_OLLAMA_CA_FILE)', () => {
+    // Certificat fictif écrit pour le test : jamais le certificat réel du serveur.
+    const FAKE_CA = '-----BEGIN CERTIFICATE-----\nCERTIFICAT FICTIF DE TEST\n-----END CERTIFICATE-----\n';
+    const HTTPS = { url: 'https://ollama.ecole.fr', model: 'qwen3:4b' };
+    let dir: string;
+
+    beforeAll(async () => {
+      dir = await mkdtemp(join(tmpdir(), 'ollama-ca-'));
+    });
+
+    afterAll(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it('sans certificat configuré : aucune autorité supplémentaire transmise au transport', async () => {
+      const transport = reply(200, ANSWER);
+      await ollamaSuggestionProvider(CONFIG, transport).suggest(INPUT, new AbortController().signal);
+      expect(transport.mock.calls[0]![0]).not.toHaveProperty('ca');
+    });
+
+    it('transmet le contenu du certificat au transport, relu à chaque appel', async () => {
+      const caFile = join(dir, 'root.crt');
+      const transport = reply(200, ANSWER);
+      const provider = ollamaSuggestionProvider({ ...HTTPS, caFile }, transport);
+
+      await writeFile(caFile, FAKE_CA);
+      await expect(provider.suggest(INPUT, new AbortController().signal)).resolves.toEqual(ANSWER);
+      // Certificat renouvelé par l'autorité interne : pris en compte sans redémarrer l'API.
+      await writeFile(caFile, `${FAKE_CA}# renouvelé\n`);
+      await provider.suggest(INPUT, new AbortController().signal);
+
+      expect(transport.mock.calls.map(([request]) => request.ca)).toEqual([FAKE_CA, `${FAKE_CA}# renouvelé\n`]);
+      expect(transport.mock.calls[0]![0].url.href).toBe('https://ollama.ecole.fr/api/chat');
+    });
+
+    it('certificat illisible : erreur générique sans chemin ni contenu, aucun appel réseau', async () => {
+      const transport = reply(200, ANSWER);
+      const caFile = join(dir, 'secret-absent.crt');
+      const error = (await ollamaSuggestionProvider({ ...HTTPS, caFile }, transport)
+        .suggest(INPUT, new AbortController().signal)
+        .catch((e: unknown) => e)) as Error;
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe('Certificat du serveur de modèle illisible');
+      expect(error.message).not.toContain('secret-absent');
+      expect(error.message).not.toContain(dir);
+      expect(transport).not.toHaveBeenCalled();
+    });
   });
 
   it('respecte l’annulation : rien n’est envoyé si le délai est déjà écoulé', async () => {

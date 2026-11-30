@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { AssistConfig } from '../../config/config';
 import type { SuggestionInput, SuggestionProvider } from './assist-providers';
 import { nodeTransport, type WhisperRequest, type WhisperResponse } from './whisper-transcription';
@@ -115,6 +116,17 @@ export function ollamaSuggestionProvider(config: OllamaConfig, transport: Ollama
     name: 'ollama',
     async suggest(input, signal) {
       if (signal.aborted) throw signal.reason;
+      // Autorité interne (ASSIST_OLLAMA_CA_FILE), relue à chaque appel comme pour Whisper : un
+      // certificat renouvelé est pris en compte sans redémarrage. Pour cet appel, elle remplace les
+      // autorités reconnues par défaut (option `ca` de Node) ; la vérification n'est jamais désactivée.
+      let ca: string | undefined;
+      if (config.caFile) {
+        try {
+          ca = await readFile(config.caFile, 'utf8');
+        } catch {
+          throw new Error('Certificat du serveur de modèle illisible');
+        }
+      }
       const body = Buffer.from(
         JSON.stringify({
           model: config.model,
@@ -132,7 +144,7 @@ export function ollamaSuggestionProvider(config: OllamaConfig, transport: Ollama
       const headers = { 'content-type': 'application/json', 'content-length': String(body.length) };
       let response: WhisperResponse;
       try {
-        response = await transport({ url, headers, body, signal });
+        response = await transport({ url, headers, body, signal, ...(ca ? { ca } : {}) });
       } catch {
         // Délai dépassé : la raison de l'annulation remonte telle quelle (journal « délai dépassé »).
         if (signal.aborted) throw signal.reason;

@@ -47,7 +47,7 @@ const ANSWER = {
   missing: [],
   sourceIds: ['g1'],
 };
-const OLLAMA = { url: 'http://ljj-ollama:11434', model: 'qwen3:4b' };
+const OLLAMA = { url: 'http://ljj-ollama:11434', model: 'qwen3:4b', caFile: null };
 
 /** Repli réellement câblé par la fabrique pour ASSIST_SUGGESTION_PROVIDER=ollama. */
 function rulesFallback(): SuggestionProvider {
@@ -59,6 +59,7 @@ function rulesFallback(): SuggestionProvider {
     NODE_ENV: 'production',
     ASSIST_SUGGESTION_PROVIDER: 'ollama',
     ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr',
+    ASSIST_OLLAMA_CA_FILE: '/caddy/root.crt',
   });
   const fallback = suggestionProviderFor(config.assist)?.fallback;
   if (!fallback) throw new Error('aucun repli câblé pour ollama');
