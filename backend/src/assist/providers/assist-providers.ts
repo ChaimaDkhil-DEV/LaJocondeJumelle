@@ -44,6 +44,12 @@ export interface SuggestionInput {
 export interface SuggestionProvider {
   readonly name: string;
   suggest(input: SuggestionInput, signal: AbortSignal): Promise<unknown>;
+  /**
+   * Fournisseur de repli, appelé une seule fois par AssistService si celui-ci échoue (erreur,
+   * réponse illisible, délai dépassé), avec son propre délai ; sa réponse passe aussi par
+   * `sanitizeSuggestion`. Seul `ollama` en a un : le moteur `rules`, local et sans réseau.
+   */
+  readonly fallback?: SuggestionProvider;
 }
 
 export const TRANSCRIPTION_PROVIDER = Symbol('TRANSCRIPTION_PROVIDER');
@@ -65,13 +71,19 @@ export function transcriptionProviderFor(config: AssistConfig): TranscriptionPro
   return { name: 'demo', transcribe: (_input, signal) => abortable(signal, () => text) };
 }
 
+/** Propositions par règles (spec 010, US5) : moteur de `demo`, déterministe et local, permis en production. */
+function rulesSuggestionProvider(): SuggestionProvider {
+  return { name: 'rules', suggest: (input, signal) => abortable(signal, () => demoSuggest(input)) };
+}
+
 export function suggestionProviderFor(config: AssistConfig): SuggestionProvider | null {
   // Connecteur réel (spec 010) : configuration complète garantie par loadConfig.
   if (config.suggestionProvider === 'claude' && config.claude) return claudeSuggestionProvider(config.claude);
-  // Modèle auto-hébergé : configuration complète garantie par loadConfig.
-  if (config.suggestionProvider === 'ollama' && config.ollama) return ollamaSuggestionProvider(config.ollama);
-  // Propositions par règles (spec 010, US5) : moteur de `demo`, déterministe et local, permis en production.
-  if (config.suggestionProvider === 'rules') return { name: 'rules', suggest: (input, signal) => abortable(signal, () => demoSuggest(input)) };
+  // Modèle auto-hébergé : configuration complète garantie par loadConfig ; repli sur les règles s'il échoue.
+  if (config.suggestionProvider === 'ollama' && config.ollama) {
+    return { ...ollamaSuggestionProvider(config.ollama), fallback: rulesSuggestionProvider() };
+  }
+  if (config.suggestionProvider === 'rules') return rulesSuggestionProvider();
   if (config.suggestionProvider !== 'demo') return null;
   return { name: 'demo', suggest: (input, signal) => abortable(signal, () => demoSuggest(input)) };
 }
