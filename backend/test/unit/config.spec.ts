@@ -300,20 +300,69 @@ describe('loadConfig — assistance IA (009, FR-019, FR-020)', () => {
   it('connecteur Ollama : adresse et modèle par défaut, adresse http(s) valide, https en production', () => {
     const base = { ...valid, ASSIST_SUGGESTION_PROVIDER: 'ollama' };
     expect(loadConfig(base).assist.suggestionProvider).toBe('ollama');
-    expect(loadConfig(base).assist.ollama).toEqual({ url: 'http://ljj-ollama:11434', model: 'qwen3:4b' });
-    expect(loadConfig({ ...base, ASSIST_OLLAMA_URL: '  ', ASSIST_OLLAMA_MODEL: '  ' }).assist.ollama).toEqual({ url: 'http://ljj-ollama:11434', model: 'qwen3:4b' });
+    expect(loadConfig(base).assist.ollama).toEqual({ url: 'http://ljj-ollama:11434', model: 'qwen3:4b', caFile: null });
+    expect(loadConfig({ ...base, ASSIST_OLLAMA_URL: '  ', ASSIST_OLLAMA_MODEL: '  ' }).assist.ollama).toEqual({
+      url: 'http://ljj-ollama:11434',
+      model: 'qwen3:4b',
+      caFile: null,
+    });
     expect(loadConfig({ ...base, ASSIST_OLLAMA_URL: ' http://localhost:11434/ ', ASSIST_OLLAMA_MODEL: ' qwen3:8b ' }).assist.ollama).toEqual({
       url: 'http://localhost:11434',
       model: 'qwen3:8b',
+      caFile: null,
     });
     for (const url of ['pas une url', 'ftp://ollama.ecole.fr']) {
       expect(() => loadConfig({ ...base, ASSIST_OLLAMA_URL: url })).toThrow(/ASSIST_OLLAMA_URL/);
     }
     // Échanges chiffrés exigés en production (constitution, principe IV) : l'adresse par défaut ne suffit pas.
     expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/https/);
-    expect(loadConfig({ ...base, NODE_ENV: 'production', ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr' }).assist.ollama?.url).toBe('https://ollama.ecole.fr');
+    expect(
+      loadConfig({ ...base, NODE_ENV: 'production', ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr', ASSIST_OLLAMA_CA_FILE: '/caddy/root.crt' }).assist.ollama?.url,
+    ).toBe('https://ollama.ecole.fr');
     // Sans le connecteur choisi, la configuration éventuelle n'est pas retenue.
     expect(loadConfig({ ...valid, ASSIST_OLLAMA_URL: 'http://localhost:11434' }).assist.ollama).toBeNull();
+  });
+
+  it('connecteur Ollama : certificat de l’autorité interne (ASSIST_OLLAMA_CA_FILE), facultatif hors production, nettoyé', () => {
+    const base = { ...valid, ASSIST_SUGGESTION_PROVIDER: 'ollama' };
+    expect(loadConfig(base).assist.ollama?.caFile).toBeNull();
+    expect(loadConfig({ ...base, ASSIST_OLLAMA_CA_FILE: '   ' }).assist.ollama?.caFile).toBeNull();
+    expect(loadConfig({ ...base, ASSIST_OLLAMA_CA_FILE: ' /caddy/root.crt ' }).assist.ollama?.caFile).toBe('/caddy/root.crt');
+    // Sans le connecteur choisi, le chemin éventuel n'est pas retenu.
+    expect(loadConfig({ ...valid, ASSIST_OLLAMA_CA_FILE: '/caddy/root.crt' }).assist.ollama).toBeNull();
+  });
+
+  it('connecteur Ollama en production : https et certificat de l’autorité interne exigés', () => {
+    const production = { ...valid, NODE_ENV: 'production', ASSIST_SUGGESTION_PROVIDER: 'ollama', ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr' };
+    // Certificat absent ou vide : refus au démarrage.
+    expect(() => loadConfig(production)).toThrow(/ASSIST_OLLAMA_CA_FILE/);
+    expect(() => loadConfig({ ...production, ASSIST_OLLAMA_CA_FILE: '  ' })).toThrow(/ASSIST_OLLAMA_CA_FILE/);
+    // Le certificat ne dispense pas de https.
+    expect(() => loadConfig({ ...production, ASSIST_OLLAMA_URL: 'http://ljj-ollama:11434', ASSIST_OLLAMA_CA_FILE: '/caddy/root.crt' })).toThrow(/https/);
+    // Configuration complète : adresse https et chemin nettoyé.
+    expect(loadConfig({ ...production, ASSIST_OLLAMA_CA_FILE: ' /caddy/root.crt ' }).assist.ollama).toEqual({
+      url: 'https://ollama.ecole.fr',
+      model: 'qwen3:4b',
+      caFile: '/caddy/root.crt',
+    });
+  });
+
+  it('connecteur Ollama : les erreurs ne citent ni l’adresse ni le chemin du certificat', () => {
+    const production = { ...valid, NODE_ENV: 'production', ASSIST_SUGGESTION_PROVIDER: 'ollama' };
+    const messageOf = (env: NodeJS.ProcessEnv): string => {
+      try {
+        loadConfig(env);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      throw new Error('configuration acceptée');
+    };
+    const messages = [
+      messageOf({ ...production, ASSIST_OLLAMA_URL: 'http://serveur-secret.interne:11434', ASSIST_OLLAMA_CA_FILE: '/chemin/secret/root.crt' }),
+      messageOf({ ...production, ASSIST_OLLAMA_URL: 'https://serveur-secret.interne' }),
+      messageOf({ ...valid, ASSIST_SUGGESTION_PROVIDER: 'ollama', ASSIST_OLLAMA_URL: 'ftp://serveur-secret.interne', ASSIST_OLLAMA_CA_FILE: '/chemin/secret/root.crt' }),
+    ];
+    for (const message of messages) expect(message).not.toMatch(/secret/);
   });
 
   it('langue de transcription Whisper : français par défaut, code de langue ou « auto » (détection)', () => {
