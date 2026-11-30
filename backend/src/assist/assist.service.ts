@@ -19,6 +19,7 @@ import { SimilarRequestsService, type SimilarRequest } from './similar-requests.
 import {
   SUGGESTION_PROVIDER,
   TRANSCRIPTION_PROVIDER,
+  type SuggestionInput,
   type SuggestionProvider,
   type TranscriptionProvider,
 } from './providers/assist-providers';
@@ -118,17 +119,12 @@ export class AssistService {
       this.similarRequests.find(user, text),
     ]);
     const started = Date.now();
-    const raw = await this.callProvider('Propositions', provider.name, this.config.assist.timeoutMs, (signal) =>
-      provider.suggest(
-        {
-          text,
-          categories,
-          guidelines: found.map(({ id, title, body, categoryId }) => ({ id, title, body, categoryId })),
-          similar: similar.map(({ title, categoryName, priority }) => ({ title, categoryName, priority })),
-        },
-        signal,
-      ),
-    );
+    const { raw, used } = await this.suggestWithFallback(provider, {
+      text,
+      categories,
+      guidelines: found.map(({ id, title, body, categoryId }) => ({ id, title, body, categoryId })),
+      similar: similar.map(({ title, categoryName, priority }) => ({ title, categoryName, priority })),
+    });
 
     const sanitized = sanitizeSuggestion(raw, {
       categoryIds: categories.map((c) => c.id),
@@ -140,7 +136,7 @@ export class AssistService {
     let suggestion: CleanSuggestion | null = sanitized.suggestion;
     if (chosen) suggestion = { missing: [], sourceIds: [], ...suggestion, categoryId: chosen.id };
     this.logger.log(
-      `Propositions (fournisseur ${provider.name}, ${Date.now() - started} ms, ${found.length} consigne(s), ${discarded} champ(s) écarté(s))`,
+      `Propositions (fournisseur ${used}, ${Date.now() - started} ms, ${found.length} consigne(s), ${discarded} champ(s) écarté(s))`,
     );
 
     const sources = found
@@ -201,6 +197,24 @@ export class AssistService {
     } finally {
       await rm(temp.path, { force: true });
       if (converted) await rm(converted, { force: true });
+    }
+  }
+
+  /**
+   * Propositions du fournisseur ; s'il échoue (erreur, réponse illisible, délai dépassé) et déclare
+   * un repli, un seul appel du repli, avec un délai et un signal neufs : le signal annulé du premier
+   * appel ne l'empêche pas. Aucune nouvelle tentative au-delà. `used` : fournisseur qui a répondu.
+   */
+  private async suggestWithFallback(provider: SuggestionProvider, input: SuggestionInput): Promise<{ raw: unknown; used: string }> {
+    const { timeoutMs } = this.config.assist;
+    try {
+      return { raw: await this.callProvider('Propositions', provider.name, timeoutMs, (signal) => provider.suggest(input, signal)), used: provider.name };
+    } catch (error) {
+      const fallback = provider.fallback;
+      if (!fallback) throw error;
+      this.logger.warn(`Propositions : repli sur le fournisseur ${fallback.name} après l'échec de ${provider.name}`);
+      const raw = await this.callProvider('Propositions', fallback.name, timeoutMs, (signal) => fallback.suggest(input, signal));
+      return { raw, used: `${fallback.name} (repli après ${provider.name})` };
     }
   }
 

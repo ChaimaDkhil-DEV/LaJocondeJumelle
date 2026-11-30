@@ -40,6 +40,28 @@ describe('fournisseurs de l’assistance', () => {
     expect(transcriptionProviderFor(config.assist)).toBeNull();
   });
 
+  it('ollama : repli sur le moteur rules (demoSuggest), utilisable avec un signal neuf', async () => {
+    const config = loadConfig({ ...env, ASSIST_SUGGESTION_PROVIDER: 'ollama', ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr' });
+    const fallback = suggestionProviderFor(config.assist)?.fallback;
+    expect(fallback?.name).toBe('rules');
+    expect(fallback?.fallback).toBeUndefined();
+    await expect(fallback!.suggest(INPUT, new AbortController().signal)).resolves.toEqual(demoSuggest(INPUT));
+  });
+
+  it.each([
+    ['rules', {}],
+    ['claude', { ANTHROPIC_API_KEY: 'sk-ant-test' }],
+    ['demo', { NODE_ENV: 'development' }],
+  ])('%s : aucun repli', (name, extra) => {
+    const provider = suggestionProviderFor(loadConfig({ ...env, ASSIST_SUGGESTION_PROVIDER: name, ...extra }).assist);
+    expect(provider?.name).toBe(name);
+    expect(provider?.fallback).toBeUndefined();
+  });
+
+  it('disabled : aucun fournisseur', () => {
+    expect(suggestionProviderFor(loadConfig({ ...env, ASSIST_SUGGESTION_PROVIDER: 'disabled' }).assist)).toBeNull();
+  });
+
   it('rules ne fournit aucune transcription', () => {
     expect(transcriptionProviderFor(loadConfig({ ...env, ASSIST_SUGGESTION_PROVIDER: 'rules' }).assist)).toBeNull();
   });
