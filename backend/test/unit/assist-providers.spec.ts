@@ -34,14 +34,14 @@ describe('fournisseurs de l’assistance', () => {
   });
 
   it('ollama : connecteur local nommé « ollama », utilisable en production avec une adresse https', () => {
-    const config = loadConfig({ ...env, ASSIST_SUGGESTION_PROVIDER: 'ollama', ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr' });
+    const config = loadConfig({ ...env, ASSIST_SUGGESTION_PROVIDER: 'ollama', ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr', ASSIST_OLLAMA_CA_FILE: '/caddy/root.crt' });
     expect(suggestionProviderFor(config.assist)?.name).toBe('ollama');
     // La transcription reste celle configurée à part (Whisper ou rien) : aucune transcription liée à Ollama.
     expect(transcriptionProviderFor(config.assist)).toBeNull();
   });
 
   it('ollama : repli sur le moteur rules (demoSuggest), utilisable avec un signal neuf', async () => {
-    const config = loadConfig({ ...env, ASSIST_SUGGESTION_PROVIDER: 'ollama', ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr' });
+    const config = loadConfig({ ...env, ASSIST_SUGGESTION_PROVIDER: 'ollama', ASSIST_OLLAMA_URL: 'https://ollama.ecole.fr', ASSIST_OLLAMA_CA_FILE: '/caddy/root.crt' });
     const fallback = suggestionProviderFor(config.assist)?.fallback;
     expect(fallback?.name).toBe('rules');
     expect(fallback?.fallback).toBeUndefined();

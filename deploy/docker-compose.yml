@@ -75,6 +75,10 @@ services:
       ASSIST_WHISPER_LANGUAGE: ${ASSIST_WHISPER_LANGUAGE:-}
       ASSIST_WHISPER_API_KEY: ${ASSIST_WHISPER_API_KEY:-}
       ASSIST_WHISPER_CA_FILE: ${ASSIST_WHISPER_CA_FILE:-/caddy-ca/root.crt}
+      # Ollama : certificat racine Caddy partagé en lecture seule.
+      ASSIST_OLLAMA_URL: ${ASSIST_OLLAMA_URL:-}
+      ASSIST_OLLAMA_MODEL: ${ASSIST_OLLAMA_MODEL:-}
+      ASSIST_OLLAMA_CA_FILE: ${ASSIST_OLLAMA_CA_FILE:-/caddy-ca/root.crt}
       # Connecteur Claude (service payant, décision de l'établissement requise) : clé jamais commitée.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ASSIST_CLAUDE_MODEL: ${ASSIST_CLAUDE_MODEL:-}

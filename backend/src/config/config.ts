@@ -105,8 +105,11 @@ export interface AssistConfig {
   demoTranscript: string | null;
   /** Connecteur Claude (`claude` seulement) : clé secrète et modèle. */
   claude: { apiKey: string; model: string } | null;
-  /** Connecteur Ollama auto-hébergé (`ollama` seulement) : adresse du serveur et modèle. */
-  ollama: { url: string; model: string } | null;
+  /**
+   * Connecteur Ollama auto-hébergé (`ollama` seulement) : adresse du serveur, modèle et chemin du
+   * certificat de l'autorité interne (Caddy) qui le signe, lu à chaque appel ; exigé en production.
+   */
+  ollama: { url: string; model: string; caFile: string | null } | null;
   /**
    * Connecteur Whisper auto-hébergé (`whisper` seulement) : adresse, modèle, clé facultative et
    * certificat d'autorité supplémentaire (autorité interne de Caddy, spec 010 R11), lu à chaque appel.
@@ -196,7 +199,12 @@ function parseOllama(env: NodeJS.ProcessEnv, isProduction: boolean): AssistConfi
   if (isProduction && url.protocol !== 'https:') {
     throw new ConfigError('ASSIST_OLLAMA_URL doit utiliser https en production');
   }
-  return { url: raw.replace(/\/+$/, ''), model: trimmed(env.ASSIST_OLLAMA_MODEL) ?? DEFAULT_OLLAMA_MODEL };
+  // Serveur interne derrière l'autorité de Caddy : son certificat est vérifié, jamais ignoré.
+  const caFile = trimmed(env.ASSIST_OLLAMA_CA_FILE);
+  if (isProduction && !caFile) {
+    throw new ConfigError('ASSIST_OLLAMA_CA_FILE (certificat de l’autorité interne) est obligatoire en production avec ASSIST_SUGGESTION_PROVIDER=ollama');
+  }
+  return { url: raw.replace(/\/+$/, ''), model: trimmed(env.ASSIST_OLLAMA_MODEL) ?? DEFAULT_OLLAMA_MODEL, caFile };
 }
 
 /** Langue de transcription : code ISO 639-1 (`fr`, `ar`, `en`…) ou `auto` (détection, renvoyé `null`). */
