@@ -29,7 +29,102 @@ function stats(rows: Array<Record<string, number>>, col: string): { max: number;
 }
 const f1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—');
 
-for (const run of process.argv.slice(2)) {
+const readJson = (path: string): Record<string, unknown> | null => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null);
+const AUDIO_TRENDS = ['5s_webm', '5s_mp4', '15s_webm', '15s_mp4', '60s_webm', '60s_mp4'].map((k) => `upload_ok_${k}`);
+
+/**
+ * Attente en file estimée : latence d'upload acceptée moins celle du même fichier sans charge (run BASELINE),
+ * moyenne pondérée par le nombre d'uploads de chaque fichier. Estimation : l'API n'expose pas le temps d'attente.
+ */
+function queueWait(summary: { metrics: Record<string, { values: Values }> }, baseline: typeof summary | null): { p50: number; p95: number } {
+  if (!baseline) return { p50: NaN, p95: NaN };
+  let n = 0;
+  let p50 = 0;
+  let p95 = 0;
+  for (const name of AUDIO_TRENDS) {
+    const v = metric(summary, name);
+    const b = metric(baseline, name);
+    if (!v.count || b.med === undefined) continue;
+    n += v.count;
+    p50 += v.count * Math.max(0, v.med - b.med);
+    p95 += v.count * Math.max(0, v['p(95)'] - b.med);
+  }
+  return n ? { p50: p50 / n, p95: p95 / n } : { p50: NaN, p95: NaN };
+}
+
+/** Tableau comparatif, une colonne par run : `--compare <RUN_ID> ...` (BASELINE=<run sans charge> pour l'attente). */
+function compare(runs: string[]): void {
+  const baseline = process.env.BASELINE ? (readJson(join(R, `${process.env.BASELINE}.json`)) as never) : null;
+  const rows: Array<[string, (run: string) => string]> = [];
+  const data = new Map(
+    runs.map((run) => {
+      const summary = readJson(join(R, `${run}.json`)) as { metrics: Record<string, { values: Values }>; state?: { testRunDurationMs?: number } };
+      const verify = (readJson(join(R, `${run}-verify.json`)) ?? {}) as Record<string, number | null>;
+      const api = (readJson(join(R, `${run}-api.json`)) ?? {}) as Record<string, number>;
+      const sys = csv(join(R, `${run}-sys.csv`)).map((r) => ({ ...r, conv: (r.ffmpeg_procs || 0) + (r.ffprobe_procs || 0) }));
+      const db = csv(join(R, `${run}-db.csv`));
+      return [run, { summary, verify, api, sys, db }] as const;
+    }),
+  );
+  const get = (run: string) => data.get(run)!;
+  const count = (run: string, name: string) => metric(get(run).summary, name).count ?? 0;
+  const attempts = (run: string) =>
+    ['attempt_2xx', 'attempt_503', 'attempt_5xx_other', 'attempt_429', 'attempt_net', 'attempt_other'].reduce((s, k) => s + count(run, k), 0);
+  const share = (run: string, name: string) => {
+    const total = attempts(run);
+    return total ? `${((count(run, name) / total) * 100).toFixed(1)} % (${count(run, name)})` : '—';
+  };
+  const durationS = (run: string) => (get(run).summary.state?.testRunDurationMs ?? 0) / 1000;
+
+  rows.push(['Messages commencés / tentatives d’envoi', (r) => `${count(r, 'messages_started')} / ${attempts(r)}`]);
+  rows.push(['Tentatives 2xx', (r) => share(r, 'attempt_2xx')]);
+  rows.push(['Tentatives 503 VOICE_BUSY', (r) => share(r, 'attempt_503')]);
+  rows.push(['Tentatives 500 (et autres 5xx)', (r) => share(r, 'attempt_5xx_other')]);
+  rows.push(['Tentatives coupées (statut 0)', (r) => share(r, 'attempt_net')]);
+  rows.push(['Tentatives 429 / autres 4xx', (r) => `${count(r, 'attempt_429')} / ${count(r, 'attempt_other')}`]);
+  rows.push(['Connexions refusées 429 / réussies', (r) => `${count(r, 'login_429')} / ${count(r, 'login_2xx')}`]);
+  rows.push(['Nouvelles tentatives du client', (r) => String(count(r, 'retries'))]);
+  rows.push([
+    '**Vocaux délivrés** (en base, intacts, relus par le destinataire)',
+    (r) => {
+      const v = get(r).verify;
+      return v.deliveredRate === null || v.deliveredRate === undefined ? '—' : `**${(Number(v.deliveredRate) * 100).toFixed(1)} %** (${v.delivered}/${v.messagesStarted})`;
+    },
+  ]);
+  rows.push(['Envois acceptés p50 / p95 / p99', (r) => {
+    const s = metric(get(r).summary, 'send_duration');
+    return `${ms(s.med)} / ${ms(s['p(95)'])} / ${ms(s['p(99)'])}`;
+  }]);
+  rows.push(['Délai de délivrance p50 / p95 (nouvelles tentatives comprises)', (r) => {
+    const s = metric(get(r).summary, 'delivery_duration');
+    return `${ms(s.med)} / ${ms(s['p(95)'])}`;
+  }]);
+  rows.push(['Attente en file estimée p50 / p95', (r) => {
+    const w = queueWait(get(r).summary, baseline);
+    return `${ms(w.p50)} / ${ms(w.p95)}`;
+  }]);
+  rows.push(['Vocaux délivrés par seconde', (r) => (durationS(r) ? (Number(get(r).verify.delivered ?? 0) / durationS(r)).toFixed(2) : '—')]);
+  rows.push(['CPU machine moy. / max', (r) => `${f1(stats(get(r).sys, 'cpu_total_pct').avg)} % / ${f1(stats(get(r).sys, 'cpu_total_pct').max)} %`]);
+  rows.push(['ffmpeg max / ffmpeg + ffprobe max (même relevé)', (r) => `${f1(stats(get(r).sys, 'ffmpeg_procs').max)} / ${f1(stats(get(r).sys, 'conv').max)}`]);
+  rows.push(['Connexions PostgreSQL max (actives max)', (r) => `${f1(stats(get(r).db, 'conn_total').max)} (${f1(stats(get(r).db, 'conn_active').max)})`]);
+  rows.push(['Pool Prisma : attente expirée / transaction expirée', (r) => {
+    const a = get(r).api;
+    return a.errors === undefined ? '—' : `${a.poolWaitTimeout} / ${a.txExpired}`;
+  }]);
+  rows.push(['Perdus / doublons / corrompus', (r) => {
+    const v = get(r).verify;
+    return `${v.lost ?? '—'} / ${v.duplicates ?? '—'} / ${v.corrupted ?? '—'}`;
+  }]);
+
+  console.log(`| Mesure | ${runs.join(' | ')} |`);
+  console.log(`|---|${runs.map(() => '---').join('|')}|`);
+  for (const [label, cell] of rows) console.log(`| ${label} | ${runs.map(cell).join(' | ')} |`);
+}
+
+const args = process.argv.slice(2);
+if (args[0] === '--compare') compare(args.slice(1));
+
+for (const run of args[0] === '--compare' ? [] : args) {
   const summary = JSON.parse(readFileSync(join(R, `${run}.json`), 'utf8'));
   const verify = existsSync(join(R, `${run}-verify.json`)) ? JSON.parse(readFileSync(join(R, `${run}-verify.json`), 'utf8')) : {};
   const sys = csv(join(R, `${run}-sys.csv`));

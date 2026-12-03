@@ -6,8 +6,15 @@
  * réponse ; sur un échantillon (VERIFY_RATE), le destinataire relit la demande et télécharge le vocal converti.
  *
  * Usage : k6 run -e SCENARIO=smoke1 load-tests/voice.js   (voir REPORT.md, « Relancer les tests »)
- * Variables : SCENARIO (smoke1|smoke5|ramp|spike|endurance|breakpoint), BASE_URL (défaut http://localhost:3002),
+ * Variables : SCENARIO (smoke1|smoke5|ramp|spike|endurance|capacity|breakpoint), BASE_URL (défaut http://localhost:3002),
  * ORIGIN (défaut http://localhost:5173, en-tête CSRF exigé par l'API), VERIFY_RATE (défaut 0.1), RUN_ID.
+ *
+ * Nouvelles tentatives du client (RETRY=1 ; RETRY=0, défaut : comportement d'origine, une seule tentative) :
+ * modèle de la boîte d'envoi du navigateur (frontend/src/features/outbox). Un message logique garde son clientId ;
+ * après un échec passager (statut 0 ou ≥ 500, comme isRetryableError), l'utilisateur clique « Réessayer » :
+ * attente d'au moins Retry-After (sinon RETRY_BASE_S, défaut 5 s), plus un délai humain aléatoire de 0 à
+ * RETRY_HUMAN_S (défaut 20 s) ; le vocal est téléversé de nouveau, la demande recréée avec le même clientId.
+ * Au plus RETRY_MAX (défaut 3) nouvelles tentatives. Un VU qui réessaie ne commence pas de nouveau message.
  */
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
@@ -20,6 +27,13 @@ const SCENARIO = __ENV.SCENARIO || 'smoke1';
 const RUN_ID = __ENV.RUN_ID || `${SCENARIO}-${Date.now()}`;
 const VERIFY_RATE = Number(__ENV.VERIFY_RATE || 0.1);
 const SPIKE_DELAY_S = Number(__ENV.SPIKE_DELAY_S || 90);
+const RETRY = __ENV.RETRY === '1';
+const RETRY_MAX = Number(__ENV.RETRY_MAX || 3);
+const RETRY_BASE_S = Number(__ENV.RETRY_BASE_S || 5);
+const RETRY_HUMAN_S = Number(__ENV.RETRY_HUMAN_S || 20);
+// Avec nouvelles tentatives, un message en cours à la fin du scénario doit pouvoir aller au bout de ses essais
+// (jusqu'à 3 × 30 s d'attente) : sinon il serait compté non délivré à cause de l'arrêt du test.
+const GRACE = RETRY ? '240s' : '60s';
 
 if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$|^https?:\/\/[^/]*staging[^/]*$/.test(BASE) && __ENV.ALLOW_TARGET !== BASE) {
   throw new Error(`Cible refusée : ${BASE}. Seuls localhost et un hôte de staging sont autorisés (sinon ALLOW_TARGET=${BASE}).`);
@@ -42,6 +56,37 @@ const sendsFailed = new Counter('sends_failed');
 const replays = new Counter('sends_replayed'); // 200 au lieu de 201 : doublon détecté par clientId
 const verifyFailed = new Counter('verify_failed');
 const audioBytes = new Counter('audio_bytes_sent');
+
+// Issue de chaque tentative d'envoi (upload puis création) : le statut qui l'a terminée.
+const ATTEMPT = {
+  ok: new Counter('attempt_2xx'),
+  busy: new Counter('attempt_503'),
+  server: new Counter('attempt_5xx_other'), // 500 et autres 5xx hors 503
+  limited: new Counter('attempt_429'),
+  network: new Counter('attempt_net'), // statut 0 : coupure, délai dépassé
+  other: new Counter('attempt_other'), // 4xx hors 429
+};
+const loginAttempt = { ok: new Counter('login_2xx'), limited: new Counter('login_429'), other: new Counter('login_other') };
+// Messages logiques (un clientId) : commencés, réussis côté client, abandonnés après la dernière tentative.
+const messagesStarted = new Counter('messages_started');
+const messagesOk = new Counter('messages_ok');
+const messagesAbandoned = new Counter('messages_abandoned');
+const retries = new Counter('retries');
+const deliveryDuration = new Trend('delivery_duration', true); // du premier essai à la réussite, attentes comprises
+// Upload accepté (201), par fichier : estimation de l'attente en file par différence avec une mesure sans charge.
+const uploadOkByAudio = {};
+for (const d of ['5s', '15s', '60s']) {
+  for (const ext of ['webm', 'mp4']) uploadOkByAudio[`voice-${d}.${ext}`] = new Trend(`upload_ok_${d}_${ext}`, true);
+}
+
+function outcome(status) {
+  if (status >= 200 && status < 300) return 'ok';
+  if (status === 503) return 'busy';
+  if (status >= 500) return 'server';
+  if (status === 429) return 'limited';
+  if (status === 0) return 'network';
+  return 'other';
+}
 
 let loggedFailures = 0;
 /** Journalise les 20 premiers échecs de chaque VU (statut, étape, début du corps) pour le diagnostic. */
@@ -67,11 +112,16 @@ const SCENARIOS = {
       { duration: '5m', target: 200 },
       { duration: '20s', target: 0 },
     ],
-    gracefulRampDown: '60s',
+    gracefulRampDown: GRACE,
   },
   // Barrière : chaque VU se connecte, puis attend l'instant commun fixé par setup() avant d'envoyer.
-  spike: { executor: 'per-vu-iterations', vus: 200, iterations: 1, maxDuration: `${SPIKE_DELAY_S + 240}s` },
-  endurance: { executor: 'constant-vus', vus: 200, duration: '10m', gracefulStop: '60s' },
+  spike: {
+    executor: 'per-vu-iterations',
+    vus: Number(__ENV.SPIKE_VUS || 200),
+    iterations: 1,
+    maxDuration: `${SPIKE_DELAY_S + Number(__ENV.SPIKE_TAIL_S || 240)}s`,
+  },
+  endurance: { executor: 'constant-vus', vus: 200, duration: '10m', gracefulStop: GRACE },
   // Débit soutenable : RATE vocaux/s arrivent quel que soit le temps de réponse (modèle ouvert), sur 200 comptes.
   capacity: {
     executor: 'constant-arrival-rate',
@@ -80,6 +130,7 @@ const SCENARIOS = {
     duration: __ENV.DURATION || '2m',
     preAllocatedVUs: 200,
     maxVUs: 200,
+    gracefulStop: GRACE,
   },
   breakpoint: {
     executor: 'ramping-vus',
@@ -121,6 +172,8 @@ function login(username, jar) {
     tags: { step: 'login' },
   });
   loginDuration.add(res.timings.duration);
+  const kind = outcome(res.status);
+  (kind === 'ok' ? loginAttempt.ok : kind === 'limited' ? loginAttempt.limited : loginAttempt.other).add(1);
   const ok = check(res, { 'login 2xx': (r) => r.status >= 200 && r.status < 300 });
   if (!ok) logFailure('login', res, username);
   return ok ? res : null;
@@ -137,8 +190,21 @@ export function setup() {
 
 let loggedIn = false;
 
-function sendVoice(data) {
-  const audio = AUDIO[Math.floor(Math.random() * AUDIO.length)];
+/** Fin d'une tentative : compte son issue et dit au client s'il peut réessayer (comme isRetryableError). */
+function finish(res) {
+  const kind = outcome(res.status);
+  ATTEMPT[kind].add(1);
+  const header = res.headers && (res.headers['Retry-After'] || res.headers['retry-after']);
+  return {
+    ok: kind === 'ok',
+    retryable: res.status === 0 || res.status >= 500,
+    retryAfterS: header ? Number(header) : null,
+  };
+}
+
+/** Une tentative d'envoi du message : upload du vocal, puis création de la demande avec le clientId du message. */
+function sendVoice(data, message) {
+  const audio = message.audio;
   const started = Date.now();
 
   const up = http.post(
@@ -157,15 +223,16 @@ function sendVoice(data) {
     sendsFailed.add(1, { step: 'upload', status: String(up.status) });
     logFailure('upload', up, audio.name);
     if (up.status === 401) loggedIn = false;
-    return;
+    return finish(up);
   }
+  uploadOkByAudio[audio.name].add(up.timings.duration);
   const file = up.json();
 
   const create = http.post(
     `${API}/requests`,
     JSON.stringify({
-      clientId: crypto.randomUUID(),
-      title: `LT-${data.runId}-${__VU}-${__ITER}`,
+      clientId: message.clientId,
+      title: message.title,
       categoryId: creds.categoryId,
       priority: 'NORMAL',
       voiceFileId: file.id,
@@ -174,10 +241,12 @@ function sendVoice(data) {
   );
   createDuration.add(create.timings.duration);
   const total = Date.now() - started;
+  // 200 : même clientId déjà reçu (nouvelle tentative après une réponse perdue) ; la demande existante garde
+  // le vocal de la tentative qui l'a créée.
   const createOk = check(create, {
-    'create 201': (r) => r.status === 201,
-    'create porte le vocal': (r) => r.status === 201 && r.json('voice.fileId') === file.id,
-    'create routée au destinataire': (r) => r.status === 201 && r.json('assignee') !== null,
+    'create 201 (ou 200 rejeu)': (r) => r.status === 201 || r.status === 200,
+    'create porte le vocal': (r) => (r.status === 201 && r.json('voice.fileId') === file.id) || (r.status === 200 && Boolean(r.json('voice.fileId'))),
+    'create routée au destinataire': (r) => (r.status === 201 || r.status === 200) && r.json('assignee') !== null,
   });
   if (create.status === 200) replays.add(1);
   sendSuccess.add(createOk);
@@ -185,12 +254,38 @@ function sendVoice(data) {
     sendsFailed.add(1, { step: 'create', status: String(create.status) });
     logFailure('create', create, audio.name);
     if (create.status === 401) loggedIn = false;
-    return;
+    return finish(create);
   }
   sendsOk.add(1);
   sendDuration.add(total);
 
   if (Math.random() < VERIFY_RATE) verifyAsRecipient(data, create.json('id'), file);
+  return finish(create);
+}
+
+/** Un message logique : première tentative, puis nouvelles tentatives éventuelles (RETRY=1). */
+function sendMessage(data) {
+  const message = {
+    clientId: crypto.randomUUID(),
+    title: `LT-${data.runId}-${__VU}-${__ITER}`,
+    audio: AUDIO[Math.floor(Math.random() * AUDIO.length)], // le même enregistrement à chaque tentative
+  };
+  messagesStarted.add(1);
+  const started = Date.now();
+  for (let attempt = 0; ; attempt += 1) {
+    const result = sendVoice(data, message);
+    if (result.ok) {
+      messagesOk.add(1);
+      deliveryDuration.add(Date.now() - started);
+      return;
+    }
+    if (!RETRY || !result.retryable || attempt >= RETRY_MAX) {
+      messagesAbandoned.add(1);
+      return;
+    }
+    retries.add(1);
+    sleep(Math.max(result.retryAfterS ?? RETRY_BASE_S, 0) + Math.random() * RETRY_HUMAN_S);
+  }
 }
 
 /** Le destinataire voit la demande et peut lire le vocal ; le fichier servi est un MP4 intact. */
@@ -245,7 +340,7 @@ export default function (data) {
     else console.warn(`VU ${__VU} en retard de ${-wait}s sur la barrière`);
   }
 
-  sendVoice(data);
+  sendMessage(data);
 
   if (__ENV.THINK_MIN) think(Number(__ENV.THINK_MIN), Number(__ENV.THINK_MAX || __ENV.THINK_MIN)); // expériences ciblées
   else if (SCENARIO === 'ramp' || SCENARIO === 'breakpoint') think(3, 6);
@@ -267,6 +362,12 @@ export function handleSummary(summary) {
     sendP50: m('send_duration', 'med'),
     sendP95: m('send_duration', 'p(95)'),
     sendP99: m('send_duration', 'p(99)'),
+    messagesStarted: m('messages_started', 'count') ?? 0,
+    messagesOk: m('messages_ok', 'count') ?? 0,
+    retries: m('retries', 'count') ?? 0,
+    attempts: Object.fromEntries(
+      ['attempt_2xx', 'attempt_503', 'attempt_5xx_other', 'attempt_429', 'attempt_net', 'attempt_other'].map((k) => [k, m(k, 'count') ?? 0]),
+    ),
   };
   return {
     stdout: `\n${JSON.stringify(short, null, 2)}\n`,

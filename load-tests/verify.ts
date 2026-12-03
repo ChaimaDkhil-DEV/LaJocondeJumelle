@@ -4,14 +4,43 @@
  *  - en trop : demandes en base que k6 a comptées en échec (ex. délai dépassé côté client après validation serveur) ;
  *  - doublons : même vocal rattaché à plusieurs demandes, ou même clientId deux fois ;
  *  - corrompus : fichier absent, taille différente de la base, pas un MP4 (« ftyp »), durée hors des sources (5/15/60 s) ;
- *  - provisoires : vocaux téléversés mais jamais rattachés (création de la demande en échec), supprimés après 24 h.
- * Usage : npx tsx load-tests/verify.ts <RUN_ID>
+ *  - provisoires : vocaux téléversés mais jamais rattachés (création de la demande en échec), supprimés après 24 h ;
+ *  - délivrés : messages logiques (un clientId, compté par k6) dont la demande est en base, le vocal intact sur disque,
+ *    et que le destinataire relit par l'API (demande, puis téléchargement du vocal : taille et MP4 vérifiés), pour
+ *    100 % des demandes, après le test (hors fenêtre de charge).
+ * Usage : npx tsx load-tests/verify.ts <RUN_ID>   (BASE_URL, ORIGIN : comme voice.js ; FILES_DIR : dossier de l'API testée)
  */
 import { existsSync, openSync, readFileSync, readSync, closeSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CATEGORY_NAME, openLocalDatabase, TITLE_PREFIX, USER_PREFIX } from './lib/db';
 
 const SOURCE_DURATIONS = [5, 15, 60];
+const API = `${(process.env.BASE_URL ?? 'http://localhost:3002').replace(/\/$/, '')}/api`;
+const ORIGIN = process.env.ORIGIN ?? 'http://localhost:5173';
+const SWEEP_PARALLEL = 8;
+
+/** Session du destinataire de la catégorie de test (identifiants écrits par seed.ts). */
+async function recipientCookie(): Promise<string> {
+  const creds = JSON.parse(readFileSync(join(__dirname, '.secrets', 'users.json'), 'utf8')) as { password: string; recipient: string };
+  const res = await fetch(`${API}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
+    body: JSON.stringify({ username: creds.recipient, password: creds.password }),
+  });
+  const sid = res.headers.getSetCookie().find((c) => c.startsWith('sid='));
+  if (!res.ok || !sid) throw new Error(`Connexion du destinataire impossible (${res.status}) : l'API est-elle lancée ?`);
+  return sid.split(';')[0];
+}
+
+/** Le destinataire voit la demande et télécharge un vocal MP4 de la taille enregistrée. */
+async function readableByRecipient(cookie: string, requestId: string, fileId: string, sizeBytes: number): Promise<boolean> {
+  const detail = await fetch(`${API}/requests/${requestId}`, { headers: { Cookie: cookie } });
+  if (!detail.ok || ((await detail.json()) as { voice?: { fileId?: string } }).voice?.fileId !== fileId) return false;
+  const audio = await fetch(`${API}/files/${fileId}`, { headers: { Cookie: cookie } });
+  if (!audio.ok) return false;
+  const bytes = Buffer.from(await audio.arrayBuffer());
+  return bytes.length === sizeBytes && bytes.subarray(4, 8).toString('latin1') === 'ftyp';
+}
 
 function head(path: string, n: number): Buffer {
   const fd = openSync(path, 'r');
@@ -58,6 +87,23 @@ async function main(): Promise<void> {
       if (!SOURCE_DURATIONS.some((s) => Math.abs(s - d) <= 1)) corrupted.push(`${f.id}: durée ${d}s inattendue`);
     }
 
+    // Relecture par le destinataire, pour toutes les demandes dont le vocal est intact sur disque.
+    const corruptedIds = new Set(corrupted.map((c) => c.split(':')[0]));
+    const candidates = requests.filter((r) => r.voiceFile && !corruptedIds.has(r.voiceFile.id));
+    let readable = 0;
+    const unreadable: string[] = [];
+    if (candidates.length > 0 && process.env.SKIP_SWEEP !== '1') {
+      const cookie = await recipientCookie();
+      for (let i = 0; i < candidates.length; i += SWEEP_PARALLEL) {
+        const batch = candidates.slice(i, i + SWEEP_PARALLEL);
+        const results = await Promise.all(
+          batch.map((r) => readableByRecipient(cookie, r.id, r.voiceFile!.id, r.voiceFile!.sizeBytes).catch(() => false)),
+        );
+        results.forEach((ok, j) => (ok ? (readable += 1) : unreadable.push(batch[j].id)));
+      }
+    }
+    const messagesStarted: number | null = summary?.metrics?.messages_started?.values?.count ?? null;
+
     const first = requests.reduce<Date | null>((a, r) => (!a || r.createdAt < a ? r.createdAt : a), null);
     const provisional = first
       ? await prisma.file.count({
@@ -81,6 +127,12 @@ async function main(): Promise<void> {
       corrupted: corrupted.length,
       corruptedSamples: corrupted.slice(0, 10),
       provisionalVoicesFromTestUsers: provisional,
+      // Délivré : en base, intact sur disque et relu par le destinataire.
+      messagesStarted,
+      readableByRecipient: readable,
+      unreadableSamples: unreadable.slice(0, 10),
+      delivered: readable,
+      deliveredRate: messagesStarted ? readable / messagesStarted : null,
     };
     writeFileSync(join(__dirname, 'results', `${runId}-verify.json`), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
