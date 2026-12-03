@@ -29,7 +29,8 @@ export interface ExistingSession extends WithRoom {
   classId: string;
   startAt: Date;
   endAt: Date;
-  status: 'SCHEDULED' | 'CANCELLED';
+  /** Seules les séances prévues comptent : annulées et retirées sont ignorées. */
+  status: 'SCHEDULED' | 'CANCELLED' | 'RETRACTED';
 }
 
 export type ConflictKind = 'TEACHER' | 'CLASS' | 'ROOM';

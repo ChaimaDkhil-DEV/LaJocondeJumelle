@@ -20,6 +20,7 @@ import {
   type SessionFact,
   type Situation,
 } from './domain/situation';
+import { VISIBLE_SESSION } from '../timetable/timetable.mapper';
 import { parseMoment } from './student-situation.dto';
 import type { StudentsContext } from './students.service';
 
@@ -182,7 +183,7 @@ export class StudentSituationService {
     };
 
     const sessionRows = await this.prisma.teachingSession.findMany({
-      where: { classId, localDate: day },
+      where: { classId, localDate: day, ...VISIBLE_SESSION },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
       include: { teacher: { select: { id: true, displayName: true } }, cancelledBy: { select: { id: true, displayName: true } } },
     });
@@ -193,7 +194,8 @@ export class StudentSituationService {
       room: s.room ?? null,
       startAt: s.startAt,
       endAt: s.endAt,
-      status: s.status,
+      // Séances retirées exclues par VISIBLE_SESSION : il ne reste que prévue ou annulée.
+      status: s.status === 'CANCELLED' ? 'CANCELLED' : 'SCHEDULED',
       cancelReason: s.cancelReason,
       cancelledAt: s.cancelledAt,
       cancelledBy: s.cancelledBy ? person(s.cancelledBy) : null,

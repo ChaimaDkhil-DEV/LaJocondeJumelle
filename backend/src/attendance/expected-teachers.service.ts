@@ -157,7 +157,8 @@ export class ExpectedTeachersService {
     const to = atLocalTime(addDays(date, 1), '00:00', tz);
 
     const sessions = await this.prisma.teachingSession.findMany({
-      where: { localDate: dayValue(date), ...(classId ? { classId } : {}) },
+      // Séances retirées : jamais attendues (VISIBLE_SESSION).
+      where: { localDate: dayValue(date), status: { not: 'RETRACTED' }, ...(classId ? { classId } : {}) },
       include: {
         teacher: { select: { id: true, displayName: true } },
         class: { select: { id: true, name: true, room: true, level: { select: { id: true, name: true } } } },

@@ -1,5 +1,20 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 /** Emplois du temps (020) — contracts/api.md. Dates `AAAA-MM-JJ`, heures locales `HH:MM`. */
 
@@ -163,6 +178,44 @@ export class UpdateSeriesDto {
   @IsOptional()
   @Matches(DATE_FORMAT, { message: DATE_MESSAGE })
   endDate?: string;
+}
+
+/**
+ * Duplication d'une séance vers d'autres jours (grille) : `week` = la semaine de la séance seulement (séances isolées) ;
+ * `period` = du `from` au `to` (une nouvelle série par jour choisi). `dryRun` : aperçu, rien n'est écrit.
+ */
+export class DuplicateSessionDto {
+  @IsArray({ message: 'Choisissez au moins un jour.' })
+  @ArrayMinSize(1, { message: 'Choisissez au moins un jour.' })
+  @ArrayMaxSize(6, { message: 'Six jours au plus.' })
+  @IsInt({ each: true, message: 'Jour attendu (1 = lundi … 6 = samedi).' })
+  @Min(1, { each: true, message: 'Jour attendu (1 = lundi … 6 = samedi).' })
+  @Max(6, { each: true, message: 'Jour attendu (1 = lundi … 6 = samedi).' })
+  weekdays!: number[];
+
+  @IsIn(['week', 'period'], { message: 'Choisissez « Cette semaine seulement » ou « Toute la période ».' })
+  mode!: 'week' | 'period';
+
+  @IsOptional()
+  @Matches(DATE_FORMAT, { message: DATE_MESSAGE })
+  from?: string;
+
+  @IsOptional()
+  @Matches(DATE_FORMAT, { message: DATE_MESSAGE })
+  to?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
+}
+
+/** Retrait de séances créées par la grille (« Annuler » après une duplication ou un collage). */
+export class RetractSessionsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(400)
+  @IsUUID('all', { each: true })
+  ids!: string[];
 }
 
 export class CancelDto {

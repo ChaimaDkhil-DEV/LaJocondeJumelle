@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { clientIp, requestPath } from '../common/request-info';
@@ -9,7 +9,9 @@ import {
   CancelSeriesDto,
   CreateSeriesDto,
   CreateSessionDto,
+  DuplicateSessionDto,
   MineQuery,
+  RetractSessionsDto,
   SeriesQuery,
   SessionsQuery,
   UpdateSeriesDto,
@@ -51,6 +53,34 @@ export class TimetableController {
   @Patch('sessions/:id')
   updateSession(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: UpdateSessionDto, @Req() req: Request) {
     return this.timetable.updateSession(user, id, dto, contextOf(req));
+  }
+
+  /** Administration : duplication vers d'autres jours, en une transaction ; `dryRun` pour l'aperçu (200, rien d'écrit). */
+  @Post('sessions/:id/duplicate')
+  async duplicateSession(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: DuplicateSessionDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.timetable.duplicateSession(user, id, dto, contextOf(req));
+    res.status(dto.dryRun ? 200 : 201);
+    return result;
+  }
+
+  /** Administration : retrait de séances créées par la grille (« Annuler ») ; les lignes restent. */
+  @Post('sessions/retract')
+  @HttpCode(200)
+  retractSessions(@CurrentUser() user: AuthenticatedUser, @Body() dto: RetractSessionsDto, @Req() req: Request) {
+    return this.timetable.retractSessions(user, dto.ids, contextOf(req));
+  }
+
+  /** Administration : une séance annulée ou retirée redevient prévue (« Annuler » / « Rétablir » de la grille). */
+  @Post('sessions/:id/restore')
+  @HttpCode(200)
+  restoreSession(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Req() req: Request) {
+    return this.timetable.restoreSession(user, id, contextOf(req));
   }
 
   /** Administration : annulation d'une séance, motif obligatoire. */

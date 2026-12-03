@@ -20,8 +20,11 @@ import { font, fontSize, icon, tokensOf } from '../../design/tokens';
 import { t } from '../../i18n';
 import { useAdminClasses } from '../coverage/adminApi';
 import { useTeacherClasses } from '../parent-communications/api';
-import { useTimetableSessions } from './api';
+import { useToast } from '../../components/Toast';
+import { useTimetableSessions, useTimetableWrites, type DuplicateResult } from './api';
 import { CancelDialog } from './CancelDialog';
+import { DuplicateDialog } from './DuplicateDialog';
+import { useUndo, type UndoEntry } from './useUndo';
 import { arrowButton, segmented } from './controls';
 import { addDays, dateLabel, todayOf, weekDays, weekStart } from './labels';
 import { SessionList } from './SessionList';
@@ -59,6 +62,35 @@ export function TimetableAdminPage() {
   );
   const [form, setForm] = useState<FormMode | null>(null);
   const [cancelling, setCancelling] = useState<TimetableSession | null>(null);
+  const [duplicating, setDuplicating] = useState<TimetableSession | null>(null);
+  const toast = useToast();
+  const writes = useTimetableWrites();
+  const history = useUndo();
+
+  /** Annule la dernière action de la grille (bouton des notifications, Ctrl/Cmd+Z). */
+  const undoLast = () =>
+    history.undo().then(
+      (entry) => entry && toast.info(t('Action annulée : {action}.', { action: entry.label })),
+      (error: unknown) => toast.error(error instanceof Error ? error.message : t('Impossible d’annuler cette action.')),
+    );
+  /** Enregistre une action réversible et l'annonce, avec « Annuler ». */
+  const record = (entry: UndoEntry, message: string) => {
+    history.push(entry);
+    toast.success(message, { label: t('Annuler'), onClick: () => void undoLast() });
+  };
+  const duplicated = (result: DuplicateResult) => {
+    const ids = result.sessionIds ?? [];
+    record(
+      {
+        label: t('Duplication'),
+        undo: () => writes.retract(ids),
+        redo: async () => {
+          for (const id of ids) await writes.restore(id);
+        },
+      },
+      result.created === 1 ? t('1 séance créée') : t('{count} séances créées', { count: result.created }),
+    );
+  };
   const [pickedId, setPickedId] = useState<string>();
 
   const update = (changes: Record<string, string | null>) => {
@@ -88,6 +120,15 @@ export function TimetableAdminPage() {
             {t('Modifier')}
           </Button>
         )}
+        <Button
+          size={panel ? 'medium' : 'small'}
+          variant={panel ? 'outlined' : 'text'}
+          color={panel ? 'inherit' : 'primary'}
+          aria-label={t('Dupliquer la séance de {start}, {date}', { start: s.startTime, date: dateLabel(s.date) })}
+          onClick={() => setDuplicating(s)}
+        >
+          {t('Dupliquer…')}
+        </Button>
         {s.date >= addDays(today, -CANCEL_DAYS_BACK) && (
           <Button
             size={panel ? 'medium' : 'small'}
@@ -257,6 +298,7 @@ export function TimetableAdminPage() {
         />
       )}
       {cancelling && <CancelDialog session={cancelling} onClose={() => setCancelling(null)} />}
+      {duplicating && <DuplicateDialog session={duplicating} onClose={() => setDuplicating(null)} onDone={duplicated} />}
     </Box>
   );
 }

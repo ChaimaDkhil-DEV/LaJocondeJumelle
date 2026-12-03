@@ -157,6 +157,9 @@ const MATRIX: Record<string, Access> = {
   'POST /api/timetable/sessions': ADMINS,
   [`PATCH /api/timetable/sessions/${U}`]: ADMINS,
   [`POST /api/timetable/sessions/${U}/cancel`]: ADMINS,
+  [`POST /api/timetable/sessions/${U}/duplicate`]: ADMINS,
+  'POST /api/timetable/sessions/retract': ADMINS,
+  [`POST /api/timetable/sessions/${U}/restore`]: ADMINS,
   'GET /api/timetable/series': ADMINS,
   'POST /api/timetable/series': ADMINS,
   [`PATCH /api/timetable/series/${U}`]: ADMINS,
@@ -212,6 +215,8 @@ const REQUESTS: Record<string, { query?: Record<string, string>; body: () => obj
   'GET /api/timetable/sessions': { query: { from: DAY, to: DAY }, body: () => ({}) },
   'POST /api/timetable/sessions': { body: () => ({ teacherId: U, classId: U, date: DAY, startTime: '08:00', endTime: '09:00' }) },
   [`POST /api/timetable/sessions/${U}/cancel`]: { body: () => ({ reason: 'Annulation' }) },
+  [`POST /api/timetable/sessions/${U}/duplicate`]: { body: () => ({ weekdays: [2], mode: 'week', dryRun: true }) },
+  'POST /api/timetable/sessions/retract': { body: () => ({ ids: [U] }) },
   'POST /api/timetable/series': {
     body: () => ({ teacherId: U, classId: U, weekday: 1, startTime: '08:00', endTime: '09:00', startDate: DAY, endDate: '2026-12-19' }),
   },

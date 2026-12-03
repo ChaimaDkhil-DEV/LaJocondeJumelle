@@ -21,13 +21,14 @@ import type {
   CancelSeriesDto,
   CreateSeriesDto,
   CreateSessionDto,
+  DuplicateSessionDto,
   MineQuery,
   SeriesQuery,
   SessionsQuery,
   UpdateSeriesDto,
   UpdateSessionDto,
 } from './timetable.dto';
-import { SERIES_INCLUDE, SESSION_INCLUDE, toSeriesView, toSessionView, type SessionView } from './timetable.mapper';
+import { SERIES_INCLUDE, SESSION_INCLUDE, toSeriesView, toSessionView, VISIBLE_SESSION, type SessionView } from './timetable.mapper';
 
 /** Plage maximale d'une liste de séances (administration). */
 const LIST_MAX_DAYS = 31;
@@ -40,6 +41,10 @@ const CANCEL_MAX_DAYS_BACK = 7;
 /** Motif posé sur les séances annulées quand la fin d'une série est avancée. */
 const SHORTENED_REASON = 'Fin de série avancée';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Période d'une duplication « toute la période » d'une séance isolée, par défaut (en semaines). */
+const DUPLICATE_DEFAULT_WEEKS = 12;
+/** Une séance créée par la grille se retire (« Annuler ») pendant 12 heures ; au-delà, elle s'annule avec un motif. */
+const RETRACT_MAX_HOURS = 12;
 
 type Db = PrismaService | Prisma.TransactionClient;
 type FieldErrors = Array<{ field: string; messages: string[] }>;
@@ -95,7 +100,7 @@ export class TimetableService {
         localDate: { gte: dayValue(query.from), lte: dayValue(query.to) },
         ...(query.teacherId ? { teacherId: query.teacherId } : {}),
         ...(query.classId ? { classId: query.classId } : {}),
-        ...(query.includeCancelled === 'true' ? {} : { status: 'SCHEDULED' as const }),
+        ...(query.includeCancelled === 'true' ? VISIBLE_SESSION : { status: 'SCHEDULED' as const }),
       },
       include: SESSION_INCLUDE,
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
@@ -392,6 +397,158 @@ export class TimetableService {
     return toSessionView(target, this.config.schoolTimezone);
   }
 
+  // ---------------------------------------------------------------------------
+  // Grille : dupliquer, retirer, rétablir
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Duplique une séance vers d'autres jours (Lun à Sam), en un seul appel et une seule transaction :
+   * - `week` : les jours choisis de la semaine de la séance, en séances isolées ;
+   * - `period` : les jours choisis du `from` au `to` (par défaut la période de sa série), une nouvelle série par jour.
+   * Les copies reprennent classe, enseignant, horaires, matière et salle, et sont indépendantes de l'originale. Les
+   * jours passés ne sont pas créés ; les jours en conflit sont ignorés et listés (`skipped`). `dryRun` : l'aperçu, sans
+   * écriture. Si une écriture concurrente prend un créneau entre l'aperçu et l'écriture, tout est refusé (409).
+   */
+  async duplicateSession(user: AuthenticatedUser, id: string, dto: DuplicateSessionDto, ctx: RequestContext) {
+    await this.gate.assertManager(user, ctx);
+    const source = UUID.test(id)
+      ? await this.prisma.teachingSession.findUnique({ where: { id }, include: { ...SESSION_INCLUDE, series: { select: { startDate: true, endDate: true } } } })
+      : null;
+    if (!source) throw new AppException('NOT_FOUND');
+    if (source.status !== 'SCHEDULED') throw new AppException('SESSION_LOCKED');
+    const sourceDay = dayString(source.localDate);
+    const sourceWeekday = isoWeekday(sourceDay);
+    if (dto.weekdays.includes(sourceWeekday)) throw fieldError('weekdays', 'Choisissez d’autres jours que celui de la séance.');
+    const weekdays = [...new Set(dto.weekdays)].sort((a, b) => a - b);
+
+    let from: string;
+    let to: string;
+    if (dto.mode === 'week') {
+      from = addDays(sourceDay, 1 - sourceWeekday);
+      to = addDays(from, 6);
+    } else {
+      from = dto.from ?? (source.series ? dayString(source.series.startDate) : sourceDay);
+      to = dto.to ?? (source.series ? dayString(source.series.endDate) : addDays(sourceDay, 7 * DUPLICATE_DEFAULT_WEEKS));
+      const period = periodError(from, to);
+      if (period) throw fieldError('to', period);
+    }
+    const today = this.today();
+    const dates: string[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) if (d >= today && weekdays.includes(isoWeekday(d))) dates.push(d);
+
+    const tz = this.config.schoolTimezone;
+    const startTime = localTime(source.startAt, tz);
+    const endTime = localTime(source.endAt, tz);
+    const planned = await this.withRooms(
+      dates.map((d) => this.plan(source.teacherId, source.classId, d, startTime, endTime)),
+      source.room,
+    );
+    const conflicts = planned.length > 0 ? await this.conflictsOf(this.prisma, planned) : [];
+    const blocked = new Set(conflicts.map((c) => c.proposed.date));
+    const kept = planned.filter((p) => !blocked.has(p.date));
+    const skipped = [...blocked].sort().map((date) => ({ date, conflicts: this.conflictViews(conflicts.filter((c) => c.proposed.date === date)) }));
+    const preview = { created: kept.length, dates: kept.map((p) => p.date), skipped, period: { from, to } };
+    if (dto.dryRun) return preview;
+    if (kept.length === 0) throw fieldError('weekdays', 'Aucune séance à créer : ces jours sont passés ou déjà occupés.');
+
+    const extra = { subject: source.subject, room: source.room };
+    const result = await this.write(async (tx) => {
+      const sessionIds: string[] = [];
+      const seriesIds: string[] = [];
+      if (dto.mode === 'period') {
+        for (const weekday of weekdays) {
+          const ofDay = kept.filter((p) => isoWeekday(p.date) === weekday);
+          if (ofDay.length === 0) continue;
+          const series = await tx.timetableSeries.create({
+            data: { teacherId: source.teacherId, classId: source.classId, weekday, startTime, endTime, ...extra, startDate: dayValue(from), endDate: dayValue(to), createdById: user.id },
+          });
+          seriesIds.push(series.id);
+          const created = await tx.teachingSession.createManyAndReturn({
+            data: ofDay.map((p) => ({ ...this.sessionData(p, extra, user.id), seriesId: series.id })),
+            select: { id: true },
+          });
+          sessionIds.push(...created.map((c) => c.id));
+        }
+      } else {
+        const created = await tx.teachingSession.createManyAndReturn({ data: kept.map((p) => this.sessionData(p, extra, user.id)), select: { id: true } });
+        sessionIds.push(...created.map((c) => c.id));
+      }
+      await this.audit.log(
+        'TIMETABLE_CHANGED',
+        {
+          actorId: user.id,
+          ip: ctx.ip,
+          targetType: 'TeachingSession',
+          targetId: source.id,
+          details: { action: 'SESSION_DUPLICATED', mode: dto.mode, weekdays, from, to, sessionCount: sessionIds.length, sessionIds, seriesIds, skippedDates: [...blocked].sort() },
+        },
+        tx,
+      );
+      return { sessionIds, seriesIds };
+    }, kept);
+    await this.announce([source.teacherId], kept.map((p) => p.date));
+    return { ...preview, ...result };
+  }
+
+  /**
+   * Retire des séances créées par la grille (« Annuler » après une duplication ou un collage) : elles passent au statut
+   * RETRACTED et n'apparaissent plus nulle part ; les lignes restent (historique, audit). Seules les séances prévues et
+   * créées depuis moins de 12 heures se retirent : au-delà, c'est une annulation, avec un motif.
+   */
+  async retractSessions(user: AuthenticatedUser, ids: string[], ctx: RequestContext) {
+    await this.gate.assertManager(user, ctx);
+    const since = new Date(Date.now() - RETRACT_MAX_HOURS * 3_600_000);
+    const targets = await this.prisma.teachingSession.findMany({
+      where: { id: { in: ids }, status: 'SCHEDULED', createdAt: { gte: since } },
+      select: { id: true, teacherId: true, localDate: true },
+    });
+    const retracted = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.teachingSession.updateMany({ where: { id: { in: targets.map((t) => t.id) }, status: 'SCHEDULED' }, data: { status: 'RETRACTED' } });
+      await this.audit.log(
+        'TIMETABLE_CHANGED',
+        { actorId: user.id, ip: ctx.ip, targetType: 'TeachingSession', targetId: targets[0]?.id ?? null, details: { action: 'SESSIONS_RETRACTED', sessionIds: targets.map((t) => t.id), sessionCount: count } },
+        tx,
+      );
+      return count;
+    });
+    await this.announce([...new Set(targets.map((t) => t.teacherId))], targets.map((t) => dayString(t.localDate)));
+    return { retracted, ids: targets.map((t) => t.id) };
+  }
+
+  /**
+   * Une séance annulée ou retirée redevient prévue (« Annuler » d'une annulation, « Rétablir » d'un retrait), si elle
+   * n'a pas commencé et que son créneau est encore libre.
+   */
+  async restoreSession(user: AuthenticatedUser, id: string, ctx: RequestContext): Promise<SessionView> {
+    await this.gate.assertManager(user, ctx);
+    const row = UUID.test(id) ? await this.prisma.teachingSession.findUnique({ where: { id }, include: SESSION_INCLUDE }) : null;
+    if (!row) throw new AppException('NOT_FOUND');
+    if (row.status === 'SCHEDULED') return toSessionView(row, this.config.schoolTimezone);
+    if (row.startAt <= new Date()) throw new AppException('SESSION_LOCKED');
+    const tz = this.config.schoolTimezone;
+    const [planned] = await this.withRooms(
+      [this.plan(row.teacherId, row.classId, dayString(row.localDate), localTime(row.startAt, tz), localTime(row.endAt, tz), row.id)],
+      row.room,
+    );
+    await this.assertNoConflict(this.prisma, [planned]);
+    const saved = await this.write(async (tx) => {
+      const { count } = await tx.teachingSession.updateMany({
+        where: { id, status: { in: ['CANCELLED', 'RETRACTED'] } },
+        data: { status: 'SCHEDULED', cancelReason: null, cancelledAt: null, cancelledById: null },
+      });
+      if (count === 0) throw new AppException('SESSION_LOCKED');
+      const updated = await tx.teachingSession.findUniqueOrThrow({ where: { id }, include: SESSION_INCLUDE });
+      await this.audit.log(
+        'TIMETABLE_CHANGED',
+        { actorId: user.id, ip: ctx.ip, targetType: 'TeachingSession', targetId: id, details: { action: 'SESSION_RESTORED', before: this.snapshot(row), after: this.snapshot(updated) } },
+        tx,
+      );
+      return updated;
+    }, [planned]);
+    await this.announce([row.teacherId], [dayString(row.localDate)]);
+    return toSessionView(saved, this.config.schoolTimezone);
+  }
+
   /** Annule une séance, motif obligatoire ; possible jusqu'à 7 jours en arrière. La ligne reste. */
   async cancelSession(user: AuthenticatedUser, id: string, dto: CancelDto, ctx: RequestContext): Promise<SessionView> {
     await this.gate.assertManager(user, ctx);
@@ -648,8 +805,12 @@ export class TimetableService {
   }
 
   private conflictError(conflicts: readonly ConflictFound<Loaded, Planned>[]): AppException {
-    return new AppException('TIMETABLE_CONFLICT', {
-      conflicts: conflicts.map((c) => ({
+    return new AppException('TIMETABLE_CONFLICT', { conflicts: this.conflictViews(conflicts) });
+  }
+
+  /** Conflits tels que l'API les décrit (contracts/api.md, Conflict). */
+  private conflictViews(conflicts: readonly ConflictFound<Loaded, Planned>[]) {
+    return conflicts.map((c) => ({
         kind: c.kind,
         sessionId: c.existing.id,
         date: dayString(c.existing.localDate),
@@ -659,8 +820,7 @@ export class TimetableService {
         class: { id: c.existing.class.id, name: c.existing.class.name },
         ...(c.kind === 'ROOM' ? { room: c.existing.room ?? c.existing.class.room } : {}),
         proposed: { date: c.proposed.date, startAt: c.proposed.startAt, endAt: c.proposed.endAt },
-      })),
-    });
+    }));
   }
 
   /**
