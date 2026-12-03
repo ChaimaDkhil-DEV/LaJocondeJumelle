@@ -257,7 +257,17 @@ export interface VoiceConversionConfig {
   concurrency: number;
   queueSize: number;
   waitTimeoutMs: number;
+  /**
+   * Plafond dur des conversions de transcription (spec 009) parmi les `concurrency` places : les envois de vocaux
+   * gardent au moins `concurrency - transcriptionConcurrency` places. Égal à `concurrency` : pas de plafond séparé.
+   */
+  transcriptionConcurrency: number;
+  /** Transcriptions en attente de leur place au plus (file courte : l'utilisateur attend le texte). */
+  transcriptionQueueSize: number;
 }
+
+const DEFAULT_TRANSCRIPTION_CONCURRENCY = 1;
+const DEFAULT_TRANSCRIPTION_QUEUE = 10;
 
 /**
  * Places de file par conversion simultanée : une file pleine doit se vider avant l'attente maximale. Mesuré sur
@@ -279,10 +289,30 @@ function parseVoiceConversion(env: NodeJS.ProcessEnv): VoiceConversionConfig {
     1,
     64,
   );
+  const transcriptionConcurrency = parseBoundedInt(
+    'VOICE_TRANSCRIPTION_CONCURRENCY',
+    env.VOICE_TRANSCRIPTION_CONCURRENCY,
+    Math.min(DEFAULT_TRANSCRIPTION_CONCURRENCY, concurrency),
+    1,
+    64,
+  );
+  if (transcriptionConcurrency > concurrency) {
+    throw new ConfigError(
+      `VOICE_TRANSCRIPTION_CONCURRENCY (${transcriptionConcurrency}) ne peut pas dépasser VOICE_CONVERSION_CONCURRENCY (${concurrency})`,
+    );
+  }
   return {
     concurrency,
     queueSize: parseBoundedInt('VOICE_CONVERSION_QUEUE', env.VOICE_CONVERSION_QUEUE, concurrency * VOICE_QUEUE_PER_SLOT, 0, 10_000),
     waitTimeoutMs: parseBoundedInt('VOICE_CONVERSION_WAIT_MS', env.VOICE_CONVERSION_WAIT_MS, DEFAULT_VOICE_WAIT_MS, 1_000, 120_000),
+    transcriptionConcurrency,
+    transcriptionQueueSize: parseBoundedInt(
+      'VOICE_TRANSCRIPTION_QUEUE',
+      env.VOICE_TRANSCRIPTION_QUEUE,
+      DEFAULT_TRANSCRIPTION_QUEUE,
+      0,
+      1_000,
+    ),
   };
 }
 

@@ -1,5 +1,11 @@
 import { AppException } from '../common/errors';
 
+/**
+ * Portillon des transcriptions (spec 009) : un second ConversionLimiter, placé devant le limiteur commun, qui
+ * plafonne les conversions de transcription (VOICE_TRANSCRIPTION_CONCURRENCY) pour garder des places aux envois.
+ */
+export const TRANSCRIPTION_LIMITER = Symbol('TRANSCRIPTION_LIMITER');
+
 /** Délai conseillé au client avant de renvoyer un vocal refusé (en-tête Retry-After). */
 export const VOICE_BUSY_RETRY_AFTER_SECONDS = 10;
 

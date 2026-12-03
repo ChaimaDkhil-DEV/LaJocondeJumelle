@@ -185,7 +185,7 @@ export class AssistService {
       await this.creatableCategories(user, ctx);
       await this.consume(user, ctx);
 
-      const voice = await this.files.prepareVoice(temp, signal);
+      const voice = await this.files.prepareVoice(temp, signal, 'transcription');
       converted = voice.path;
       const started = Date.now();
       const raw = await this.callProvider('Transcription', provider.name, this.config.assist.transcriptionTimeoutMs, (signal) =>

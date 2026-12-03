@@ -15,7 +15,7 @@ import type { FileResponse, UploadFileDto } from './files.dto';
 import { documentName, validateDocument } from './document-validation';
 import { processPhoto } from './photo-processing';
 import { processVoice, type ProcessedVoice } from './voice-processing';
-import { ConversionLimiter } from './conversion-limiter';
+import { ConversionLimiter, TRANSCRIPTION_LIMITER } from './conversion-limiter';
 
 export interface UploadedTempFile {
   path: string;
@@ -70,6 +70,7 @@ export class FilesService {
     private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly conversions: ConversionLimiter,
+    @Inject(TRANSCRIPTION_LIMITER) private readonly transcriptions: ConversionLimiter,
   ) {}
 
   registerAccess(kind: RequestKind, access: RequestFileAccess): void {
@@ -136,8 +137,10 @@ export class FilesService {
    * Les contrôles rapides passent d'abord ; la conversion attend ensuite une place (ConversionLimiter) et
    * peut être refusée en VOICE_BUSY (503). Le fichier téléversé reste alors à supprimer par l'appelant.
    * `signal` : fermeture de la connexion, qui retire le vocal de la file ou arrête sa conversion (VOICE_BUSY).
+   * `purpose` : une transcription passe d'abord le portillon des transcriptions (plafond dur, file courte), puis le
+   * limiteur commun ; son attente cumulée peut donc atteindre deux fois VOICE_CONVERSION_WAIT_MS.
    */
-  async prepareVoice(temp: UploadedTempFile, signal?: AbortSignal): Promise<ProcessedVoice> {
+  async prepareVoice(temp: UploadedTempFile, signal?: AbortSignal, purpose: 'upload' | 'transcription' = 'upload'): Promise<ProcessedVoice> {
     if (temp.size > (await this.settings.get('voiceMaxBytes'))) throw new AppException('FILE_TOO_LARGE');
     const detected = detectFileType(await readHead(temp.path));
     if (!detected || !VOICE_CONTAINERS.includes(detected)) throw new AppException('FILE_TYPE_NOT_ALLOWED');
@@ -146,7 +149,8 @@ export class FilesService {
       ffprobePath: this.config.ffprobePath,
       maxSeconds: await this.settings.get('voiceMaxSeconds'),
     };
-    return this.conversions.run(() => processVoice(temp.path, options, signal), signal);
+    const convert = () => this.conversions.run(() => processVoice(temp.path, options, signal), signal);
+    return purpose === 'transcription' ? this.transcriptions.run(convert, signal) : convert();
   }
 
   /** Photo (appareil ou galerie) : taille ≤ attachmentMaxBytes, puis normalisation (photo-processing). */

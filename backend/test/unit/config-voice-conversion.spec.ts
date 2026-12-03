@@ -10,18 +10,28 @@ const valid = {
 
 /** Limite des conversions de vocaux (ffmpeg) : test de charge du 2026-12-03, CPU saturé sans plafond. */
 describe('loadConfig : conversions de vocaux', () => {
-  it('par défaut : un cœur laissé à l’API, file de 15 par place, attente de 20 s', () => {
+  it('par défaut : un cœur laissé à l’API, file de 15 par place, attente de 20 s, transcriptions sur 1 place', () => {
     const concurrency = Math.max(1, availableParallelism() - 1);
     expect(loadConfig(valid).voiceConversion).toEqual({
       concurrency,
       queueSize: concurrency * 15,
       waitTimeoutMs: 20_000,
+      transcriptionConcurrency: 1,
+      transcriptionQueueSize: 10,
     });
   });
 
   it('valeurs vides (docker-compose) : défauts', () => {
-    const config = loadConfig({ ...valid, VOICE_CONVERSION_CONCURRENCY: '', VOICE_CONVERSION_QUEUE: ' ', VOICE_CONVERSION_WAIT_MS: '' });
+    const config = loadConfig({
+      ...valid,
+      VOICE_CONVERSION_CONCURRENCY: '',
+      VOICE_CONVERSION_QUEUE: ' ',
+      VOICE_CONVERSION_WAIT_MS: '',
+      VOICE_TRANSCRIPTION_CONCURRENCY: '',
+      VOICE_TRANSCRIPTION_QUEUE: '',
+    });
     expect(config.voiceConversion.waitTimeoutMs).toBe(20_000);
+    expect(config.voiceConversion.transcriptionConcurrency).toBe(1);
   });
 
   it('réglable ; la file par défaut suit la concurrence choisie', () => {
@@ -29,11 +39,30 @@ describe('loadConfig : conversions de vocaux', () => {
       concurrency: 2,
       queueSize: 30,
       waitTimeoutMs: 20_000,
+      transcriptionConcurrency: 1,
+      transcriptionQueueSize: 10,
     });
     expect(
-      loadConfig({ ...valid, VOICE_CONVERSION_CONCURRENCY: '4', VOICE_CONVERSION_QUEUE: '0', VOICE_CONVERSION_WAIT_MS: '5000' })
-        .voiceConversion,
-    ).toEqual({ concurrency: 4, queueSize: 0, waitTimeoutMs: 5_000 });
+      loadConfig({
+        ...valid,
+        VOICE_CONVERSION_CONCURRENCY: '4',
+        VOICE_CONVERSION_QUEUE: '0',
+        VOICE_CONVERSION_WAIT_MS: '5000',
+        VOICE_TRANSCRIPTION_CONCURRENCY: '2',
+        VOICE_TRANSCRIPTION_QUEUE: '0',
+      }).voiceConversion,
+    ).toEqual({ concurrency: 4, queueSize: 0, waitTimeoutMs: 5_000, transcriptionConcurrency: 2, transcriptionQueueSize: 0 });
+  });
+
+  it('transcriptions : autant de places que la concurrence = pas de plafond séparé (accepté)', () => {
+    const config = loadConfig({ ...valid, VOICE_CONVERSION_CONCURRENCY: '3', VOICE_TRANSCRIPTION_CONCURRENCY: '3' });
+    expect(config.voiceConversion.transcriptionConcurrency).toBe(3);
+  });
+
+  it('transcriptions : plus de places que la concurrence des conversions → refus', () => {
+    expect(() => loadConfig({ ...valid, VOICE_CONVERSION_CONCURRENCY: '3', VOICE_TRANSCRIPTION_CONCURRENCY: '4' })).toThrow(
+      /VOICE_TRANSCRIPTION_CONCURRENCY/,
+    );
   });
 
   it.each([
@@ -45,6 +74,9 @@ describe('loadConfig : conversions de vocaux', () => {
     ['VOICE_CONVERSION_WAIT_MS', '999'],
     ['VOICE_CONVERSION_WAIT_MS', '120001'],
     ['VOICE_CONVERSION_WAIT_MS', '1.5'],
+    ['VOICE_TRANSCRIPTION_CONCURRENCY', '0'],
+    ['VOICE_TRANSCRIPTION_QUEUE', '-1'],
+    ['VOICE_TRANSCRIPTION_QUEUE', '1001'],
   ])('refuse %s=%s', (key, value) => {
     expect(() => loadConfig({ ...valid, [key]: value })).toThrow(ConfigError);
   });
