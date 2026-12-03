@@ -51,6 +51,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const http = host.switchToHttp();
     const response = http.getResponse<Response>();
     const { status, code, message, details } = this.describe(exception, http.getRequest<Request>());
+    // Délai avant une nouvelle tentative (conversions de vocaux saturées) : en-tête standard en plus du corps.
+    const retryAfter = details?.retryAfterSeconds;
+    if (typeof retryAfter === 'number' && Number.isInteger(retryAfter) && retryAfter > 0) {
+      response.setHeader('Retry-After', String(retryAfter));
+    }
     response.status(status).json({ error: { code, message, ...(details ? { details } : {}) } });
   }
 

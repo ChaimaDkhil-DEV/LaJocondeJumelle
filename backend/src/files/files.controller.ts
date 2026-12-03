@@ -20,6 +20,7 @@ import { diskStorage } from 'multer';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { clientIp, requestPath } from '../common/request-info';
+import { closedSignal } from '../common/closed-signal';
 import { AppException } from '../common/errors';
 import { UploadFileDto, type FileResponse } from './files.dto';
 import { FilesService } from './files.service';
@@ -55,11 +56,18 @@ export class FilesController {
     @CurrentUser() user: AuthenticatedUser,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() dto: UploadFileDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<FileResponse> {
     if (!file) {
       throw new AppException('VALIDATION_ERROR', { fields: [{ field: 'file', messages: ['Fichier manquant'] }] });
     }
-    return this.files.upload(user, { path: file.path, size: file.size, originalname: file.originalname }, dto);
+    return this.files.upload(
+      user,
+      { path: file.path, size: file.size, originalname: file.originalname },
+      dto,
+      closedSignal(req, res),
+    );
   }
 
   /** Téléchargement protégé : contrôle d'accès à chaque requête, Range pris en charge (Safari). */

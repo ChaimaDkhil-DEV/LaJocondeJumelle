@@ -60,6 +60,12 @@ services:
       TRUST_PROXY: uniquelocal
       # Fuseau de l'école (jours et heures locales des affectations), identifiant IANA.
       SCHOOL_TIMEZONE: ${SCHOOL_TIMEZONE:-${TZ:-Europe/Paris}}
+      # Conversions de vocaux (ffmpeg) simultanées et file d'attente ; valeurs vides = défauts de l'API.
+      VOICE_CONVERSION_CONCURRENCY: ${VOICE_CONVERSION_CONCURRENCY:-}
+      VOICE_CONVERSION_QUEUE: ${VOICE_CONVERSION_QUEUE:-}
+      VOICE_CONVERSION_WAIT_MS: ${VOICE_CONVERSION_WAIT_MS:-}
+      VOICE_TRANSCRIPTION_CONCURRENCY: ${VOICE_TRANSCRIPTION_CONCURRENCY:-}
+      VOICE_TRANSCRIPTION_QUEUE: ${VOICE_TRANSCRIPTION_QUEUE:-}
       # Assistance aux demandes (specs 009 et 010) : désactivée par défaut ; valeurs vides = défauts
       # de l'API. `demo` est refusé en production ; `rules` n'utilise aucun service externe.
       ASSIST_SUGGESTION_PROVIDER: ${ASSIST_SUGGESTION_PROVIDER:-disabled}

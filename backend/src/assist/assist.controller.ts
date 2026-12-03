@@ -1,11 +1,12 @@
-import { Body, Controller, HttpCode, Post, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { diskStorage } from 'multer';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { closedSignal } from '../common/closed-signal';
 import { AppException } from '../common/errors';
 import { clientIp, requestPath } from '../common/request-info';
 import { MAX_UPLOAD_BYTES, UPLOAD_TMP_DIR } from '../files/files.controller';
@@ -39,11 +40,18 @@ export class AssistController {
     @CurrentUser() user: AuthenticatedUser,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<{ text: string }> {
     if (!file) {
       throw new AppException('VALIDATION_ERROR', { fields: [{ field: 'file', messages: ['Fichier manquant'] }] });
     }
-    return this.assist.transcribe(user, { path: file.path, size: file.size, originalname: file.originalname }, contextOf(req));
+    // Fermeture de la connexion : le vocal quitte la file des conversions, ou sa conversion est arrêtée.
+    return this.assist.transcribe(
+      user,
+      { path: file.path, size: file.size, originalname: file.originalname },
+      contextOf(req),
+      closedSignal(req, res),
+    );
   }
 }
 
