@@ -15,6 +15,7 @@ import type { FileResponse, UploadFileDto } from './files.dto';
 import { documentName, validateDocument } from './document-validation';
 import { processPhoto } from './photo-processing';
 import { processVoice, type ProcessedVoice } from './voice-processing';
+import { ConversionLimiter } from './conversion-limiter';
 
 export interface UploadedTempFile {
   path: string;
@@ -68,6 +69,7 @@ export class FilesService {
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly conversions: ConversionLimiter,
   ) {}
 
   registerAccess(kind: RequestKind, access: RequestFileAccess): void {
@@ -79,8 +81,11 @@ export class FilesService {
     this.standalone.push(access);
   }
 
-  /** Téléverse un fichier ; sans requestId, il reste provisoire jusqu'à son rattachement. */
-  async upload(user: AuthenticatedUser, temp: UploadedTempFile, dto: UploadFileDto): Promise<FileResponse> {
+  /**
+   * Téléverse un fichier ; sans requestId, il reste provisoire jusqu'à son rattachement.
+   * `signal` : fermeture de la connexion, qui retire un vocal de la file des conversions.
+   */
+  async upload(user: AuthenticatedUser, temp: UploadedTempFile, dto: UploadFileDto, signal?: AbortSignal): Promise<FileResponse> {
     try {
       // Compte parent (015) : un vocal provisoire seulement, rattaché ensuite à son propre message.
       if (user.role === 'PARENT' && (dto.kind !== 'VOICE' || dto.requestId)) throw new AppException('FORBIDDEN');
@@ -89,7 +94,7 @@ export class FilesService {
       if (dto.kind === 'PHOTO') return await this.uploadPhoto(user, temp, dto);
       if (dto.kind === 'DOCUMENT') return await this.uploadDocument(user, temp, dto);
 
-      const voice = await this.prepareVoice(temp);
+      const voice = await this.prepareVoice(temp, signal);
       const storagePath = await this.storage.store(voice.path);
 
       const file = await this.prisma.file.create({
@@ -114,16 +119,20 @@ export class FilesService {
    * Contrôles d'un vocal (taille, signature, durée) puis conversion AAC/MP4. Le fichier téléversé
    * est supprimé ; le fichier converti (`path`) revient à l'appelant, qui le stocke ou l'efface.
    * Réutilisé par la transcription (spec 009), qui ne conserve rien.
+   *
+   * Les contrôles rapides passent d'abord ; la conversion attend ensuite une place (ConversionLimiter) et
+   * peut être refusée en VOICE_BUSY (503). Le fichier téléversé reste alors à supprimer par l'appelant.
    */
-  async prepareVoice(temp: UploadedTempFile): Promise<ProcessedVoice> {
+  async prepareVoice(temp: UploadedTempFile, signal?: AbortSignal): Promise<ProcessedVoice> {
     if (temp.size > (await this.settings.get('voiceMaxBytes'))) throw new AppException('FILE_TOO_LARGE');
     const detected = detectFileType(await readHead(temp.path));
     if (!detected || !VOICE_CONTAINERS.includes(detected)) throw new AppException('FILE_TYPE_NOT_ALLOWED');
-    return processVoice(temp.path, {
+    const options = {
       ffmpegPath: this.config.ffmpegPath,
       ffprobePath: this.config.ffprobePath,
       maxSeconds: await this.settings.get('voiceMaxSeconds'),
-    });
+    };
+    return this.conversions.run(() => processVoice(temp.path, options), signal);
   }
 
   /** Photo (appareil ou galerie) : taille ≤ attachmentMaxBytes, puis normalisation (photo-processing). */

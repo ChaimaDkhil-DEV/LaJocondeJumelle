@@ -1,5 +1,6 @@
 import type { CommunicationChannel } from '@prisma/client';
 import { isIP } from 'node:net';
+import { availableParallelism } from 'node:os';
 
 /**
  * Configuration lue depuis les variables d'environnement et validée au démarrage :
@@ -22,6 +23,8 @@ export interface AppConfig {
   port: number;
   ffmpegPath: string;
   ffprobePath: string;
+  /** Conversions de vocaux (ffmpeg) : plafond de simultanéité et file d'attente (ConversionLimiter). */
+  voiceConversion: VoiceConversionConfig;
   /** Cookie de session `Secure` (désactivable en développement HTTP pour Safari/WebKit). */
   cookieSecure: boolean;
   /** Tentatives de connexion par minute et par (IP, identifiant) ; toujours 5 en production. */
@@ -248,6 +251,39 @@ function parseBoundedInt(key: string, raw: string | undefined, fallback: number,
     throw new ConfigError(`${key} doit être un entier entre ${min} et ${max}`);
   }
   return value;
+}
+
+export interface VoiceConversionConfig {
+  concurrency: number;
+  queueSize: number;
+  waitTimeoutMs: number;
+}
+
+/**
+ * Places de file par conversion simultanée : une file pleine doit se vider avant l'attente maximale. Mesuré sur
+ * 4 cœurs (2026-12-03) : 2,6 vocaux/s pour 3 conversions ; 20 par place laissait 3 % des refus arriver après 20 s
+ * d'attente. 15 par place : 45 vocaux, vidés en 17 s environ.
+ */
+const VOICE_QUEUE_PER_SLOT = 15;
+const DEFAULT_VOICE_WAIT_MS = 20_000;
+
+/**
+ * Conversions de vocaux (test de charge du 2026-12-03) : par défaut, un cœur reste à l'API (requêtes, base),
+ * les autres convertissent. Valeur vide (docker-compose) : défaut.
+ */
+function parseVoiceConversion(env: NodeJS.ProcessEnv): VoiceConversionConfig {
+  const concurrency = parseBoundedInt(
+    'VOICE_CONVERSION_CONCURRENCY',
+    env.VOICE_CONVERSION_CONCURRENCY,
+    Math.max(1, availableParallelism() - 1),
+    1,
+    64,
+  );
+  return {
+    concurrency,
+    queueSize: parseBoundedInt('VOICE_CONVERSION_QUEUE', env.VOICE_CONVERSION_QUEUE, concurrency * VOICE_QUEUE_PER_SLOT, 0, 10_000),
+    waitTimeoutMs: parseBoundedInt('VOICE_CONVERSION_WAIT_MS', env.VOICE_CONVERSION_WAIT_MS, DEFAULT_VOICE_WAIT_MS, 1_000, 120_000),
+  };
 }
 
 function parseAssist(env: NodeJS.ProcessEnv, isProduction: boolean): AssistConfig {
@@ -561,6 +597,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port,
     ffmpegPath: env.FFMPEG_PATH?.trim() || 'ffmpeg',
     ffprobePath: env.FFPROBE_PATH?.trim() || 'ffprobe',
+    voiceConversion: parseVoiceConversion(env),
     cookieSecure: isProduction || env.COOKIE_SECURE !== 'false',
     loginRateLimit:
       !isProduction && Number(env.LOGIN_RATE_LIMIT) > 0

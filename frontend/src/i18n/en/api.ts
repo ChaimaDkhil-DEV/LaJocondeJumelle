@@ -24,6 +24,8 @@ export const api: Record<string, string> = {
   'Ajoutez un message vocal ou une description écrite.': 'Add a voice message or a written description.',
   'Le message vocal dépasse la durée maximale autorisée.': 'The voice message exceeds the maximum allowed length.',
   'Le message vocal est trop court.': 'The voice message is too short.',
+  'Beaucoup de messages vocaux arrivent en même temps. Réessayez dans quelques secondes.':
+    'Many voice messages are arriving at the same time. Try again in a few seconds.',
   'Cette garde a déjà été prise.': 'This coverage has already been taken.',
   'Cet employé n’est pas disponible : il a déjà une garde en cours sur ce créneau ou est indisponible.':
     'This employee is not available: they already have a coverage in progress during this time slot or are unavailable.',

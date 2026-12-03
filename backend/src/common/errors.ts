@@ -45,6 +45,11 @@ export const ERROR_CATALOG = {
     message: 'Le message vocal dépasse la durée maximale autorisée.',
   },
   VOICE_TOO_SHORT: { status: 422, message: 'Le message vocal est trop court.' },
+  // Conversions de vocaux saturées (ConversionLimiter) : refus temporaire, le client garde le vocal et réessaie.
+  VOICE_BUSY: {
+    status: 503,
+    message: 'Beaucoup de messages vocaux arrivent en même temps. Réessayez dans quelques secondes.',
+  },
   ALREADY_TAKEN: { status: 409, message: 'Cette garde a déjà été prise.' },
   NOT_AVAILABLE: {
     status: 409,

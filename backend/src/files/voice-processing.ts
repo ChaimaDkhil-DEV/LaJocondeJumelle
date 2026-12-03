@@ -71,6 +71,8 @@ export async function processVoice(inputPath: string, options: VoiceProcessingOp
         [
           '-hide_banner', '-loglevel', 'error', '-y',
           '-i', inputPath,
+          // Un seul fil par conversion : la limite des conversions simultanées (ConversionLimiter) vaut des cœurs.
+          '-threads', '1',
           '-vn', '-ac', '1', '-c:a', 'aac', '-b:a', '64k',
           '-movflags', '+faststart', '-f', 'mp4',
           outputPath,
