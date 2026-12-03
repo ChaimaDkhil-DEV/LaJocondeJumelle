@@ -14,6 +14,8 @@ Code mesuré, section par section :
 - **Section 8 (comparaison de référence)** : campagne rejouée à l'identique sur `master` `dcbe5a3` (« avant ») et
   sur `4c18680` (« après »), avec les mêmes scripts, audio, comptes et machine, et des nouvelles tentatives du client.
   Les chiffres avant/après à retenir sont ceux-là.
+- **Section 9 (après durcissement)** : branche après `ba45ee4`, `9df0147` et `1f81c0c` (annulation, plafond de
+  transcription, nouveaux défauts de file). Trois configurations de file comparées sur le même build.
 
 ## Verdict
 
@@ -507,3 +509,179 @@ bash load-tests/campaign.sh <label> <dossier backend compilé> <FILES_DIR absolu
 bash load-tests/checks/run-checks.sh <dossier backend compilé> <FILES_DIR absolu> [pool annulation quota transcription gigue]
 BASELINE=<label>-baseline npx tsx load-tests/summarize.ts --compare <runs...>
 ```
+
+## 9. Résultats après durcissement
+
+Code mesuré : la branche après les trois changements validés.
+
+- **`ba45ee4`** : annulation quand le client part.
+- **`9df0147`** : plafond séparé pour la transcription.
+- **`1f81c0c`** : file de 50 places par conversion et 60 s d'attente par défaut.
+
+Les trois configurations tournent sur **le même build**. Elles ne diffèrent que par l'environnement, dont chaque
+valeur est fixée explicitement : 3 conversions simultanées dans tous les cas.
+
+- **A, ancien défaut de file sur le code durci** : 45 places, 20 s, sans plafond de transcription
+  (`VOICE_TRANSCRIPTION_CONCURRENCY=3`).
+- **B** : 150 places, 60 s, sans plafond de transcription.
+- **C, nouveau défaut** : 150 places, 60 s, transcriptions plafonnées à 1 place, file de transcription de 10.
+
+Le reste ne change pas par rapport à la section 8 : scripts, fichiers audio, 200 comptes, machine, nouvelles
+tentatives du client (3 au plus, simulées comme un clic sur « Réessayer »), relecture de 100 % des vocaux par le
+destinataire et nettoyage entre deux runs.
+
+### 9.1 Tableau comparatif
+
+| Scénario | Config. | 2xx | 503 | 500 | Coupures | 429 connexion | Délivrés | Abandonnés | Acceptés p50 / p95 / p99 | Attente en file p50 / p95 (est.) | Délivrance p95 | Vocaux/s | CPU moy. / max | Conversions max (ffmpeg + ffprobe) | Connexions PG max (actives) | Pool : attente / tx expirée | Perdus / doublons / corrompus |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Pic 200 | A | 51,2 % | 48,8 % | 0 | 0 | 0 | 100 % | 0 | 6,5 / 15,0 / 15,5 s | 5,8 / 13,9 s | 52,1 s | 200 en 59,6 s | 42 / 100 % | 4 | 7 (2) | 0 / 0 | 0 / 0 / 0 |
+| | B | 81,0 % | 19,0 % | 0 | 0 | 0 | 100 % | 0 | 17,6 / 27,0 / 29,6 s | 13,9 / 23,4 s | 45,5 s | 200 en 49,9 s | 39 / 100 % | 3 | 8 (1) | 0 / 0 | 0 / 0 / 0 |
+| | **C** | 81,0 % | 19,0 % | 0 | 0 | 0 | **100 %** | 0 | 21,8 / 36,0 / 39,1 s | 19,7 / 29,8 s | 59,3 s | 200 en 63,4 s | 46 / 100 % | 3 | 10 (1) | 0 / 0 | 0 / 0 / 0 |
+| Endurance 10 min | A | 38,5 % | 61,5 % | 0 | 0 | 132 | **86,3 %** (2 282/2 645) | **363** | 13,0 / 16,5 / 17,7 s | 12,4 / 15,8 s | 75,2 s | 3,80 | 87 / 100 % | 3 | 10 (1) | 0 / 0 | 0 / 0 / 0 |
+| | B | 85,8 % | 14,2 % | 0 | 0 | 133 | **100 %** (2 378/2 378) | 0 | 39,5 / 43,5 / 46,8 s | 38,9 / 42,8 s | 65,0 s | 3,96 | 87 / 100 % | 3 | 10 (2) | 0 / 0 | 0 / 0 / 0 |
+| | **C** | 77,4 % | 22,5 % | 0 | 0,1 % (2) | 163 | **99,8 %** (1 953/1 957) | 4 | 49,4 / 54,3 / 59,6 s | 48,8 / 53,3 s | 81,3 s | 3,25 | 88 / 100 % | 3 | 10 (1) | 0 / 0 | 0 / 0 / 0 |
+
+Le maximum de ffmpeg seul reste de 3 partout, soit cœurs − 1. Le « 4 » de A sur le pic est un artefact de relevé :
+`monitor.ps1` compte ffmpeg puis ffprobe par deux appels successifs, et une place qui passe de l'un à l'autre entre
+les deux appels est comptée deux fois.
+
+Sur le pic et l'endurance, **B et C exécutent le même code** : sans transcription, le plafond n'intervient pas.
+Leurs écarts, par exemple 3,96 contre 3,25 vocaux/s en endurance, relèvent donc de la variabilité d'un run à
+l'autre sous saturation. C'est la même variabilité qu'en section 8.7 ; un état dégradé passager de la machine a
+d'ailleurs été observé juste après (voir 9.6).
+
+**Autres scénarios, configuration C :**
+
+- **Fumée** : 3 sur 3 (p95 1,16 s), puis 15 sur 15 (p95 1,80 s).
+- **Envois accompagnés de transcriptions** (envois à 1,5/s, transcriptions de 175 s à 0,5/s, harnais de la
+  section 8.4, sans nouvelles tentatives) :
+
+| | Ancien défaut, sans plafond (8.4) | B, sans plafond | **C, plafond 1** |
+|---|---|---|---|
+| Envois : p50 / p95 / p99 | — / 21,3 s / — | 3,7 / 8,1 / 9,1 s | **0,9 / 2,3 / 2,8 s** |
+| Envois refusés (503) | 7 % (13/180) | 0 | **0** (181/181) |
+| Transcriptions acceptées / refusées 503 | 55 / 5 | 60 / 0 | 38 / **22** |
+| Transcriptions p50 / p95 | 20,0 / 24,4 s | 9,1 / 24,5 s | 16,0 / 50,2 s |
+| CPU moyen ; conversions simultanées max | — | 96 % ; 3 | 82 % ; 3 |
+
+- **Départs du client en pleine conversion** (3 vocaux/s pendant 1 min, abandon de l'upload au bout de 2 s) :
+  180 messages, 116 délivrés et 64 abandonnés par le client, en file ou pendant la conversion. Après un temps de
+  calme, `checks/orphans.ts` donne **0 orphelin** : 0 ligne `File` sans fichier, 0 fichier sans ligne, 0 fichier
+  temporaire restant, 0 ffmpeg/ffprobe vivant. 3 vocaux provisoires sont cohérents (ligne et fichier présents) : le
+  client est parti après le point de décision ; ils sont purgés après 24 h comme tout vocal non rattaché.
+
+### 9.2 Verdict
+
+**FAIL pour 200 utilisateurs simultanés** : la p95 des envois acceptés vaut 36 s sur le pic et 54 s en endurance
+avec le nouveau défaut. Ce seuil est hors de portée sur 4 cœurs, comme en section 8.
+
+**Ce qui a changé, c'est la délivrance.** Avec le nouveau défaut, 100 % des vocaux arrivent sur le pic et 99,8 % en
+endurance, contre 86,3 % avec l'ancien défaut de file. Il n'y a toujours aucune erreur 500, aucun manque de
+connexion au pool, aucun vocal perdu, en double ou corrompu, et jamais plus de 3 conversions.
+
+**Capacité mesurée sous 3 s : environ 2,5 vocaux/s, inchangée.** Mesure A/B alternée à 2,5 vocaux/s, sur la même
+machine et dans le même état :
+
+| Run | p50 | p95 | p99 | CPU moy. |
+|---|---|---|---|---|
+| `4c18680` (1) | 0,62 s | 1,62 s | 2,00 s | 52 % |
+| durci (1) | 0,64 s | 1,59 s | 1,91 s | 50 % |
+| `4c18680` (2) | 0,69 s | 1,80 s | 2,10 s | 59 % |
+| durci (2) | 0,69 s | 1,73 s | 1,95 s | 53 % |
+
+Le durcissement ne coûte rien sous la capacité. Au-delà, 3/s reste au-dessus de 3 s, comme mesuré en section 8.2.
+
+### 9.3 Résultat de chaque changement
+
+| Changement | Résultat | Preuve |
+|---|---|---|
+| **1. File de 50 places par conversion, 60 s** | **PASS** | Endurance : **99,8 %** délivrés avec le nouveau défaut (C) et 100 % avec B, contre **86,3 %** avec l'ancien (A, 363 abandonnés). Les 503 tombent de 61,5 % à 22,5 % des tentatives. Prix : envois acceptés plus lents (p95 de 54 s au lieu de 16,5 s), toujours sous les 60 s d'attente. Variables documentées dans `docs/deploiement-ecole-local.md`. Aucun délai ≤ 60 s dans le dépôt (9.4). |
+| Message affiché pendant l'attente | **À améliorer** (constat, non modifié) | Demande et message du personnel : bouton d'envoi qui tourne, sans texte. Chat des parents : bouton **grisé, sans indicateur ni texte** pendant jusqu'à 60 s. Transcription : « Transcription du message vocal… » (`aria-live`), correct. Risque : avec le changement 2, fermer l'onglet annule l'envoi, et ce n'est pas une erreur que la boîte d'envoi rattrape. Proposition en 9.5. |
+| **2. Annulation au départ du client** | **PASS** | 7 tests automatisés : signal transmis et annulation (unitaires) ; départ pendant la conversion, pour l'envoi et pour la transcription ; départ pendant l'attente en file ; course avant le stockage (rien d'enregistré) ; course après le stockage (ligne et fichier) ; échec de la base après stockage (fichier supprimé). Après chaque cas : 0 processus, 0 fichier temporaire, 0 orphelin. Vérification 3.2 A : ffmpeg arrêté **105 ms** après la fermeture, contre 2 333 ms avant, et **0 ligne `File`** au lieu d'une. 3.2 B : PASS. Départs en masse : 0 orphelin. |
+| **3. Plafond séparé pour la transcription** | **PASS** | Test automatisé : 10 transcriptions de 185 s en parallèle de 12 envois, au plus 1 transcription convertie à la fois, aucun envoi refusé, p95 des envois < 3 s. Stable sur 3 lancements. Campagne : envois p95 de **2,3 s** et 0 503, contre 8,1 s sans plafond (B) et 21,3 s avec 7 % de 503 sous l'ancien défaut (8.4). Prix : sous cette charge de transcriptions, qui dépasse ce qu'une place peut convertir (environ 0,4 transcription de 175 s par seconde), 22 transcriptions sur 60 sont refusées en 503 et la p95 passe à 50 s. |
+
+Règle retenue pour le changement 3 : **un plafond dur pour la transcription**, et non une réserve pour les envois.
+Le portillon des transcriptions (`TRANSCRIPTION_LIMITER`) laisse passer au plus `VOICE_TRANSCRIPTION_CONCURRENCY`
+conversions de transcription, puis le limiteur commun s'applique. Les envois gardent donc au moins
+`concurrence − plafond` places. La file du portillon est courte (10) parce que l'utilisateur attend le texte ;
+l'attente cumulée peut atteindre 2 × 60 s. Avec une seule place de conversion (serveur à 2 cœurs), aucune réserve
+n'est possible.
+
+Défaut trouvé et corrigé pendant le développement du changement 2. Sous Windows, ffmpeg arrêté par le signal
+garde son fichier de sortie ouvert un instant, et la suppression échouait (`EBUSY`), ce qui laissait un `.m4a`
+partiel de 44 octets. La suppression réessaie désormais (`rm` avec `maxRetries`). Les 2 fichiers laissés par les
+lancements d'avant la correction ont été supprimés.
+
+### 9.4 Délais qui couperaient une requête avant 60 s
+
+| Élément | Délai | Coupe avant 60 s ? |
+|---|---|---|
+| Node : `requestTimeout` | 300 s, pour recevoir la requête | Non |
+| Node : `headersTimeout` | 60 s, pour recevoir les en-têtes seulement | Non (les en-têtes arrivent tout de suite) |
+| Node : `server.timeout`, Express, Nest | Aucun délai de réponse | Non |
+| Caddy, production (`deploy/Caddyfile`) et développement (`Caddyfile.dev`) | `reverse_proxy` sans délai | Non |
+| Proxy Vite (`frontend/vite.config.ts`) | Aucun `timeout` ni `proxyTimeout` | Non |
+| Navigateur : `fetch` (`frontend/src/api/client.ts`) | Aucun signal ni délai | Non |
+| Service worker (`frontend/public/sw.js`) | Aucun gestionnaire `fetch` | Non |
+| ffmpeg / ffprobe (`TOOL_TIMEOUT_MS`) | 60 s par outil, compté une fois la place obtenue | Non (ne couvre pas l'attente en file) |
+| Transcription (`ASSIST_TRANSCRIPTION_TIMEOUT_MS`) | Compté après la conversion | Non |
+| **Cloudflare** (profil école, parents via le tunnel), hors du dépôt | Environ **100 s** sans réponse : erreur 524 (documentation Cloudflare ; modifiable seulement en offre Enterprise) | Non, mais marge limitée : 60 s d'attente + conversion + envoi du fichier |
+
+**Aucun délai inférieur ou égal à 60 s n'a été trouvé : rien à changer dans le dépôt.** À surveiller :
+
+- ne pas porter `VOICE_CONVERSION_WAIT_MS` au-delà de 80 s ;
+- une transcription peut attendre jusqu'à 2 × 60 s, ce qui dépasse les 100 s de Cloudflare. Le personnel y
+  accède par le réseau de l'école, donc sans Cloudflare. S'il devait passer par le tunnel, il faudrait une
+  échéance commune pour les deux attentes (9.5).
+
+### 9.5 Points restants, par priorité
+
+Hors périmètre de cette PR, comme convenu.
+
+1. **Remboursement du quota d'assistance, P1, à la fusion avec `assist-file-attente`.** Un `VOICE_BUSY` consomme
+   toujours le quota (8.4, 3.5). Il faut rembourser dans `refundOnTechnicalFailure`.
+2. **Message pendant une attente longue, P1, nouveau.** Proposition :
+   - au bout de 5 s d'envoi, un texte annoncé (`aria-live`) : « Beaucoup de messages arrivent : l'envoi peut
+     prendre jusqu'à une minute. Gardez cette page ouverte. » ;
+   - un indicateur sur le bouton d'envoi du chat des parents ;
+   - éventuellement, mettre le vocal dans la boîte d'envoi *avant* l'envoi, pour qu'un onglet fermé ne le perde pas.
+3. **Refus d'un envoi avant sa réception, P2.** Avec le nouveau défaut, les 503 sont 9 fois moins nombreux en
+   endurance (568 contre 3 646), donc le volume reçu pour rien baisse d'autant. Ce volume existe encore, et il est
+   réentendu à chaque nouvelle tentative.
+4. **Fichiers temporaires laissés sur le disque, P2.** Toujours le cas `kind=VIDEO` de `files-voice.spec.ts` :
+   chaque lancement des tests d'intégration laisse un fichier de 11 429 octets ; 2 de plus aujourd'hui, supprimés.
+   La campagne n'en a laissé aucun, départs compris.
+5. **429 à partir de 100 connexions simultanées par IP, P3.** Inchangé : 132 à 163 refus au démarrage de chaque
+   endurance, puis réussite au nouvel essai.
+6. **Coupures réseau, P3.** Elles restent rares : 0 en A et B, 2 en C sur 2 523 tentatives. Le CPU reste à environ
+   87 % en endurance ; la cause n'est pas établie.
+7. **Attente cumulée d'une transcription, P3.** Une échéance commune aux deux files garderait la transcription sous
+   60 s d'attente au total, utile si elle passe un jour par Cloudflare.
+
+### 9.6 Limites de la mesure
+
+- **k6 tourne sur la même machine** que l'API, PostgreSQL et ffmpeg : 4 cœurs partagés. Les résultats sont donc
+  **pessimistes**. Une seule machine était disponible, k6 n'a pas pu tourner ailleurs.
+- **État de la machine.** Juste après la campagne, deux runs à 2,5/s ont donné une p95 de 3,2 et 5,0 s, avec 78 à
+  84 % de CPU pour la même charge, contre 50 à 59 % d'habitude. L'A/B alterné qui a suivi est revenu à la normale
+  pour les deux versions (9.2). Ces deux runs, et le run à 3/s fait dans le même état, ont été écartés. Ce genre de
+  dérive, probablement thermique sur un processeur basse consommation, explique aussi une partie des écarts entre
+  B et C.
+- **Windows 11 au lieu d'Ubuntu en Docker** : le lancement des processus y est plus coûteux.
+- **Modèle de nouvelles tentatives et boucle fermée** : mêmes réserves qu'en section 8.7. Le taux de délivrance
+  dépend du plafond de 3 nouvelles tentatives, et le pic et l'endurance n'offrent pas la même charge à toutes les
+  configurations.
+- **Estimations** : l'attente en file est estimée par différence avec le run `h-c-baseline`. L'attente d'une
+  connexion au pool est déduite du journal de l'API. Le relevé des processus, toutes les 2 s, peut manquer des pics
+  brefs.
+
+### 9.7 Nettoyage
+
+- Comptes, demandes, vocaux et fichiers de test supprimés. API et base arrêtées.
+- La base a été copiée avant la campagne (`app_backup_20261203_1421`). Elle est identique au relevé initial, **sauf
+  3 lignes `AuditLog` anonymes** : refus de rafale de connexion, IP locale, une par endurance. Leur suppression
+  (journal en ajout seul) a été refusée par le système de permissions ; elle est laissée à votre décision.
+- Copies de sécurité de la base à supprimer quand elles ne servent plus : `app_backup_20261203_0153`,
+  `app_backup_20261203_0949`, `app_backup_20261203_1035`, `app_backup_20261203_1421`.
+- Fichiers temporaires : les 6 laissés aujourd'hui par mes lancements de tests ont été supprimés. Les 3 plus
+  anciens (27/11 et 02/12) ne viennent pas de ce travail.
