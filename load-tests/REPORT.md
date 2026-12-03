@@ -1,7 +1,16 @@
 # Test de charge : envoi de messages vocaux par 200 utilisateurs simultanés
 
 Date : 2026-12-03. Cible : environnement **local** uniquement (`http://localhost:3002`), comptes de test générés,
-aucune donnée réelle. Aucune modification du code de l'application.
+aucune donnée réelle.
+
+Code mesuré, section par section :
+
+- **Sections 1 à 6 (« avant »)** : branche `assist-file-attente`, commit `b794f2e` plus les modifications locales non
+  commitées de la file d'attente de l'assistance. Ce n'est **pas** `master` (`dcbe5a3`). Le code des vocaux y est le
+  même que sur `master` : aucune limite des conversions.
+- **Section 7 (« après »)** : correctif de la branche `vocaux-limite-conversions` avant son commit. Il est identique
+  au commit `4c18680`, à une valeur près : la file par défaut comptait 60 places (20 par conversion), contre 45
+  (15 par conversion) dans `4c18680`.
 
 ## Verdict
 
