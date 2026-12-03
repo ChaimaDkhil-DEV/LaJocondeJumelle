@@ -11,6 +11,9 @@ Code mesuré, section par section :
 - **Section 7 (« après »)** : correctif de la branche `vocaux-limite-conversions` avant son commit. Il est identique
   au commit `4c18680`, à une valeur près : la file par défaut comptait 60 places (20 par conversion), contre 45
   (15 par conversion) dans `4c18680`.
+- **Section 8 (comparaison de référence)** : campagne rejouée à l'identique sur `master` `dcbe5a3` (« avant ») et
+  sur `4c18680` (« après »), avec les mêmes scripts, audio, comptes et machine, et des nouvelles tentatives du client.
+  Les chiffres avant/après à retenir sont ceux-là.
 
 ## Verdict
 
@@ -288,3 +291,219 @@ plus : il traite ce qu'il peut, vite, et refuse proprement le reste.
 
 Runs : `load-tests/results/smoke5-v2*`, `spike-v2*`, `endurance-v2*`. Pour l'intégrité, `verify.ts` a été relancé
 avec `FILES_DIR` pointant sur le dossier de fichiers du worktree (l'API du worktree y écrit ses vocaux).
+
+## 8. Résultats après correctif : campagne rejouée, `dcbe5a3` contre `4c18680`
+
+Les sections 1 à 7 ne permettent pas une comparaison stricte : le code « avant » n'était pas `master`, et la
+section 7 a été mesurée sans nouvelles tentatives, avec une file de 60 places. Cette section rejoue **la même
+campagne, avec les mêmes scripts, fichiers audio, 200 comptes et la même machine**, sur deux versions compilées
+de l'API :
+
+- **avant** : `master` `dcbe5a3`, extrait par `git archive`, sans limite des conversions ;
+- **après** : `4c18680`, avec les réglages par défaut : 3 conversions simultanées, 45 places de file, attente de 20 s.
+
+Chaque API est lancée avec un `FILES_DIR` absolu, que `verify.ts` et `cleanup.ts` relisent : le faux « 63 corrompus »
+de la section 7 ne peut plus se produire. La base est nettoyée entre deux runs. Les campagnes ont été lancées par
+`campaign.sh`, puis la tâche 3 par `checks/run-checks.sh`.
+
+### 8.1 Méthode
+
+**Nouvelles tentatives du client (`RETRY=1`, appliqué aux deux versions).** Le navigateur ne renvoie rien de
+lui-même. Après un échec passager (statut 0 ou ≥ 500), la demande reste dans la boîte d'envoi jusqu'à ce que
+l'utilisateur clique « Réessayer » (`frontend/src/features/outbox/useOutbox.ts`). Le modèle k6 reproduit ce
+comportement :
+
+- le vocal est téléversé de nouveau, et la demande recréée avec le **même `clientId`** ;
+- l'attente avant chaque nouvelle tentative vaut au moins `Retry-After` (5 s sans en-tête), plus un délai humain
+  tiré au hasard entre 0 et 20 s ;
+- au plus **3 nouvelles tentatives**, après quoi le message est compté « abandonné ». La vraie boîte d'envoi
+  n'abandonne jamais : le taux de délivrance mesuré dépend donc de ce plafond, choisi arbitrairement ;
+- un utilisateur virtuel qui réessaie ne commence pas de nouveau message.
+
+**Vocal délivré.** Un vocal compte comme délivré si sa demande est en base, si le fichier est intact sur le
+disque (taille, MP4 valide, durée), et si le destinataire le relit par l'API : demande, puis téléchargement du
+vocal. Cette relecture porte sur 100 % des demandes, après chaque run.
+
+**Débit.** Il est calculé sur la fenêtre d'injection : 440 s pour la montée en charge, 600 s pour l'endurance,
+120 s pour les débits fixes. La durée totale du run, qui inclut la vidange et un délai de grâce de 240 s laissé
+aux nouvelles tentatives, n'est pas utilisée.
+
+**Ce qui n'est pas observable directement.**
+
+- *Attente en file* : estimée par différence. On retire de la latence d'un upload accepté celle du même fichier
+  sans charge (run `baseline` à 0,5 vocal/s), en moyenne pondérée sur les fichiers.
+- *Requêtes en attente d'une connexion du pool Prisma* : invisibles depuis PostgreSQL. L'indicateur retenu est le
+  nombre d'erreurs `Unable to start a transaction` (attente expirée) et `Transaction already closed` (transaction
+  expirée) dans le journal de l'API.
+- *Conversions simultanées* : relevé toutes les 2 s, qui peut manquer des pics brefs. Une place de conversion
+  exécute successivement ffprobe, ffmpeg, puis ffprobe ; le bon contrôle est donc la somme ffmpeg + ffprobe d'un
+  même relevé.
+
+### 8.2 Tableau avant/après par scénario
+
+| Scénario | Version | 2xx | 503 | 500 | Coupures | Délivrés | Abandonnés | Acceptés p50 / p95 / p99 | Délivrance p95 | Attente en file p50 / p95 (est.) | Vocaux/s | CPU moy. / max | Conversions max (ffmpeg + ffprobe) | Pool : attente / tx expirée |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Fumée 1 | avant | 100 % | 0 | 0 | 0 | 3/3 | 0 | 0,54 / 1,02 / 1,06 s | 1,0 s | — | — | 10 / 17 % | 0 | 0 / 0 |
+| | après | 100 % | 0 | 0 | 0 | 3/3 | 0 | 0,39 / 0,43 / 0,44 s | 0,4 s | — | — | 11 / 40 % | 0 | 0 / 0 |
+| Fumée 5 | avant | 100 % | 0 | 0 | 0 | 15/15 | 0 | 1,20 / 1,47 / 1,55 s | 1,5 s | — | — | 32 / 100 % | 3 | 0 / 0 |
+| | après | 100 % | 0 | 0 | 0 | 15/15 | 0 | 0,70 / 1,73 / 1,87 s | 1,7 s | — | — | 14 / 68 % | 3 | 0 / 0 |
+| Montée 0 → 200 | avant | 67,9 % | 0 | **22,4 %** | **9,7 %** | **99,6 %** (1 263/1 268) | 6 | 39,0 / 51,9 / 59,4 s | 122 s | 24,6 / 34,7 s | 2,87 | 92 / 100 % | **71** | **247 / 172** |
+| | après | 34,6 % | **65,3 %** | **0** | 0,1 % | 79,7 % (**1 509**/1 893) | **358** (+27 coupés) | **14,6 / 17,1 / 18,6 s** | **75 s** | 13,9 / 16,3 s | **3,43** | 93 / 100 % | **3** | **0 / 0** |
+| Pic 200 | avant | 100 % | 0 | 0 | 0 | 100 % (200) | 0 | 45,6 / 46,4 / 46,5 s | 46,5 s | 36,2 / 36,8 s | 200 en 46,6 s | 26 / 100 % | **89** | 0 / 0 |
+| | après | 51,2 % | 48,8 % | 0 | 0 | 100 % (200) | 0 | **7,4 / 15,6 / 16,1 s** | 53,0 s | 7,3 / 14,7 s | 200 en 57,3 s | 40 / 100 % | **3** | 0 / 0 |
+| Endurance 10 min | avant | 91,9 % | 0 | **6,4 %** | 1,7 % | **100 %** (2 151/2 151) | 0 | 45,9 / 62,0 / 69,9 s | 70 s | 35,4 / 50,3 s | 3,58 | 91 / 100 % | **142** | **96 / 58** |
+| | après | 35,8 % | **64,2 %** | **0** | 0,0 % | 83,4 % (2 103/2 522) | **419** | **14,2 / 16,7 / 17,6 s** | 78 s | 13,6 / 16,0 s | 3,50 | 92 / 100 % | **3** | **0 / 0** |
+| Débit fixe 2,5/s | avant | 100 % | 0 | 0 | 0 | 100 % (301) | 0 | 0,71 / 1,78 / 2,02 s | 1,8 s | 0,2 / 0,6 s | 2,51 | 54 / 100 % | 4 | 0 / 0 |
+| | après | 100 % | 0 | 0 | 0 | 100 % (301) | 0 | 0,67 / 1,78 / 2,29 s | 1,8 s | 0,2 / 0,8 s | 2,51 | 56 / 100 % | 3 | 0 / 0 |
+| Débit fixe 3/s (3 runs) | avant | 100 % | 0 | 0 | 0 | 100 % | 0 | p95 : 3,06 ; 2,53 ; 6,66 s (méd. **3,06 s**) | — | — | ≈ 3,0 | 75 / 100 % | 11 | 0 / 0 |
+| | après | 100 % | 0 | 0 | 0 | 100 % | 0 | p95 : 11,9 ; 3,58 ; 4,97 s (méd. **4,97 s**) | — | — | ≈ 3,0 | 90 / 100 % | 3 | 0 / 0 |
+| Surcharge 5/s (boucle ouverte, 600 offerts) | avant | 77,8 % | 0 | **17,9 %** | 4,3 % | 473 lancés, 473 délivrés ; **127 jamais lancés** | 0 | 48,3 / 74,1 / 83,7 s | 135 s | 37,9 / 57,6 s | 3,94 | 88 / 100 % | **85** | **84 / 24** |
+| | après | 45,9 % | 53,9 % | **0** | 0,2 % | **540**/601 (89,9 %) | 61 | **13,2 / 18,6 / 20,8 s** | **70 s** | 12,6 / 17,4 s | **4,50** | 89 / 100 % | **3** | **0 / 0** |
+
+Aucun 429 sur les envois ; les 429 à la connexion sont traités en 8.6. Aucun vocal perdu, en double ou corrompu,
+dans aucun run des deux versions. Cela représente 16 471 messages relus intégralement par le destinataire, sur
+31 runs.
+
+**Lecture.**
+
+- **Robustesse : le correctif tient sa promesse.**
+  - Plus aucune erreur 500, contre 22 % pendant la montée en charge.
+  - Presque plus de coupures réseau.
+  - Plus de manque de connexions dans le pool : 0 au lieu de 154 à 419 erreurs selon le run.
+  - 3 conversions au plus, au lieu de 142 processus.
+  - La latence des envois acceptés est bornée : p95 de 17 s au lieu de 52 à 74 s.
+- **Débit : inchangé ou meilleur.** À charge offerte égale (5/s), le correctif délivre **540 vocaux contre 473**,
+  avec un délai de délivrance p95 de 70 s au lieu de 135 s. En endurance, le débit est identique aux erreurs près
+  (3,50 contre 3,58 vocaux/s).
+- **Délivrance sous surcharge soutenue : le prix à payer.** Avec 45 places et 20 s d'attente, le serveur refuse
+  vite. Les utilisateurs virtuels épuisent alors leurs 3 nouvelles tentatives : 419 messages abandonnés en
+  endurance (83,4 % délivrés), 358 pendant la montée en charge. L'ancienne version acceptait tout, lentement :
+  46 s en médiane, avec des 500 rattrapés par les nouvelles tentatives. Dans l'application réelle, ces messages
+  restent dans la boîte d'envoi et partent si l'utilisateur clique de nouveau.
+- **Point de bascule à 3/s.** Le bruit d'un run à l'autre (p95 de 2,5 à 12 s pour une même version) est du même
+  ordre que l'écart entre les versions, donc aucune régression n'est établie. La variante à 4 conversions
+  simultanées, réglée par l'environnement, ne fait pas mieux (p95 5,65 et 5,75 s). « Cœurs − 1 » n'est donc pas en
+  cause. Le suspect restant est `-threads 1`, qu'on ne peut tester qu'en modifiant le code (voir 8.6).
+
+### 8.3 Verdict
+
+**FAIL pour 200 utilisateurs simultanés, sur les deux versions.** Le seuil p95 < 3 s est hors de portée sur
+4 cœurs, quelle que soit la stratégie : le CPU reste à environ 92 % pendant la montée en charge et l'endurance.
+
+**Capacité mesurée sous 3 s : environ 2,5 vocaux/s pour les deux versions**, soit environ 150 par minute. À 3/s,
+la p95 dépasse 3 s dans 1 run sur 3 avant correctif et dans 3 runs sur 3 après, avec la réserve de bruit ci-dessus.
+
+Le correctif rend le serveur **robuste** : plus d'erreur serveur, plus d'effondrement de la base, latence bornée.
+Il ne le rend pas plus **puissant**.
+
+### 8.4 Vérifications ciblées (tâche 3)
+
+Chaque vérification tourne sur une API dédiée (port 3003), avec des réglages qui la rendent déterministe. Les
+critères ont été fixés dans chaque script avant l'exécution. Sorties : `results/check-*.out`.
+
+| # | Vérification | Résultat | Preuve |
+|---|---|---|---|
+| 3.1 | Un vocal en file ne détient pas de connexion du pool | **PASS** | 1 conversion à la fois et 29 vocaux en file (60 s chacun). Pendant ce temps : 20 lectures simultanées, p95 de 49 ms, aucun échec ; 5 connexions en 0,50 s, contre 0,50 s pour le témoin. PostgreSQL : 0 session active, 0 « idle in transaction ». Les 30 vocaux ont été acceptés en 31 s. |
+| 3.2 A | Fermeture pendant une conversion lancée : ffmpeg tué, rien de conservé | **FAIL** | ffmpeg continue **2,3 s** après la fermeture, soit la durée entière de la conversion (2,55 s pour la référence). Les fichiers temporaires sont bien supprimés, mais **une ligne `File` et son fichier sont conservés** pour un client parti. Ils resteront orphelins jusqu'à la purge de 24 h. |
+| 3.2 B | Fermeture pendant l'attente en file | **PASS** | La place de file est rendue : l'envoi suivant est mis en file puis accepté (201), au lieu d'un 503. Aucune ligne `File` créée, aucun fichier temporaire restant. |
+| 3.3 | Gigue du `Retry-After` côté navigateur | **Sans objet aujourd'hui** | Le navigateur ne renvoie jamais seul et ne lit pas `Retry-After` : les clients ne reviennent donc pas tous au bout de 10 s. Le vrai manque est inverse, puisque tout renvoi dépend d'un clic. Pour un futur renvoi automatique, sur une rafale de 150 clients : 10 s fixes donnent 316 tentatives dont 166 refusées ; une gigue de 10 à 20 s donne **282 tentatives dont 132 refusées (−20 %)**. Le temps pour tout délivrer est le même, environ 46 s. |
+| 3.4 | Les transcriptions retardent-elles les envois ? | **Oui : un plafond séparé est justifié** | Envois à 1,5/s seuls : p95 de **1,1 s**, aucun 503. Avec des transcriptions de 175 s à 0,5/s en parallèle : p95 de **21,3 s** et **7 % de 503** sur les envois. Les transcriptions occupent environ 40 % des places de conversion. Fournisseur `demo` : seule la conversion compte ; l'appel à Whisper ne prend pas de place. |
+| 3.5 | Un `VOICE_BUSY` consomme-t-il le quota d'assistance ? | **Oui (état actuel)** | Quota de 2. Deux transcriptions refusées en 503 `VOICE_BUSY` (`Retry-After: 10`), puis la troisième, une fois la place libre : **429 `ASSIST_RATE_LIMITED`**. Dans le code, `consume()` est appelé avant `prepareVoice()`, sans remboursement. La correction est prévue à la fusion avec `assist-file-attente`. |
+
+### 8.5 Taille de la file (tâche 4)
+
+La consigne parlait de « 15 places » et de « 45 places ». Le défaut de `4c18680` vaut **15 places par
+conversion, soit 45 places au total** avec 3 conversions. Ont été comparés : une file de 15 places au total
+(`VOICE_CONVERSION_QUEUE=15`), le défaut de 45 places, et une configuration exploratoire de 150 places avec 60 s
+d'attente. Les 60 places de la section 7 ont été mesurées sans nouvelles tentatives : elles ne sont pas
+comparables.
+
+| | File 15, 20 s | **File 45, 20 s (défaut)** | File 150, 60 s (exploratoire) | dcbe5a3 (sans limite) |
+|---|---|---|---|---|
+| Pic : délivrés | 99,5 % (1 abandonné) | 100 % | 100 % | 100 % |
+| Pic : 503 sur les tentatives | 59,6 % | 48,8 % | 19,0 % | 0 |
+| Pic : acceptés p95 | 6,2 s | 15,6 s | 34,2 s | 46,4 s |
+| Pic : tout délivré en | 76 s | 57 s | 64 s | 47 s |
+| Endurance : délivrés | 71,6 % (702 abandonnés) | 83,4 % (419 abandonnés) | **99,8 %** (3 abandonnés) | 100 % |
+| Endurance : 503 sur les tentatives | 73,7 % | 64,2 % | 23,6 % | 0 (mais 6,4 % de 500) |
+| Endurance : acceptés p95 | 8,4 s | 16,7 s | 54,8 s | 62,0 s |
+| Endurance : vocaux/s | 2,96 | 3,50 | 3,19 | 3,58 |
+| Erreurs 500 / manque de connexions au pool | 0 / 0 | 0 / 0 | 0 / 0 | 150 / 154 |
+
+**45 vaut mieux que 15** : il délivre plus, avec un meilleur débit, au prix d'une latence de 17 s au lieu de 8 s.
+
+**45 places avec 20 s d'attente n'est pas pour autant le meilleur choix** si l'objectif est que les vocaux
+arrivent. Les messages vers l'école ne sont pas du temps réel, et la boîte d'envoi n'a pas de renvoi automatique.
+Avec 150 places et 60 s d'attente :
+
+- presque tous les vocaux arrivent (99,8 % en endurance) ;
+- on garde tous les acquis du correctif : 0 erreur 500, 3 conversions, base saine ;
+- les envois acceptés restent plus rapides qu'avant (p95 de 55 s contre 62 s).
+
+Recommandation : passer les défauts à une **attente de 60 s** et à une **file d'environ 50 places par
+conversion**, dimensionnée pour se vider dans le délai : 3 conversions à environ 3 vocaux/s donnent 150 places.
+C'est un changement de code : à décider (voir 8.6).
+
+### 8.6 Problèmes restants, par priorité
+
+1. **Conversion poursuivie après le départ du client (3.2 A), P1.** Une ligne `File` et un fichier sont créés pour
+   un client parti. Proposition, non appliquée :
+   - passer le signal de fermeture à `execFile` (option `signal`) pour tuer ffmpeg et ffprobe ;
+   - vérifier le signal avant `storage.store()`.
+
+   Il faudra un test d'intégration qui ferme la connexion pendant la conversion.
+2. **Défauts de la file (8.5), P1.** Passer à 60 s et environ 50 places par conversion. Il suffit de modifier
+   `DEFAULT_VOICE_WAIT_MS` et `VOICE_QUEUE_PER_SLOT` dans `config.ts`, et le test de config.
+3. **Plafond séparé ou priorité pour les transcriptions (3.4), P2.** Par exemple, au plus 1 des 3 places pour les
+   transcriptions. L'envoi d'un vocal porte la donnée de l'utilisateur, la transcription n'est qu'une aide.
+4. **Refus d'un envoi avant sa réception quand la file est pleine, P2.** Pendant l'endurance, environ **612 Mo**
+   de vocaux ont été reçus pour être refusés en 503 (444 Mo pendant la montée en charge). Le corps de la requête
+   est entièrement écrit sur le disque par Multer avant le contrôle. Une garde placée avant Multer pourrait
+   répondre 503 dès que la file est pleine.
+5. **Fichiers temporaires laissés sur le disque, P2.** Confirmé : 2 nouveaux fichiers de 11 429 octets (le fixture
+   `sample.webm`) sont apparus dans `%TEMP%\ljj-uploads` aux heures exactes de mes deux lancements des tests
+   d'intégration (09:21 et 09:44). Il s'agit du cas `kind=VIDEO` de `files-voice.spec.ts`, refusé par la
+   validation du DTO après l'écriture du fichier par Multer. La campagne de charge n'en a laissé **aucun**.
+6. **429 à partir de 100 connexions simultanées par IP, P3.** Comportement inchangé : 139 à 147 refus au
+   démarrage de chaque endurance, puis réussite au nouvel essai. À traiter si plus de 100 personnes d'une école
+   (même NAT) se connectent dans la même minute.
+7. **Coupures réseau inexpliquées, P3.** Elles **ont presque disparu** : 1 à 3 par run contre 26 à 180 avant. Le
+   CPU reste pourtant saturé, à environ 92 % pendant la montée en charge et l'endurance ; ce qui a disparu, c'est
+   la sur-souscription (142 processus au lieu de 3). La cause des quelques coupures restantes n'est pas établie.
+8. **`-threads 1` au point de bascule, P3, à mesurer.** Une comparaison A/B nécessite une modification du code.
+   Le gain attendu est faible, et le bruit de mesure à 3/s est élevé : il faudra au moins 3 runs par variante.
+9. **Instrumentation, P3.** Exposer le temps d'attente en file (`waitedMs`) et l'état de la file dans les journaux
+   ou une route de diagnostic, plus les métriques du pool Prisma. Les deux ne sont aujourd'hui qu'estimés.
+
+### 8.7 Limites de la mesure
+
+- **k6 tourne sur la même machine** que l'API, PostgreSQL et ffmpeg : 4 cœurs partagés, avec 4 à 8 % de CPU pour
+  k6. Les résultats sont donc pessimistes. Une seule machine était disponible, k6 n'a pas pu tourner ailleurs.
+- **Windows 11 au lieu d'Ubuntu en Docker** : le lancement de processus est plus coûteux sous Windows.
+- **Bruit d'un run à l'autre au point de bascule** : la p95 à 3/s varie de 2,5 à 12 s pour une même version. Les
+  écarts de moins d'un facteur 2 dans cette zone ne sont pas significatifs avec 3 runs.
+- **Modèle de nouvelles tentatives** : le taux de délivrance dépend du plafond de 3 nouvelles tentatives. La vraie
+  boîte d'envoi n'abandonne jamais, et un utilisateur peut cliquer plus tard. Les scénarios en boucle fermée
+  (montée en charge, endurance) n'offrent pas la même charge aux deux versions : un refus rapide libère plus tôt
+  l'utilisateur virtuel. Seul le run à 5/s en boucle ouverte compare à charge égale.
+- **Estimations** : l'attente en file et l'attente d'une connexion au pool sont estimées (voir 8.1). Le relevé
+  des processus, toutes les 2 s, peut manquer des pics brefs.
+
+### 8.8 Nettoyage et relance
+
+- La base a été copiée avant la campagne (`app_backup_20261203_1035`). Après le nettoyage complet, ses tables
+  sont **identiques au relevé initial** (`db-counts.ts --compare`) : 63 utilisateurs, 12 catégories,
+  150 demandes, 45 messages, 19 fichiers, 1 071 notifications, 1 118 événements, 1 060 lignes d'audit,
+  58 sessions.
+- Les 4 lignes d'audit anonymes produites pendant la campagne (blocage des rafales de connexion, IP locale) ont
+  été supprimées. Elles ont été identifiées par leur id, et le trigger d'ajout seul a été réactivé dans la même
+  transaction.
+- Dossiers de vocaux de test supprimés ; API et base arrêtées.
+
+Relancer :
+
+```bash
+bash load-tests/campaign.sh <label> <dossier backend compilé> <FILES_DIR absolu> [scénarios]
+bash load-tests/checks/run-checks.sh <dossier backend compilé> <FILES_DIR absolu> [pool annulation quota transcription gigue]
+BASELINE=<label>-baseline npx tsx load-tests/summarize.ts --compare <runs...>
+```
