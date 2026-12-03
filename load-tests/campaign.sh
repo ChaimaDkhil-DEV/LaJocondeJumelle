@@ -40,9 +40,23 @@ for s in "${SCENARIOS[@]}"; do
     cap3) SCEN=capacity; ARGS="-e RATE=3" ;;
     # Surcharge en boucle ouverte : même charge offerte pour toutes les versions (600 messages en 2 min).
     cap5) SCEN=capacity; ARGS="-e RATE=5 -e CAP_MAXVUS=800" ;;
+    # Envois à 1,5/s pendant que des transcriptions de vocaux de 175 s arrivent à 0,5/s (harnais de REPORT.md 8.4,
+    # sans nouvelles tentatives). L'API doit avoir ASSIST_TRANSCRIPTION_PROVIDER=demo et ASSIST_RATE_LIMIT élevé.
+    transcr) SCEN=capacity; ARGS="-e RATE=3 -e TIMEUNIT=2s -e RETRY=0"
+      "${K6:-$LOCALAPPDATA/k6/k6.exe}" run -q -e TRANSCRIBE_RATE=1 -e TRANSCRIBE_TIMEUNIT=2s -e RUN_ID="$LABEL-transcr-transcriptions" \
+        load-tests/transcribe.js > "load-tests/results/$LABEL-transcr-transcriptions.out" 2>&1 &
+      TRANSCRIBE_PID=$! ;;
+    # Départs : le client abandonne l'upload au bout de 2 s (en file ou en pleine conversion), 3/s pendant 1 min.
+    depart) SCEN=capacity; ARGS="-e RATE=3 -e DURATION=1m -e UPLOAD_TIMEOUT=2s -e RETRY=0"
+      npx tsx load-tests/checks/orphans.ts --snapshot "load-tests/results/$LABEL-depart-orphans-before.json" ;;
     *) SCEN="$s"; ARGS="" ;;
   esac
   K6_ARGS="-e RETRY=$RETRY $ARGS" bash load-tests/run.sh "$SCEN" "$LABEL-$s" > "load-tests/results/$LABEL-$s-run.out" 2>&1
+  if [ -n "${TRANSCRIBE_PID:-}" ]; then wait "$TRANSCRIBE_PID"; TRANSCRIBE_PID=""; fi
+  if [ "$s" = depart ]; then
+    sleep 10 # calme : conversions arrêtées, nettoyages terminés
+    npx tsx load-tests/checks/orphans.ts --check "load-tests/results/$LABEL-depart-orphans-before.json" > "load-tests/results/$LABEL-depart-orphans.out" 2>&1
+  fi
   echo "[$LABEL] $s : $(grep -o '"deliveredRate": [0-9.]*\|k6 exit=[0-9]*' "load-tests/results/$LABEL-$s-run.out" | tr '\n' ' ')"
 done
 npx tsx load-tests/cleanup.ts --keep-users | tail -1

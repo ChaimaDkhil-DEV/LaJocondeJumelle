@@ -34,6 +34,9 @@ const RETRY_HUMAN_S = Number(__ENV.RETRY_HUMAN_S || 20);
 // Avec nouvelles tentatives, un message en cours à la fin du scénario doit pouvoir aller au bout de ses essais
 // (jusqu'à 3 × 30 s d'attente) : sinon il serait compté non délivré à cause de l'arrêt du test.
 const GRACE = RETRY ? '240s' : '60s';
+// Délai de l'upload côté client (défaut 120 s). Court (ex. 2s) : le client ferme la connexion pendant l'attente en
+// file ou la conversion — scénario « départ » (changement 2).
+const UPLOAD_TIMEOUT = __ENV.UPLOAD_TIMEOUT || '120s';
 
 if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$|^https?:\/\/[^/]*staging[^/]*$/.test(BASE) && __ENV.ALLOW_TARGET !== BASE) {
   throw new Error(`Cible refusée : ${BASE}. Seuls localhost et un hôte de staging sont autorisés (sinon ALLOW_TARGET=${BASE}).`);
@@ -212,7 +215,7 @@ function sendVoice(data, message) {
   const up = http.post(
     `${API}/files`,
     { file: http.file(audio.data, audio.name, audio.mime), kind: 'VOICE' },
-    { headers: { Origin: ORIGIN }, tags: { step: 'upload', audio: audio.name }, timeout: '120s' },
+    { headers: { Origin: ORIGIN }, tags: { step: 'upload', audio: audio.name }, timeout: UPLOAD_TIMEOUT },
   );
   uploadDuration.add(up.timings.duration, { audio: audio.name });
   audioBytes.add(audio.data.byteLength);
