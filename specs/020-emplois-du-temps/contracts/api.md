@@ -16,7 +16,11 @@ Common error codes (new ones in bold):
 
 ```ts
 interface Conflict {
-  kind: 'TEACHER' | 'CLASS';
+  // ROOM: same room, reported only when it is the sole reason (other teacher, other class). A session's room is its
+  // own `room`, or else its class's room; a room conflict needs at least one of the two to have its own room. Checked
+  // by the server before each write (no database constraint: rooms are free text).
+  kind: 'TEACHER' | 'CLASS' | 'ROOM';
+  room?: string;                                     // ROOM: the room both sessions would use
   date: string; startAt: string; endAt: string;     // the existing session
   sessionId: string;
   teacher: { id: string; displayName: string };
@@ -43,7 +47,7 @@ interface SessionView {
 |---|---|---|
 | `GET /timetable/sessions` | `from`, `to` (≤ 31 days), `teacherId?`, `classId?`, `includeCancelled?` | `200 SessionView[]` ordered by start |
 | `POST /timetable/sessions` | `{ teacherId, classId, date, startTime, endTime, subject?, room? }` | `201 SessionView`; 409 conflict |
-| `PATCH /timetable/sessions/:id` | any of `teacherId, classId, date, startTime, endTime, subject, room` | `200 SessionView` (`detached` true if in a series); 409 conflict / locked |
+| `PATCH /timetable/sessions/:id` | any of `teacherId, classId, date, startTime, endTime, subject, room`; series session: `scope?` `one` (default) \| `following` \| `all` (see research R2, update) | `200 SessionView` (`one`: `detached` true if in a series); 409 conflict / locked; all or nothing |
 | `POST /timetable/sessions/:id/cancel` | `{ reason }` (1–500) | `200 SessionView`; 409 locked |
 | `GET /timetable/series` | `teacherId?`, `classId?` | `200 SeriesView[]` (with `upcomingCount`: scheduled future sessions) |
 | `POST /timetable/series` | `{ teacherId, classId, weekday, startTime, endTime, subject?, room?, startDate, endDate }` | `201 { series, sessionCount }`; all-or-nothing, 409 lists every conflict |

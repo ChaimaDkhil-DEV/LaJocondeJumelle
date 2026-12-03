@@ -71,6 +71,8 @@ export function TimetableAdminPage() {
   };
 
   const now = serverNow();
+  /** Une séance se modifie tant qu'elle n'a pas commencé et n'est pas annulée. */
+  const editable = (s: TimetableSession) => s.status !== 'CANCELLED' && new Date(s.startAt) > now;
   /** Modifier / annuler : en petits boutons dans la liste, en pleine largeur dans le détail de la grille. */
   const buttons = (s: TimetableSession, panel: boolean) =>
     s.status === 'CANCELLED' ? null : (
@@ -183,7 +185,15 @@ export function TimetableAdminPage() {
               {t('Aucune séance cette semaine.')}
             </Typography>
           ) : (
-            <WeekGrid days={shownDays} sessions={ordered} selectedId={current?.id} today={today} onSelect={(s) => setPickedId(s.id)} showPresence />
+            <WeekGrid
+              days={shownDays}
+              sessions={ordered}
+              selectedId={current?.id}
+              today={today}
+              onSelect={(s) => setPickedId(s.id)}
+              onOpen={(s) => editable(s) && setForm({ kind: 'edit', session: s })}
+              showPresence
+            />
           )}
         </Paper>
 

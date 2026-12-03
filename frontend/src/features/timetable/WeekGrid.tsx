@@ -52,6 +52,8 @@ interface WeekGridProps {
   today: string;
   /** Absent : les séances sont seulement lues (ni boutons, ni sélection). */
   onSelect?: (session: TimetableSession) => void;
+  /** Double-clic sur une séance : l'ouvrir (modification). */
+  onOpen?: (session: TimetableSession) => void;
   /** Séance détaillée (emploi du temps de l'enseignant) : heure, matière, classe et salle. */
   detailed?: boolean;
   /** Teinte par classe (défaut) ou par matière. */
@@ -70,7 +72,7 @@ interface WeekGridProps {
  * clavier avancé, le lecteur d'écran et le téléphone. Une séance annulée reste visible, barrée et dite « Annulée ».
  * La colonne du jour est teintée et, avec `now`, un trait marque l'heure actuelle.
  */
-export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect, detailed = false, tintBy = 'class', fitHours = false, now, showPresence = false }: WeekGridProps) {
+export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect, onOpen, detailed = false, tintBy = 'class', fitHours = false, now, showPresence = false }: WeekGridProps) {
   const { start, end } = hourRange(sessions, fitHours);
   const hourHeight = detailed ? DETAILED_HOUR_HEIGHT : showPresence ? PRESENCE_HOUR_HEIGHT : HOUR_HEIGHT;
   const hours = Array.from({ length: end - start }, (_v, i) => start + i);
@@ -238,7 +240,9 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
                     <Box
                       key={s.id}
                       component={interactive ? 'button' : 'div'}
-                      {...(interactive ? { type: 'button', 'aria-pressed': selected, onClick: () => onSelect!(s) } : { role: 'group' })}
+                      {...(interactive
+                        ? { type: 'button', 'aria-pressed': selected, onClick: () => onSelect!(s), ...(onOpen ? { onDoubleClick: () => onOpen(s) } : {}) }
+                        : { role: 'group' })}
                       aria-label={presence ? `${label}${presenceAria(presence)}` : label}
                       sx={(theme) => {
                         const c = tokensOf(theme);

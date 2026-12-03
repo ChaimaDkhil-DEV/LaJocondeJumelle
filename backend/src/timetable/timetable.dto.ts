@@ -83,8 +83,17 @@ export class CreateSeriesDto {
   endDate!: string;
 }
 
+/** Portée d'une modification d'une séance de série : elle seule, elle et les suivantes, ou toute la série à venir. */
+export const EDIT_SCOPES = ['one', 'following', 'all'] as const;
+export type EditScope = (typeof EDIT_SCOPES)[number];
+
 /** Modification d'une séance qui n'a pas commencé : seuls les champs envoyés changent. */
 export class UpdateSessionDto {
+  /** Séance d'une série : `one` (défaut) la détache ; `following` coupe la série à sa date ; `all` change la série à venir. */
+  @IsOptional()
+  @IsIn(EDIT_SCOPES, { message: 'Portée attendue : cette séance, les suivantes ou toute la série.' })
+  scope?: EditScope;
+
   @IsOptional()
   @IsUUID('all', { message: 'Choisissez l’enseignant.' })
   teacherId?: string;

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -178,28 +178,57 @@ describe('Emplois du temps — administration', () => {
     expect(await within(dialog).findByText('L’heure de fin doit être après l’heure de début.')).toBeInTheDocument();
   });
 
-  it('modifier une séance d’une série : seule, ou avec les suivantes (PATCH de la série à partir de son jour)', async () => {
+  // Portée d'une séance de série : cette séance (exception), les suivantes (la série est coupée en deux), toute la
+  // série. Une seule route : PATCH de la séance avec `scope` ; le serveur décide de la coupure.
+  it('modifier une séance d’une série : cette séance, les suivantes ou toute la série (PATCH de la séance avec sa portée)', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { calls } = setup('/admin/emplois-du-temps?id=t1&semaine=2026-11-23', (call) => {
       if (call.url.startsWith('/api/timetable/sessions?')) return json(200, [session()]);
-      if (call.method === 'PATCH') return json(200, call.url.includes('/series/') ? { series: {}, updated: 1, created: 0, cancelled: 0 } : session());
+      if (call.method === 'PATCH') return json(200, session());
       return undefined;
     });
-    await user.click(await screen.findByRole('button', { name: /Modifier la séance de 08:00/ }));
-    let dialog = await screen.findByRole('dialog', { name: 'Modifier la séance' });
-    await user.clear(within(dialog).getByLabelText(/Salle/));
-    await user.type(within(dialog).getByLabelText(/Salle/), 'Labo');
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH' && c.url === '/api/timetable/sessions/s1')).toBe(true));
-    expect(calls.find((c) => c.method === 'PATCH')!.body).toMatchObject({ room: 'Labo', date: '2026-11-23' });
+    const patches = () => calls.filter((c) => c.method === 'PATCH');
+    for (const [label, scope] of [
+      ['Cette séance uniquement', 'one'],
+      ['Cette séance et les suivantes', 'following'],
+      ['Toute la série', 'all'],
+    ] as const) {
+      await user.click(await screen.findByRole('button', { name: /Modifier la séance de 08:00/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Modifier la séance' });
+      await user.click(within(dialog).getByRole('radio', { name: label }));
+      expect(within(dialog).getByLabelText(/^Date/)).toBeEnabled();
+      await user.clear(within(dialog).getByLabelText(/Salle/));
+      await user.type(within(dialog).getByLabelText(/Salle/), 'Labo');
+      const before = patches().length;
+      await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+      await waitFor(() => expect(patches().length).toBe(before + 1));
+      expect(patches().at(-1)).toMatchObject({ url: '/api/timetable/sessions/s1', body: { scope, room: 'Labo', date: '2026-11-23' } });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Modifier la séance' })).toBeNull());
+    }
+  });
 
+  it('double-clic sur un bloc : ouvre la même modale de modification', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    setup('/admin/emplois-du-temps?id=t1&semaine=2026-11-23', (call) => (call.url.startsWith('/api/timetable/sessions?') ? json(200, [session()]) : undefined));
+    await user.dblClick(await screen.findByRole('button', { name: /^Séance de 08:00 à 09:00/ }));
+    expect(await screen.findByRole('dialog', { name: 'Modifier la séance' })).toBeVisible();
+  });
+
+  it('modification : fin après début, et horaires dans la plage affichée (07:00 – 20:00), vérifiés avant l’envoi', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { calls } = setup('/admin/emplois-du-temps?id=t1&semaine=2026-11-23', (call) => (call.url.startsWith('/api/timetable/sessions?') ? json(200, [session()]) : undefined));
     await user.click(await screen.findByRole('button', { name: /Modifier la séance de 08:00/ }));
-    dialog = await screen.findByRole('dialog', { name: 'Modifier la séance' });
-    await user.click(within(dialog).getByRole('radio', { name: 'Cette séance et les suivantes de la série' }));
-    expect(within(dialog).getByLabelText(/^Date/)).toBeDisabled();
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier la séance' });
+    const time = (label: RegExp, value: string) => fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+    time(/^Début/, '10:00');
+    time(/^Fin/, '09:00');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH' && c.url === '/api/timetable/series/r1')).toBe(true));
-    expect(calls.find((c) => c.url === '/api/timetable/series/r1')!.body).toMatchObject({ from: '2026-11-23', startTime: '08:00' });
+    expect(await within(dialog).findByText('L’heure de fin doit être après l’heure de début.')).toBeVisible();
+    time(/^Début/, '06:00');
+    time(/^Fin/, '07:30');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect(await within(dialog).findByText('Les horaires doivent être compris entre 07:00 et 20:00.')).toBeVisible();
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
   });
 
   it('annuler : le motif est obligatoire, puis la séance est annulée', async () => {

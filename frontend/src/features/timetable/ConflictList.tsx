@@ -30,7 +30,9 @@ export function ConflictList({ conflicts }: { conflicts: TimetableConflict[] }) 
             <li key={`${c.sessionId}-${c.kind}-${i}`}>
               {c.kind === 'TEACHER'
                 ? t('{date}, {start} – {end} : {teacher} a déjà une séance en {class}.', values)
-                : t('{date}, {start} – {end} : la classe {class} a déjà une séance avec {teacher}.', values)}
+                : c.kind === 'ROOM'
+                  ? t('{date}, {start} – {end} : la salle {room} est déjà occupée ({class}, {teacher}).', { ...values, room: c.room ?? '' })
+                  : t('{date}, {start} – {end} : la classe {class} a déjà une séance avec {teacher}.', values)}
             </li>
           );
         })}

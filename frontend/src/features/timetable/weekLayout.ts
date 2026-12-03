@@ -1,4 +1,5 @@
 import { sessionPalette } from '../../design/tokens';
+import { t } from '../../i18n';
 import type { TimetableSession } from './types';
 
 /** Plage affichée par défaut ; élargie aux séances qui en sortent. */
@@ -15,6 +16,19 @@ export function minutesOf(time: string): number {
  * Heures pleines de la première à la dernière ligne de la grille (la fin est exclue de la dernière séance).
  * `fit` : plage ajustée aux séances (au moins deux heures), au lieu de 8 h – 17 h au minimum ; sans séance, 8 h – 17 h.
  */
+/** Plage horaire qu'une séance peut occuper sur la grille (saisie, collage, glisser-déposer). */
+export const DAY_START = '07:00';
+export const DAY_END = '20:00';
+
+/** Problème d'un créneau saisi, ou null : fin après début, et dans la plage de la grille. */
+export function slotProblem(startTime: string, endTime: string): string | null {
+  if (minutesOf(endTime) <= minutesOf(startTime)) return t('L’heure de fin doit être après l’heure de début.');
+  if (minutesOf(startTime) < minutesOf(DAY_START) || minutesOf(endTime) > minutesOf(DAY_END)) {
+    return t('Les horaires doivent être compris entre {start} et {end}.', { start: DAY_START, end: DAY_END });
+  }
+  return null;
+}
+
 export function hourRange(sessions: TimetableSession[], fit = false): { start: number; end: number } {
   if (fit && sessions.length > 0) {
     const start = Math.min(...sessions.map((s) => Math.floor(minutesOf(s.startTime) / 60)));

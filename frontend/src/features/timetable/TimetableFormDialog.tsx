@@ -15,10 +15,11 @@ import { useId, useState, type FormEvent } from 'react';
 import { fieldErrors } from '../../api/client';
 import { useToast } from '../../components/Toast';
 import { t } from '../../i18n';
-import { conflictsOf, useCreateSeries, useCreateSession, useUpdateSeries, useUpdateSession } from './api';
+import { conflictsOf, useCreateSeries, useCreateSession, useUpdateSession } from './api';
 import { ConflictList } from './ConflictList';
 import { addDays, isoWeekday, WEEKDAY_LABELS } from './labels';
-import type { Person, TimetableSession } from './types';
+import type { EditScope, Person, TimetableSession } from './types';
+import { slotProblem } from './weekLayout';
 
 export type FormMode = { kind: 'series' } | { kind: 'session' } | { kind: 'edit'; session: TimetableSession };
 
@@ -55,10 +56,10 @@ export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose
   const createSeries = useCreateSeries();
   const createSession = useCreateSession();
   const updateSession = useUpdateSession();
-  const updateSeries = useUpdateSeries();
   const editing = mode.kind === 'edit' ? mode.session : null;
-  const canFollow = Boolean(editing?.seriesId && !editing.detached);
-  const [scope, setScope] = useState<'one' | 'following'>('one');
+  /** Séance d'une série : la portée est demandée (cette séance, les suivantes, toute la série). */
+  const inSeries = Boolean(editing?.seriesId);
+  const [scope, setScope] = useState<EditScope>('one');
   const [values, setValues] = useState<Values>(() => ({
     teacherId: editing?.teacher.id ?? defaults.teacherId ?? '',
     classId: editing?.class.id ?? defaults.classId ?? '',
@@ -72,7 +73,7 @@ export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose
     room: editing && editing.room !== editing.class.room ? (editing.room ?? '') : '',
   }));
   const [localError, setLocalError] = useState<string | null>(null);
-  const mutation = mode.kind === 'series' ? createSeries : mode.kind === 'session' ? createSession : scope === 'following' ? updateSeries : updateSession;
+  const mutation = mode.kind === 'series' ? createSeries : mode.kind === 'session' ? createSession : updateSession;
   const errors = fieldErrors(mutation.error);
   const conflicts = conflictsOf(mutation.error);
   const set = (key: keyof Values) => (e: { target: { value: string } }) => setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -85,6 +86,11 @@ export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose
     setLocalError(null);
     if (!values.teacherId || !values.classId) {
       setLocalError(t('Choisissez l’enseignant et la classe.'));
+      return;
+    }
+    const slot = slotProblem(values.startTime, values.endTime);
+    if (slot) {
+      setLocalError(slot);
       return;
     }
     const common = {
@@ -106,10 +112,11 @@ export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose
       );
     } else if (mode.kind === 'session') {
       createSession.mutate({ ...common, date: values.date }, { onSuccess: done(t('Séance enregistrée.')) });
-    } else if (scope === 'following' && editing?.seriesId) {
-      updateSeries.mutate({ id: editing.seriesId, from: editing.date, ...common }, { onSuccess: done(t('Séances de la série modifiées.')) });
     } else if (editing) {
-      updateSession.mutate({ id: editing.id, ...common, date: values.date }, { onSuccess: done(t('Séance modifiée.')) });
+      updateSession.mutate(
+        { id: editing.id, ...common, date: values.date, ...(inSeries ? { scope } : {}) },
+        { onSuccess: done(scope === 'one' ? t('Séance modifiée.') : t('Séances de la série modifiées.')) },
+      );
     }
   }
 
@@ -124,12 +131,13 @@ export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose
               {localError}
             </Box>
           )}
-          {canFollow && (
+          {inSeries && (
             <FormControl>
               <FormLabel id={`${titleId}-scope`}>{t('Appliquer à')}</FormLabel>
-              <RadioGroup aria-labelledby={`${titleId}-scope`} value={scope} onChange={(e) => setScope(e.target.value as 'one' | 'following')}>
-                <FormControlLabel value="one" control={<Radio />} label={t('Cette séance seulement')} />
-                <FormControlLabel value="following" control={<Radio />} label={t('Cette séance et les suivantes de la série')} />
+              <RadioGroup aria-labelledby={`${titleId}-scope`} value={scope} onChange={(e) => setScope(e.target.value as EditScope)}>
+                <FormControlLabel value="one" control={<Radio />} label={t('Cette séance uniquement')} />
+                <FormControlLabel value="following" control={<Radio />} label={t('Cette séance et les suivantes')} />
+                <FormControlLabel value="all" control={<Radio />} label={t('Toute la série')} />
               </RadioGroup>
             </FormControl>
           )}
@@ -168,10 +176,9 @@ export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose
               value={values.date}
               onChange={set('date')}
               required
-              disabled={scope === 'following'}
               slotProps={{ inputLabel: { shrink: true } }}
               error={Boolean(errors.date)}
-              helperText={errors.date ?? (scope === 'following' ? t('Les séances de la série gardent leur jour.') : undefined)}
+              helperText={errors.date ?? (scope !== 'one' ? t('Un autre jour déplace aussi les séances concernées de la série.') : undefined)}
             />
           )}
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>

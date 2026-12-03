@@ -68,7 +68,9 @@ export interface TimetableSeries {
 }
 
 export interface TimetableConflict {
-  kind: 'TEACHER' | 'CLASS';
+  /** ROOM : même salle (seule raison du conflit), salle commune dans `room`. */
+  kind: 'TEACHER' | 'CLASS' | 'ROOM';
+  room?: string;
   sessionId: string;
   date: string;
   startAt: string;
@@ -86,7 +88,11 @@ export interface SessionInput {
   endTime: string;
   subject?: string | null;
   room?: string | null;
+  /** Modification d'une séance de série : elle seule, elle et les suivantes (la série est coupée), toute la série. */
+  scope?: EditScope;
 }
+
+export type EditScope = 'one' | 'following' | 'all';
 
 export interface SeriesInput extends Omit<SessionInput, 'date'> {
   weekday: number;
