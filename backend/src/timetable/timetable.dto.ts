@@ -264,6 +264,41 @@ export class SeriesQuery {
   classId?: string;
 }
 
+export const EXPORT_FORMATS = ['pdf', 'docx'] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+/** L'enseignant affiché, une classe choisie, tous les enseignants ou toutes les classes (une page chacun). */
+export const EXPORT_SCOPES = ['teacher', 'class', 'teachers', 'classes'] as const;
+export type ExportScope = (typeof EXPORT_SCOPES)[number];
+/** La semaine affichée, ou la trame (séries seulement, sans exceptions). */
+export const EXPORT_PERIODS = ['week', 'template'] as const;
+export type ExportPeriod = (typeof EXPORT_PERIODS)[number];
+
+/** Export d'un emploi du temps (PDF ou Word). */
+export class ExportQuery {
+  @IsIn(EXPORT_FORMATS, { message: 'Format attendu : pdf ou docx.' })
+  format!: ExportFormat;
+
+  @IsIn(EXPORT_SCOPES, { message: 'Choix attendu : teacher, class, teachers ou classes.' })
+  scope!: ExportScope;
+
+  /** Enseignant (scope teacher) ou classe (scope class). */
+  @IsOptional()
+  @IsUUID('all')
+  id?: string;
+
+  @IsIn(EXPORT_PERIODS, { message: 'Période attendue : week ou template.' })
+  period!: ExportPeriod;
+
+  /** Un jour de la semaine exportée (semaine de référence de la trame). */
+  @Matches(DATE_FORMAT, { message: DATE_MESSAGE })
+  week!: string;
+
+  /** Matière et salle dans chaque case (par défaut : oui). */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  details?: 'true' | 'false';
+}
+
 /** « Mon emploi du temps » : aucune autre identité que celle de la session n'est acceptée. */
 export class MineQuery {
   @Matches(DATE_FORMAT, { message: DATE_MESSAGE })

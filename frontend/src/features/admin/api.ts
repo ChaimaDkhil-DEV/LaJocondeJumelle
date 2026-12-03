@@ -120,6 +120,8 @@ export interface AdminSettings {
   /** Emplois du temps (020) : arrivée « à l'heure » jusqu'à N minutes après le début ; « non arrivé » après la tolérance. */
   attendanceLateThresholdMinutes?: number;
   attendanceToleranceMinutes?: number;
+  /** Emplois du temps (020) : nom de l'établissement, en tête des exports PDF et Word. */
+  schoolName?: string;
 }
 
 export type ConfigurableRole = 'EMPLOYEE' | 'ADMIN';

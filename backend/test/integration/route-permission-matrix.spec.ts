@@ -154,6 +154,7 @@ const MATRIX: Record<string, Access> = {
   // Emplois du temps (020).
   'GET /api/timetable/mine': TEACHER,
   'GET /api/timetable/sessions': ADMINS,
+  'GET /api/timetable/export': ADMINS,
   'POST /api/timetable/sessions': ADMINS,
   [`PATCH /api/timetable/sessions/${U}`]: ADMINS,
   [`POST /api/timetable/sessions/${U}/cancel`]: ADMINS,
@@ -213,6 +214,7 @@ const REQUESTS: Record<string, { query?: Record<string, string>; body: () => obj
   [`PATCH /api/attendance/${U}`]: { body: () => ({ reason: 'Correction' }) },
   'GET /api/timetable/mine': { query: { from: DAY, to: DAY }, body: () => ({}) },
   'GET /api/timetable/sessions': { query: { from: DAY, to: DAY }, body: () => ({}) },
+  'GET /api/timetable/export': { query: { format: 'docx', scope: 'teachers', period: 'week', week: DAY }, body: () => ({}) },
   'POST /api/timetable/sessions': { body: () => ({ teacherId: U, classId: U, date: DAY, startTime: '08:00', endTime: '09:00' }) },
   [`POST /api/timetable/sessions/${U}/cancel`]: { body: () => ({ reason: 'Annulation' }) },
   [`POST /api/timetable/sessions/${U}/duplicate`]: { body: () => ({ weekdays: [2], mode: 'week', dryRun: true }) },

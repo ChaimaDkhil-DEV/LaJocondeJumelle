@@ -7,7 +7,7 @@ import Select from '@mui/material/Select';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Download, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { loadErrorMessage, serverNow } from '../../api/client';
@@ -25,6 +25,7 @@ import { conflictsOf, useTimetableSessions, useTimetableWrites, type DuplicateRe
 import { CancelDialog } from './CancelDialog';
 import { arrowButton, segmented } from './controls';
 import { DuplicateDialog } from './DuplicateDialog';
+import { ExportDialog } from './ExportDialog';
 import { GridMenu, type GridMenuItem } from './GridMenu';
 import { addDays, dateLabel, todayOf, weekDays, weekStart } from './labels';
 import { MoveDialog } from './MoveDialog';
@@ -66,6 +67,7 @@ export function TimetableAdminPage() {
     Boolean(selected),
   );
   const [form, setForm] = useState<FormMode | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [cancelling, setCancelling] = useState<TimetableSession | null>(null);
   const [duplicating, setDuplicating] = useState<TimetableSession | null>(null);
   const [menu, setMenu] = useState<{ target: GridTarget; at: GridPoint } | null>(null);
@@ -279,6 +281,9 @@ export function TimetableAdminPage() {
         description={t('Séances des enseignants : séries hebdomadaires, changements exceptionnels et annulations.')}
         actions={
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            <Button variant="outlined" color="inherit" startIcon={<Download size={icon.md} aria-hidden />} onClick={() => setExporting(true)}>
+              {t('Exporter')}
+            </Button>
             <Button variant="outlined" color="inherit" startIcon={<Plus size={icon.md} aria-hidden />} onClick={() => setForm({ kind: 'session' })}>
               {t('Nouvelle séance')}
             </Button>
@@ -427,6 +432,14 @@ export function TimetableAdminPage() {
         />
       )}
       {cancelling && <CancelDialog session={cancelling} onClose={() => setCancelling(null)} onCancelled={cancelledFrom(cancelling)} />}
+      {exporting && (
+        <ExportDialog
+          shown={pickedPerson ? { kind: by === 'enseignant' ? 'teacher' : 'class', id: selected, name: 'displayName' in pickedPerson ? pickedPerson.displayName : pickedPerson.name } : null}
+          classes={classList}
+          week={monday}
+          onClose={() => setExporting(false)}
+        />
+      )}
       {moving && (
         <MoveDialog
           session={moving.session}

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AttendanceModule } from '../attendance/attendance.module';
+import { TimetableExportService } from './timetable-export.service';
 import { TimetableController } from './timetable.controller';
 import { TimetableService } from './timetable.service';
 
@@ -10,6 +11,6 @@ import { TimetableService } from './timetable.service';
 @Module({
   imports: [AttendanceModule],
   controllers: [TimetableController],
-  providers: [TimetableService],
+  providers: [TimetableService, TimetableExportService],
 })
 export class TimetableModule {}

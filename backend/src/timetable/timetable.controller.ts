@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -10,6 +10,7 @@ import {
   CreateSeriesDto,
   CreateSessionDto,
   DuplicateSessionDto,
+  ExportQuery,
   MineQuery,
   RetractSessionsDto,
   SeriesQuery,
@@ -17,6 +18,7 @@ import {
   UpdateSeriesDto,
   UpdateSessionDto,
 } from './timetable.dto';
+import { TimetableExportService } from './timetable-export.service';
 import { TimetableService } from './timetable.service';
 
 function contextOf(req: Request): RequestContext {
@@ -29,12 +31,33 @@ function contextOf(req: Request): RequestContext {
  */
 @Controller('timetable')
 export class TimetableController {
-  constructor(private readonly timetable: TimetableService) {}
+  constructor(
+    private readonly timetable: TimetableService,
+    private readonly exporter: TimetableExportService,
+  ) {}
 
   /** Enseignant : son propre emploi du temps (14 jours au plus) ; aucun autre enseignant ne peut être demandé. */
   @Get('mine')
   mine(@CurrentUser() user: AuthenticatedUser, @Query() query: MineQuery, @Req() req: Request) {
     return this.timetable.mine(user, query, contextOf(req));
+  }
+
+  /**
+   * Administration : export PDF ou Word (une page par enseignant ou par classe). Les en-têtes de téléchargement sont
+   * posés après la production du fichier : une erreur garde la réponse JSON habituelle.
+   */
+  @Get('export')
+  async exportTimetable(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ExportQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const file = await this.exporter.export(user, query, contextOf(req));
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return new StreamableFile(file.buffer);
   }
 
   /** Administration : séances d'une période (31 jours au plus). */
