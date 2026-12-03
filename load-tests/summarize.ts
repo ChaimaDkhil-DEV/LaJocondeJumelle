@@ -52,6 +52,17 @@ function queueWait(summary: { metrics: Record<string, { values: Values }> }, bas
   return n ? { p50: p50 / n, p95: p95 / n } : { p50: NaN, p95: NaN };
 }
 
+/**
+ * Fenêtre d'injection du scénario (s), d'après le nom du run : le débit se calcule sur elle, pas sur la durée
+ * totale qui inclut la vidange et le délai de grâce. null : pic (une rafale).
+ */
+function injectionWindowS(run: string): number | null {
+  if (/ramp$/.test(run)) return 440; // 2 min de montée, 5 min de palier, 20 s de descente
+  if (/endurance$/.test(run)) return 600;
+  if (/(cap[\d.]+|baseline)$/.test(run)) return 120;
+  return null;
+}
+
 /** Tableau comparatif, une colonne par run : `--compare <RUN_ID> ...` (BASELINE=<run sans charge> pour l'attente). */
 function compare(runs: string[]): void {
   const baseline = process.env.BASELINE ? (readJson(join(R, `${process.env.BASELINE}.json`)) as never) : null;
@@ -103,7 +114,21 @@ function compare(runs: string[]): void {
     const w = queueWait(get(r).summary, baseline);
     return `${ms(w.p50)} / ${ms(w.p95)}`;
   }]);
-  rows.push(['Vocaux délivrés par seconde', (r) => (durationS(r) ? (Number(get(r).verify.delivered ?? 0) / durationS(r)).toFixed(2) : '—')]);
+  rows.push(['Messages délivrés / abandonnés / coupés par la fin du test', (r) => {
+    const started = count(r, 'messages_started');
+    const ok = count(r, 'messages_ok');
+    const abandoned = count(r, 'messages_abandoned');
+    return `${get(r).verify.delivered ?? '—'} / ${abandoned} / ${started - ok - abandoned}`;
+  }]);
+  rows.push(['Itérations non lancées (VU tous occupés)', (r) => String(count(r, 'dropped_iterations'))]);
+  rows.push(['Vocaux délivrés par seconde (fenêtre d’injection)', (r) => {
+    const window = injectionWindowS(r);
+    const delivered = Number(get(r).verify.delivered ?? 0);
+    if (window) return (delivered / window).toFixed(2);
+    // Pic : une seule rafale ; temps pour tout délivrer.
+    return `${delivered} en ${ms(metric(get(r).summary, 'delivery_duration').max)}`;
+  }]);
+  rows.push(['Durée totale du run (grâce comprise)', (r) => `${durationS(r).toFixed(0)} s`]);
   rows.push(['CPU machine moy. / max', (r) => `${f1(stats(get(r).sys, 'cpu_total_pct').avg)} % / ${f1(stats(get(r).sys, 'cpu_total_pct').max)} %`]);
   rows.push(['ffmpeg max / ffmpeg + ffprobe max (même relevé)', (r) => `${f1(stats(get(r).sys, 'ffmpeg_procs').max)} / ${f1(stats(get(r).sys, 'conv').max)}`]);
   rows.push(['Connexions PostgreSQL max (actives max)', (r) => `${f1(stats(get(r).db, 'conn_total').max)} (${f1(stats(get(r).db, 'conn_active').max)})`]);

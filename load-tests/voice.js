@@ -129,7 +129,9 @@ const SCENARIOS = {
     timeUnit: __ENV.TIMEUNIT || '1s', // ex. RATE=5 TIMEUNIT=2s pour 2,5 vocaux/s
     duration: __ENV.DURATION || '2m',
     preAllocatedVUs: 200,
-    maxVUs: 200,
+    // Au-delà de 200, les VU réutilisent les comptes. En surcharge avec nouvelles tentatives, un VU reste occupé
+    // jusqu'à 2 min : il en faut plus pour tenir le débit (itérations non lancées : dropped_iterations).
+    maxVUs: Number(__ENV.CAP_MAXVUS || 200),
     gracefulStop: GRACE,
   },
   breakpoint: {

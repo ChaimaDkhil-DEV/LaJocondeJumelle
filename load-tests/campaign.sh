@@ -4,7 +4,7 @@
 #
 # Usage (racine du dépôt) :
 #   bash load-tests/campaign.sh <LABEL> <DOSSIER_BACKEND_COMPILÉ> <FILES_DIR absolu> [scénario ...]
-# Scénarios : smoke1 smoke5 baseline ramp spike endurance cap2.5 cap3 (défaut : tous, dans cet ordre).
+# Scénarios : smoke1 smoke5 baseline ramp spike endurance cap2.5 cap3 (défaut : tous, dans cet ordre), et cap5.
 # Variables : RETRY (défaut 1, nouvelles tentatives du client), API_ENV (réglages de l'API, ex. VOICE_CONVERSION_QUEUE=15).
 # Runs : load-tests/results/<LABEL>-<scénario>* ; journal de l'API : load-tests/results/api-<LABEL>.log
 set -uo pipefail
@@ -38,6 +38,8 @@ for s in "${SCENARIOS[@]}"; do
     baseline) SCEN=capacity; ARGS="-e RATE=1 -e TIMEUNIT=2s" ;; # 0,5 vocal/s : latences sans charge (estimation de l'attente)
     cap2.5) SCEN=capacity; ARGS="-e RATE=5 -e TIMEUNIT=2s" ;;
     cap3) SCEN=capacity; ARGS="-e RATE=3" ;;
+    # Surcharge en boucle ouverte : même charge offerte pour toutes les versions (600 messages en 2 min).
+    cap5) SCEN=capacity; ARGS="-e RATE=5 -e CAP_MAXVUS=800" ;;
     *) SCEN="$s"; ARGS="" ;;
   esac
   K6_ARGS="-e RETRY=$RETRY $ARGS" bash load-tests/run.sh "$SCEN" "$LABEL-$s" > "load-tests/results/$LABEL-$s-run.out" 2>&1
