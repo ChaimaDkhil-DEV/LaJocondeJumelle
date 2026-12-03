@@ -8,7 +8,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { loadErrorMessage, serverNow } from '../../api/client';
 import { EmptyState } from '../../components/EmptyState';
@@ -21,10 +21,16 @@ import { t } from '../../i18n';
 import { useAdminClasses } from '../coverage/adminApi';
 import { useTeacherClasses } from '../parent-communications/api';
 import { useToast } from '../../components/Toast';
-import { useTimetableSessions, useTimetableWrites, type DuplicateResult } from './api';
+import { conflictsOf, useTimetableSessions, useTimetableWrites, type DuplicateResult } from './api';
 import { CancelDialog } from './CancelDialog';
 import { DuplicateDialog } from './DuplicateDialog';
+import { GridMenu, type GridMenuItem } from './GridMenu';
 import { useUndo, type UndoEntry } from './useUndo';
+import { clockOf, minutesOf, slotProblem } from './weekLayout';
+import type { GridPoint, GridSlot, GridTarget } from './WeekGrid';
+
+/** Message d'une erreur d'API, ou un texte de repli. */
+const messageOf = (error: unknown, fallback = t('Action impossible.')) => (error instanceof Error && error.message ? error.message : fallback);
 import { arrowButton, segmented } from './controls';
 import { addDays, dateLabel, todayOf, weekDays, weekStart } from './labels';
 import { SessionList } from './SessionList';
@@ -63,6 +69,12 @@ export function TimetableAdminPage() {
   const [form, setForm] = useState<FormMode | null>(null);
   const [cancelling, setCancelling] = useState<TimetableSession | null>(null);
   const [duplicating, setDuplicating] = useState<TimetableSession | null>(null);
+  const [menu, setMenu] = useState<{ target: GridTarget; at: GridPoint } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  /** Presse-papiers de la grille (dans la page) : la séance copiée. */
+  const [clipboard, setClipboard] = useState<TimetableSession | null>(null);
+  /** Dernier créneau libre cliqué : cible de Ctrl/Cmd+V. */
+  const [slot, setSlot] = useState<GridSlot | null>(null);
   const toast = useToast();
   const writes = useTimetableWrites();
   const history = useUndo();
@@ -71,7 +83,13 @@ export function TimetableAdminPage() {
   const undoLast = () =>
     history.undo().then(
       (entry) => entry && toast.info(t('Action annulée : {action}.', { action: entry.label })),
-      (error: unknown) => toast.error(error instanceof Error ? error.message : t('Impossible d’annuler cette action.')),
+      (error: unknown) => toast.error(messageOf(error, t('Impossible d’annuler cette action.'))),
+    );
+  /** Refait la dernière action annulée (Ctrl/Cmd+Maj+Z, Ctrl+Y). */
+  const redoLast = () =>
+    history.redo().then(
+      (entry) => entry && toast.info(t('Action rétablie : {action}.', { action: entry.label })),
+      (error: unknown) => toast.error(messageOf(error, t('Impossible de rétablir cette action.'))),
     );
   /** Enregistre une action réversible et l'annonce, avec « Annuler ». */
   const record = (entry: UndoEntry, message: string) => {
@@ -151,6 +169,74 @@ export function TimetableAdminPage() {
   const shownDays = days.filter((d, i) => i < 5 || ordered.some((s) => s.date === d));
   const pickedPerson = options.find((o) => o.id === selected);
   const showWeek = Boolean(selected) && !asList && !sessions.isPending && !sessions.error;
+
+  // ---- Menu contextuel, presse-papiers et raccourcis de la grille ----
+  const canCancel = (s: TimetableSession) => s.status !== 'CANCELLED' && s.date >= addDays(today, -CANCEL_DAYS_BACK);
+  const copy = (s: TimetableSession) => {
+    setClipboard(s);
+    toast.info(t('Séance copiée'));
+  };
+  /** Colle la séance copiée : même enseignant, classe, matière, salle et durée, à l'heure du créneau. */
+  const paste = (target: GridSlot) => {
+    if (!clipboard) return;
+    const startTime = target.time;
+    const endTime = clockOf(minutesOf(startTime) + minutesOf(clipboard.endTime) - minutesOf(clipboard.startTime));
+    const problem = slotProblem(startTime, endTime);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    writes
+      .create({ teacherId: clipboard.teacher.id, classId: clipboard.class.id, date: target.date, startTime, endTime, subject: clipboard.subject, room: clipboard.room })
+      .then(
+        (created) => record({ label: t('Collage'), undo: () => writes.retract([created.id]), redo: () => writes.restore(created.id) }, t('Séance collée')),
+        (error: unknown) => toast.error(conflictsOf(error) ? t('Conflit : créneau déjà occupé.') : messageOf(error)),
+      );
+  };
+  /** Séance annulée depuis la grille : « Annuler » la remet au programme. */
+  const cancelledFrom = (s: TimetableSession) => (reason: string) =>
+    record({ label: t('Annulation'), undo: () => writes.restore(s.id), redo: () => writes.cancel(s.id, reason) }, t('Séance annulée'));
+
+  const menuItems = (target: GridTarget): GridMenuItem[] =>
+    target.kind === 'session'
+      ? [
+          { label: t('Modifier la séance…'), disabled: !editable(target.session), onClick: () => setForm({ kind: 'edit', session: target.session }) },
+          { label: t('Dupliquer vers d’autres jours…'), disabled: target.session.status !== 'SCHEDULED', onClick: () => setDuplicating(target.session) },
+          { label: t('Copier'), disabled: target.session.status !== 'SCHEDULED', onClick: () => copy(target.session) },
+          { label: t('Annuler la séance'), disabled: !canCancel(target.session), onClick: () => setCancelling(target.session) },
+        ]
+      : [{ label: t('Coller ici'), disabled: !clipboard, onClick: () => paste(target) }];
+
+  // Raccourcis (non mis en avant) : Ctrl/Cmd+C, Ctrl/Cmd+V, Ctrl/Cmd+Z, Ctrl/Cmd+Maj+Z ou Ctrl+Y, Suppr.
+  const busy = Boolean(form || cancelling || duplicating || menu);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (busy || event.defaultPrevented) return;
+      const el = event.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === 'c' && current?.status === 'SCHEDULED') {
+        event.preventDefault();
+        copy(current);
+      } else if (mod && key === 'v' && clipboard) {
+        event.preventDefault();
+        if (slot) paste(slot);
+        else toast.info(t('Cliquez d’abord sur un créneau libre de la grille.'));
+      } else if (mod && ((key === 'z' && event.shiftKey) || key === 'y')) {
+        event.preventDefault();
+        void redoLast();
+      } else if (mod && key === 'z') {
+        event.preventDefault();
+        void undoLast();
+      } else if (key === 'delete' && current && canCancel(current)) {
+        event.preventDefault();
+        setCancelling(current);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
 
   return (
     <Box>
@@ -233,6 +319,11 @@ export function TimetableAdminPage() {
               today={today}
               onSelect={(s) => setPickedId(s.id)}
               onOpen={(s) => editable(s) && setForm({ kind: 'edit', session: s })}
+              onMenu={(target, at) => {
+                if (target.kind === 'session') setPickedId(target.session.id);
+                setMenu({ target, at });
+              }}
+              onSlot={setSlot}
               showPresence
             />
           )}
@@ -297,7 +388,8 @@ export function TimetableAdminPage() {
           onClose={() => setForm(null)}
         />
       )}
-      {cancelling && <CancelDialog session={cancelling} onClose={() => setCancelling(null)} />}
+      {cancelling && <CancelDialog session={cancelling} onClose={() => setCancelling(null)} onCancelled={cancelledFrom(cancelling)} />}
+      <GridMenu at={menu?.at ?? null} items={menu ? menuItems(menu.target) : []} onClose={closeMenu} label={t('Actions sur la grille')} />
       {duplicating && <DuplicateDialog session={duplicating} onClose={() => setDuplicating(null)} onDone={duplicated} />}
     </Box>
   );

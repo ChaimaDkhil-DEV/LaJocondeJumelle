@@ -16,6 +16,11 @@ export function minutesOf(time: string): number {
  * Heures pleines de la première à la dernière ligne de la grille (la fin est exclue de la dernière séance).
  * `fit` : plage ajustée aux séances (au moins deux heures), au lieu de 8 h – 17 h au minimum ; sans séance, 8 h – 17 h.
  */
+/** 630 → « 10:30 ». */
+export function clockOf(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
 /** Plage horaire qu'une séance peut occuper sur la grille (saisie, collage, glisser-déposer). */
 export const DAY_START = '07:00';
 export const DAY_END = '20:00';

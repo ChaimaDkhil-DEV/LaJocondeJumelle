@@ -3,13 +3,13 @@ import IconButton from '@mui/material/IconButton';
 import { alpha, type Theme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { font, fontSize, icon, radius, sessionPalette, tokensOf, type SessionTint } from '../../design/tokens';
 import { t } from '../../i18n';
 import { dayOfMonth, weekdayShort } from './labels';
 import { PresencePill, presenceAria, shownPresence } from './presence';
 import type { TimetableSession } from './types';
-import { hourRange, minutesOf, paletteIndex, tintKey } from './weekLayout';
+import { DAY_END, DAY_START, hourRange, minutesOf, paletteIndex, tintKey } from './weekLayout';
 
 const HOUR_HEIGHT = 50;
 /** Séance détaillée : un peu plus haute, pour que l'heure, la matière, la classe et la salle tiennent sur deux heures. */
@@ -45,6 +45,25 @@ export function tintOf(theme: Theme, key: string): SessionTint {
   return sessionPalette[theme.palette.mode][paletteIndex(key)];
 }
 
+/** Créneau de la grille : un jour et une heure, arrondie à la demi-heure. */
+export interface GridSlot {
+  date: string;
+  time: string;
+}
+export type GridTarget = { kind: 'session'; session: TimetableSession } | ({ kind: 'slot' } & GridSlot);
+/** Position du menu, en coordonnées de la fenêtre. */
+export interface GridPoint {
+  top: number;
+  left: number;
+}
+
+/** Appui long (écran tactile) qui ouvre le menu, et mouvement toléré avant d'y renoncer. */
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
+const SLOT_MINUTES = 30;
+
+const asTime = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
 interface WeekGridProps {
   days: string[];
   sessions: TimetableSession[];
@@ -54,6 +73,10 @@ interface WeekGridProps {
   onSelect?: (session: TimetableSession) => void;
   /** Double-clic sur une séance : l'ouvrir (modification). */
   onOpen?: (session: TimetableSession) => void;
+  /** Menu contextuel : clic droit, Maj+F10 ou touche Menu, appui long sur écran tactile ; sur une séance ou un créneau vide. */
+  onMenu?: (target: GridTarget, at: GridPoint) => void;
+  /** Clic sur un créneau vide : il devient la cible de Ctrl/Cmd+V. */
+  onSlot?: (slot: GridSlot) => void;
   /** Séance détaillée (emploi du temps de l'enseignant) : heure, matière, classe et salle. */
   detailed?: boolean;
   /** Teinte par classe (défaut) ou par matière. */
@@ -72,7 +95,7 @@ interface WeekGridProps {
  * clavier avancé, le lecteur d'écran et le téléphone. Une séance annulée reste visible, barrée et dite « Annulée ».
  * La colonne du jour est teintée et, avec `now`, un trait marque l'heure actuelle.
  */
-export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect, onOpen, detailed = false, tintBy = 'class', fitHours = false, now, showPresence = false }: WeekGridProps) {
+export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect, onOpen, onMenu, onSlot, detailed = false, tintBy = 'class', fitHours = false, now, showPresence = false }: WeekGridProps) {
   const { start, end } = hourRange(sessions, fitHours);
   const hourHeight = detailed ? DETAILED_HOUR_HEIGHT : showPresence ? PRESENCE_HOUR_HEIGHT : HOUR_HEIGHT;
   const hours = Array.from({ length: end - start }, (_v, i) => start + i);
@@ -92,6 +115,81 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
   const days = paged ? allDays.slice(first, first + PHONE_DAYS) : allDays;
   /** Rang du jour dans la semaine entière : samedi et dimanche (rang 5 et 6) restent grisés. */
   const rank = (day: string) => allDays.indexOf(day);
+
+  /** Créneau sous le pointeur dans la colonne d'un jour : heure arrondie à la demi-heure, dans la plage de la grille. */
+  const slotAt = (date: string, column: HTMLElement, clientY: number): GridSlot => {
+    const y = clientY - column.getBoundingClientRect().top;
+    const rounded = Math.round((start * 60 + (y / hourHeight) * 60) / SLOT_MINUTES) * SLOT_MINUTES;
+    const minutes = Math.max(minutesOf(DAY_START), Math.min(minutesOf(DAY_END) - SLOT_MINUTES, rounded));
+    return { date, time: asTime(minutes) };
+  };
+
+  // Appui long : un minuteur, annulé si le doigt se lève ou bouge.
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  const startPress = (event: ReactPointerEvent, fire: () => void) => {
+    if (event.pointerType !== 'touch' || !onMenu) return;
+    cancelPress();
+    press.current = {
+      timer: window.setTimeout(() => {
+        press.current = null;
+        fire();
+      }, LONG_PRESS_MS),
+      x: event.clientX,
+      y: event.clientY,
+    };
+  };
+  const movePress = (event: ReactPointerEvent) => {
+    if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > LONG_PRESS_SLOP) cancelPress();
+  };
+  const pressHandlers = { onPointerMove: movePress, onPointerUp: cancelPress, onPointerCancel: cancelPress, onPointerLeave: cancelPress };
+
+  /** Événements d'une colonne : seulement sur le fond (créneau vide), pas sur une séance. */
+  const columnHandlers = (day: string) => ({
+    'data-day': day,
+    onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
+      if (!onMenu || event.target !== event.currentTarget) return;
+      event.preventDefault();
+      onMenu({ kind: 'slot', ...slotAt(day, event.currentTarget, event.clientY) }, { top: event.clientY, left: event.clientX });
+    },
+    onClick: (event: ReactMouseEvent<HTMLElement>) => {
+      if (onSlot && event.target === event.currentTarget) onSlot(slotAt(day, event.currentTarget, event.clientY));
+    },
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.target !== event.currentTarget) return;
+      const column = event.currentTarget;
+      const { clientX, clientY } = event;
+      startPress(event, () => onMenu?.({ kind: 'slot', ...slotAt(day, column, clientY) }, { top: clientY, left: clientX }));
+    },
+    ...pressHandlers,
+  });
+
+  /** Événements d'une séance : clic droit, Maj+F10 / touche Menu, appui long. */
+  const sessionHandlers = (s: TimetableSession) =>
+    onMenu
+      ? {
+          onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onMenu({ kind: 'session', session: s }, { top: event.clientY, left: event.clientX });
+          },
+          onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+            if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+            event.preventDefault();
+            const r = event.currentTarget.getBoundingClientRect();
+            onMenu({ kind: 'session', session: s }, { top: r.top + r.height / 2, left: r.left + r.width / 2 });
+          },
+          onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+            event.stopPropagation();
+            const { clientX, clientY } = event;
+            startPress(event, () => onMenu({ kind: 'session', session: s }, { top: clientY, left: clientX }));
+          },
+          ...pressHandlers,
+        }
+      : {};
 
   return (
     <Box sx={{ minWidth: 0 }}>
@@ -185,6 +283,7 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
             <Box
               key={day}
               data-today={isToday ? day : undefined}
+              {...columnHandlers(day)}
               sx={(theme) => {
                 const c = tokensOf(theme);
                 return {
@@ -243,6 +342,7 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
                       {...(interactive
                         ? { type: 'button', 'aria-pressed': selected, onClick: () => onSelect!(s), ...(onOpen ? { onDoubleClick: () => onOpen(s) } : {}) }
                         : { role: 'group' })}
+                      {...sessionHandlers(s)}
                       aria-label={presence ? `${label}${presenceAria(presence)}` : label}
                       sx={(theme) => {
                         const c = tokensOf(theme);
