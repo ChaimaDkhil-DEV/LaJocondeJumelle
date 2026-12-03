@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { strFromU8, unzipSync } from 'fflate';
+import type { Response as AgentResponse } from 'superagent';
 import request from 'supertest';
 import { addDays, localDate } from '../../src/common/school-time';
 import { isoWeekday } from '../../src/timetable/domain/series';
@@ -29,7 +30,7 @@ describe('Emplois du temps : export PDF et Word', () => {
   const send = (method: 'post' | 'patch' | 'put', path: string, body: Record<string, unknown> = {}, who = 'admin') =>
     api()[method](path).set('Cookie', cookie[who]).set('Origin', TEST_ORIGIN).send(body);
   /** Corps binaire (PDF, Word) lu tel quel. */
-  const binary = (res: NodeJS.ReadableStream, done: (error: Error | null, body: Buffer) => void) => {
+  const binary = (res: AgentResponse, done: (error: Error | null, body: Buffer) => void) => {
     const chunks: Buffer[] = [];
     res.on('data', (c: Buffer) => chunks.push(c));
     res.on('end', () => done(null, Buffer.concat(chunks)));

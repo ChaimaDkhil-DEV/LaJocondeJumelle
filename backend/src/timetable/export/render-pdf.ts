@@ -18,6 +18,8 @@ const HEADER_FILL = '#F2F2F2';
 const TIME_COLUMN = 70;
 
 const STANDARD_FONTS = /^Helvetica(-Bold|-Oblique|-BoldOblique)?$/;
+// pdfkit (sous pdfmake) dépend de modules ESM (fontkit, linebreak) : Node 24 les charge par require() ; Jest les
+// transpile (test/utils/esm-transform.cjs).
 pdfmake.setFonts({ Helvetica: { normal: 'Helvetica', bold: 'Helvetica-Bold', italics: 'Helvetica-Oblique', bolditalics: 'Helvetica-BoldOblique' } });
 // Aucune ressource extérieure : ni URL, ni fichier local (sauf les polices standard intégrées à pdfkit).
 pdfmake.setUrlAccessPolicy(() => false);
