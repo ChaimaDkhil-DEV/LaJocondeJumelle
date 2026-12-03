@@ -2,14 +2,14 @@ import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import { alpha, type Theme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MapPin, TriangleAlert } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { font, fontSize, icon, radius, sessionPalette, tokensOf, type SessionTint } from '../../design/tokens';
 import { t } from '../../i18n';
 import { dayOfMonth, weekdayShort } from './labels';
 import { PresencePill, presenceAria, shownPresence } from './presence';
 import type { TimetableSession } from './types';
-import { DAY_END, DAY_START, hourRange, minutesOf, paletteIndex, tintKey } from './weekLayout';
+import { clockOf, conflictingIds, DAY_END, DAY_START, hourRange, minutesOf, overlapsAny, paletteIndex, tintKey } from './weekLayout';
 
 const HOUR_HEIGHT = 50;
 /** Séance détaillée : un peu plus haute, pour que l'heure, la matière, la classe et la salle tiennent sur deux heures. */
@@ -57,12 +57,19 @@ export interface GridPoint {
   left: number;
 }
 
+/** Nouveau créneau d'une séance glissée. */
+export interface SessionMove {
+  date: string;
+  startTime: string;
+  endTime: string;
+}
+
 /** Appui long (écran tactile) qui ouvre le menu, et mouvement toléré avant d'y renoncer. */
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 10;
 const SLOT_MINUTES = 30;
-
-const asTime = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+/** Distance avant qu'un appui devienne un glisser (en deçà : un simple clic). */
+const DRAG_THRESHOLD = 5;
 
 interface WeekGridProps {
   days: string[];
@@ -77,6 +84,15 @@ interface WeekGridProps {
   onMenu?: (target: GridTarget, at: GridPoint) => void;
   /** Clic sur un créneau vide : il devient la cible de Ctrl/Cmd+V. */
   onSlot?: (slot: GridSlot) => void;
+  /**
+   * Glisser-déposer (souris, stylet) : déplacer une séance, jamais la copier. Pas de 30 min, durée conservée ;
+   * `conflict` : le créneau visé est déjà pris (même enseignant, classe ou salle) parmi les séances affichées.
+   */
+  onMove?: (session: TimetableSession, to: SessionMove, conflict: boolean) => void;
+  /** Séances que l'on peut déplacer (prévues, pas encore commencées). */
+  canMove?: (session: TimetableSession) => boolean;
+  /** Bordure rouge et icône d'alerte sur les séances affichées qui se chevauchent déjà. */
+  showConflicts?: boolean;
   /** Séance détaillée (emploi du temps de l'enseignant) : heure, matière, classe et salle. */
   detailed?: boolean;
   /** Teinte par classe (défaut) ou par matière. */
@@ -95,7 +111,7 @@ interface WeekGridProps {
  * clavier avancé, le lecteur d'écran et le téléphone. Une séance annulée reste visible, barrée et dite « Annulée ».
  * La colonne du jour est teintée et, avec `now`, un trait marque l'heure actuelle.
  */
-export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect, onOpen, onMenu, onSlot, detailed = false, tintBy = 'class', fitHours = false, now, showPresence = false }: WeekGridProps) {
+export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect, onOpen, onMenu, onSlot, onMove, canMove, showConflicts = false, detailed = false, tintBy = 'class', fitHours = false, now, showPresence = false }: WeekGridProps) {
   const { start, end } = hourRange(sessions, fitHours);
   const hourHeight = detailed ? DETAILED_HOUR_HEIGHT : showPresence ? PRESENCE_HOUR_HEIGHT : HOUR_HEIGHT;
   const hours = Array.from({ length: end - start }, (_v, i) => start + i);
@@ -121,8 +137,70 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
     const y = clientY - column.getBoundingClientRect().top;
     const rounded = Math.round((start * 60 + (y / hourHeight) * 60) / SLOT_MINUTES) * SLOT_MINUTES;
     const minutes = Math.max(minutesOf(DAY_START), Math.min(minutesOf(DAY_END) - SLOT_MINUTES, rounded));
-    return { date, time: asTime(minutes) };
+    return { date, time: clockOf(minutes) };
   };
+
+  // ---- Glisser-déposer : écouteurs posés sur la fenêtre le temps du geste ; le fantôme suit le pointeur. ----
+  const root = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{ id: string; date: string; from: number } | null>(null);
+  const startDrag = (event: ReactPointerEvent, s: TimetableSession) => {
+    if (!onMove || !canMove?.(s) || event.button !== 0 || event.pointerType === 'touch') return;
+    const x0 = event.clientX;
+    const y0 = event.clientY;
+    const duration = minutesOf(s.endTime) - minutesOf(s.startTime);
+    // Créneaux possibles : dans la plage affichée et dans la plage autorisée (07:00 – 20:00).
+    const lowest = Math.max(minutesOf(DAY_START), start * 60);
+    const highest = Math.min(minutesOf(DAY_END), end * 60) - duration;
+    const at = (x: number, y: number) => {
+      const columns = [...(root.current?.querySelectorAll<HTMLElement>('[data-day]') ?? [])];
+      const column = columns.find((c) => {
+        const r = c.getBoundingClientRect();
+        return x >= r.left && x < r.right;
+      });
+      const shift = Math.round(((y - y0) / hourHeight) * 60 / SLOT_MINUTES) * SLOT_MINUTES;
+      return { date: column?.dataset.day ?? s.date, from: Math.max(lowest, Math.min(highest, minutesOf(s.startTime) + shift)) };
+    };
+    let active = false;
+    let last = { date: s.date, from: minutesOf(s.startTime) };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!active && Math.hypot(e.clientX - x0, e.clientY - y0) < DRAG_THRESHOLD) return;
+      if (!active) cancelPress();
+      active = true;
+      last = at(e.clientX, e.clientY);
+      setDrag({ id: s.id, ...last });
+    };
+    const finish = (commit: boolean) => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKey, true);
+      setDrag(null);
+      if (!active || !commit || (last.date === s.date && last.from === minutesOf(s.startTime))) return;
+      const to = last.from + duration;
+      onMove(s, { date: last.date, startTime: clockOf(last.from), endTime: clockOf(to) }, overlapsAny(s, last.date, last.from, to, sessions));
+    };
+    const onPointerUp = () => finish(true);
+    const onCancel = () => finish(false);
+    // Échap pendant le glisser : la séance reste où elle était.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      finish(false);
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKey, true);
+  };
+  const moving = drag ? sessions.find((s) => s.id === drag.id) : undefined;
+  const ghost =
+    drag && moving
+      ? (() => {
+          const to = drag.from + minutesOf(moving.endTime) - minutesOf(moving.startTime);
+          return { ...drag, to, conflict: overlapsAny(moving, drag.date, drag.from, to, sessions) };
+        })()
+      : null;
+  const conflicted = showConflicts ? conflictingIds(sessions) : new Set<string>();
 
   // Appui long : un minuteur, annulé si le doigt se lève ou bouge.
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -167,29 +245,31 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
     ...pressHandlers,
   });
 
-  /** Événements d'une séance : clic droit, Maj+F10 / touche Menu, appui long. */
-  const sessionHandlers = (s: TimetableSession) =>
-    onMenu
-      ? {
-          onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onMenu({ kind: 'session', session: s }, { top: event.clientY, left: event.clientX });
-          },
-          onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
-            if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-            event.preventDefault();
-            const r = event.currentTarget.getBoundingClientRect();
-            onMenu({ kind: 'session', session: s }, { top: r.top + r.height / 2, left: r.left + r.width / 2 });
-          },
-          onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
-            event.stopPropagation();
-            const { clientX, clientY } = event;
-            startPress(event, () => onMenu({ kind: 'session', session: s }, { top: clientY, left: clientX }));
-          },
-          ...pressHandlers,
-        }
-      : {};
+  /** Événements d'une séance : clic droit, Maj+F10 / touche Menu, appui long, glisser-déposer. */
+  const sessionHandlers = (s: TimetableSession) => ({
+    ...(onMenu && {
+      onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onMenu({ kind: 'session', session: s }, { top: event.clientY, left: event.clientX });
+      },
+      onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        event.preventDefault();
+        const r = event.currentTarget.getBoundingClientRect();
+        onMenu({ kind: 'session', session: s }, { top: r.top + r.height / 2, left: r.left + r.width / 2 });
+      },
+      ...pressHandlers,
+    }),
+    ...((onMenu || onMove) && {
+      onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+        event.stopPropagation();
+        const { clientX, clientY } = event;
+        if (onMenu) startPress(event, () => onMenu({ kind: 'session', session: s }, { top: clientY, left: clientX }));
+        startDrag(event, s);
+      },
+    }),
+  });
 
   return (
     <Box sx={{ minWidth: 0 }}>
@@ -204,6 +284,7 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
         </Box>
       )}
       <Box
+        ref={root}
         role="group"
         aria-label={t('Séances de la semaine')}
         sx={{ display: 'grid', gridTemplateColumns: `${GUTTER}px repeat(${days.length}, minmax(0, 1fr))`, minWidth: 0 }}
@@ -315,6 +396,37 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
                   })}
                 />
               )}
+              {ghost && ghost.date === day && (
+                <Box
+                  data-drag-ghost=""
+                  data-conflict={String(ghost.conflict)}
+                  aria-hidden="true"
+                  sx={(theme) => {
+                    const c = tokensOf(theme);
+                    const tone = ghost.conflict ? c.error.main : c.accent.main;
+                    return {
+                      position: 'absolute',
+                      left: 3,
+                      right: 3,
+                      top: ((ghost.from - start * 60) / 60) * hourHeight + 1,
+                      height: Math.max(((ghost.to - ghost.from) / 60) * hourHeight - 3, 26),
+                      p: '3px 5px',
+                      borderRadius: '8px',
+                      border: `2px dashed ${tone}`,
+                      bgcolor: alpha(tone, 0.1),
+                      color: ghost.conflict ? c.error.main : c.text,
+                      fontSize: 11,
+                      fontWeight: font.semibold,
+                      fontVariantNumeric: 'tabular-nums',
+                      pointerEvents: 'none',
+                      zIndex: 4,
+                      overflow: 'hidden',
+                    };
+                  }}
+                >
+                  {t('{start} – {end}', { start: clockOf(ghost.from), end: clockOf(ghost.to) })}
+                </Box>
+              )}
               {sessions
                 .filter((s) => s.date === day)
                 .map((s) => {
@@ -335,6 +447,9 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
                       : t('Séance de {start} à {end}, {class}', { start: s.startTime, end: s.endTime, class: s.class.name });
                   const presence = showPresence ? shownPresence(s) : null;
                   const interactive = Boolean(onSelect);
+                  const inConflict = conflicted.has(s.id);
+                  const draggable = Boolean(onMove && canMove?.(s));
+                  const named = `${label}${inConflict ? t(', en conflit') : ''}`;
                   return (
                     <Box
                       key={s.id}
@@ -343,7 +458,8 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
                         ? { type: 'button', 'aria-pressed': selected, onClick: () => onSelect!(s), ...(onOpen ? { onDoubleClick: () => onOpen(s) } : {}) }
                         : { role: 'group' })}
                       {...sessionHandlers(s)}
-                      aria-label={presence ? `${label}${presenceAria(presence)}` : label}
+                      data-conflict={showConflicts ? String(inConflict) : undefined}
+                      aria-label={presence ? `${named}${presenceAria(presence)}` : named}
                       sx={(theme) => {
                         const c = tokensOf(theme);
                         const tint = tintOf(theme, tintBy === 'subject' ? tintKey(s) : s.class.id);
@@ -373,6 +489,9 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
                           outline: selected ? `2px solid ${c.accent.main}` : 'none',
                           outlineOffset: selected ? 0 : undefined,
                           zIndex: selected ? 1 : 0,
+                          ...(inConflict && { boxShadow: `inset 0 0 0 2px ${c.error.main}`, borderLeftColor: c.error.main }),
+                          ...(draggable && { cursor: 'grab', userSelect: 'none', touchAction: 'manipulation' }),
+                          ...(drag?.id === s.id && { opacity: 0.45 }),
                           ...(interactive && { '&:hover': { filter: 'brightness(0.97)' } }),
                           '&:focus-visible': { outline: `3px solid ${c.focus}`, outlineOffset: 1, zIndex: 2 },
                         };
@@ -381,9 +500,25 @@ export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect,
                       <Box component="span" sx={{ display: 'block', minWidth: 0 }}>
                         <Box
                           component="span"
-                          sx={{ display: 'block', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: font.semibold, fontVariantNumeric: 'tabular-nums' }}
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 0.5,
+                            fontSize: 11,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            fontWeight: font.semibold,
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
                         >
-                          {t('{start} – {end}', { start: s.startTime, end: s.endTime })}
+                          {inConflict && (
+                            <Box component="span" sx={(theme) => ({ display: 'inline-flex', flex: 'none', color: tokensOf(theme).error.main })}>
+                              <TriangleAlert size={12} strokeWidth={2.5} aria-hidden="true" />
+                            </Box>
+                          )}
+                          <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {t('{start} – {end}', { start: s.startTime, end: s.endTime })}
+                          </Box>
                         </Box>
                         {detailed && s.subject && (
                           <Box component="span" sx={{ ...clamp2, fontSize: fontSize.sm, fontWeight: font.semibold, textDecoration: cancelled ? 'line-through' : 'none' }}>

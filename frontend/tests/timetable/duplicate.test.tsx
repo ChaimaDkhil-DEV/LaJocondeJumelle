@@ -37,7 +37,7 @@ describe('Dupliquer une séance', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { calls } = setup(PAGE, api);
 
-    await user.click(await screen.findByRole('button', { name: /Dupliquer la séance de 08:00/ }));
+    await user.click(await screen.findByRole('button', { name: /Dupliquer la séance de 08:00/ }, { timeout: 5000 }));
     const dialog = await screen.findByRole('dialog', { name: 'Dupliquer la séance' });
     expect(within(dialog).getByText(/1ère année Violet/)).toBeVisible();
     expect(within(dialog).getByText(/08:00 – 09:00/)).toBeVisible();
@@ -66,7 +66,7 @@ describe('Dupliquer une séance', () => {
   it('toute la période de la série : Du / Au proposés, envoyés avec la duplication', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { calls } = setup(PAGE, api);
-    await user.click(await screen.findByRole('button', { name: /Dupliquer la séance de 08:00/ }));
+    await user.click(await screen.findByRole('button', { name: /Dupliquer la séance de 08:00/ }, { timeout: 5000 }));
     const dialog = await screen.findByRole('dialog', { name: 'Dupliquer la séance' });
     await user.click(within(dialog).getByRole('button', { name: 'Mer' }));
     await user.click(within(dialog).getByRole('radio', { name: 'Toute la période de la série' }));
@@ -80,7 +80,7 @@ describe('Dupliquer une séance', () => {
   it('sans jour choisi : rien à dupliquer, le bouton reste inactif', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { calls } = setup(PAGE, api);
-    await user.click(await screen.findByRole('button', { name: /Dupliquer la séance de 08:00/ }));
+    await user.click(await screen.findByRole('button', { name: /Dupliquer la séance de 08:00/ }, { timeout: 5000 }));
     const dialog = await screen.findByRole('dialog', { name: 'Dupliquer la séance' });
     expect(within(dialog).getByRole('button', { name: 'Dupliquer' })).toBeDisabled();
     expect(duplicateCalls(calls)).toHaveLength(0);

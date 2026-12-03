@@ -19,26 +19,25 @@ import { UserAvatar } from '../../components/UserAvatar';
 import { font, fontSize, icon, tokensOf } from '../../design/tokens';
 import { t } from '../../i18n';
 import { useAdminClasses } from '../coverage/adminApi';
-import { useTeacherClasses } from '../parent-communications/api';
 import { useToast } from '../../components/Toast';
+import { useTeacherClasses } from '../parent-communications/api';
 import { conflictsOf, useTimetableSessions, useTimetableWrites, type DuplicateResult } from './api';
 import { CancelDialog } from './CancelDialog';
+import { arrowButton, segmented } from './controls';
 import { DuplicateDialog } from './DuplicateDialog';
 import { GridMenu, type GridMenuItem } from './GridMenu';
+import { addDays, dateLabel, todayOf, weekDays, weekStart } from './labels';
+import { MoveDialog } from './MoveDialog';
+import { SessionList } from './SessionList';
+import { TimetableFormDialog, type FormMode } from './TimetableFormDialog';
+import type { EditScope, SessionInput, TimetableSession } from './types';
 import { useUndo, type UndoEntry } from './useUndo';
-import { clockOf, minutesOf, slotProblem } from './weekLayout';
-import type { GridPoint, GridSlot, GridTarget } from './WeekGrid';
+import { WeekGrid, type GridPoint, type GridSlot, type GridTarget, type SessionMove } from './WeekGrid';
+import { SelectedSessionCard, StatTiles, WeekClassesCard } from './WeekPanels';
+import { clockOf, minutesOf, slotProblem, weekStats } from './weekLayout';
 
 /** Message d'une erreur d'API, ou un texte de repli. */
 const messageOf = (error: unknown, fallback = t('Action impossible.')) => (error instanceof Error && error.message ? error.message : fallback);
-import { arrowButton, segmented } from './controls';
-import { addDays, dateLabel, todayOf, weekDays, weekStart } from './labels';
-import { SessionList } from './SessionList';
-import { TimetableFormDialog, type FormMode } from './TimetableFormDialog';
-import type { TimetableSession } from './types';
-import { WeekGrid } from './WeekGrid';
-import { SelectedSessionCard, StatTiles, WeekClassesCard } from './WeekPanels';
-import { weekStats } from './weekLayout';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Une séance passée s'annule jusqu'à 7 jours en arrière (règle du serveur). */
@@ -70,6 +69,8 @@ export function TimetableAdminPage() {
   const [cancelling, setCancelling] = useState<TimetableSession | null>(null);
   const [duplicating, setDuplicating] = useState<TimetableSession | null>(null);
   const [menu, setMenu] = useState<{ target: GridTarget; at: GridPoint } | null>(null);
+  /** Séance de série déposée ailleurs : en attente du choix de la portée. */
+  const [moving, setMoving] = useState<{ session: TimetableSession; to: SessionMove } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   /** Presse-papiers de la grille (dans la page) : la séance copiée. */
   const [clipboard, setClipboard] = useState<TimetableSession | null>(null);
@@ -193,6 +194,39 @@ export function TimetableAdminPage() {
         (error: unknown) => toast.error(conflictsOf(error) ? t('Conflit : créneau déjà occupé.') : messageOf(error)),
       );
   };
+  /** Glisser-déposer : refus immédiat sur un créneau pris ; portée demandée pour une séance de série. */
+  const moved = (s: TimetableSession, to: SessionMove, conflict: boolean) => {
+    if (conflict) toast.error(t('Conflit : créneau déjà occupé.'));
+    else if (s.seriesId) setMoving({ session: s, to });
+    else applyMove(s, to);
+  };
+  const applyMove = (s: TimetableSession, to: SessionMove, scope?: EditScope) => {
+    const back: SessionMove = { date: s.date, startTime: s.startTime, endTime: s.endTime };
+    const body = (slot: SessionMove) => (scope ? { ...slot, scope } : slot);
+    writes.update(s.id, body(to)).then(
+      () =>
+        record(
+          { label: t('Déplacement'), undo: () => writes.update(s.id, body(back)), redo: () => writes.update(s.id, body(to)) },
+          t('Séance déplacée'),
+        ),
+      (error: unknown) => toast.error(conflictsOf(error) ? t('Conflit : créneau déjà occupé.') : messageOf(error)),
+    );
+  };
+  /** Séance modifiée par la modale : « Annuler » rend ses anciennes valeurs. */
+  const edited = (before: TimetableSession, after: Partial<SessionInput>, message: string) => {
+    const scope = after.scope;
+    const previous: Partial<SessionInput> = {
+      teacherId: before.teacher.id,
+      classId: before.class.id,
+      date: before.date,
+      startTime: before.startTime,
+      endTime: before.endTime,
+      subject: before.subject,
+      room: before.room,
+      ...(scope ? { scope } : {}),
+    };
+    record({ label: t('Modification'), undo: () => writes.update(before.id, previous), redo: () => writes.update(before.id, after) }, message);
+  };
   /** Séance annulée depuis la grille : « Annuler » la remet au programme. */
   const cancelledFrom = (s: TimetableSession) => (reason: string) =>
     record({ label: t('Annulation'), undo: () => writes.restore(s.id), redo: () => writes.cancel(s.id, reason) }, t('Séance annulée'));
@@ -208,7 +242,7 @@ export function TimetableAdminPage() {
       : [{ label: t('Coller ici'), disabled: !clipboard, onClick: () => paste(target) }];
 
   // Raccourcis (non mis en avant) : Ctrl/Cmd+C, Ctrl/Cmd+V, Ctrl/Cmd+Z, Ctrl/Cmd+Maj+Z ou Ctrl+Y, Suppr.
-  const busy = Boolean(form || cancelling || duplicating || menu);
+  const busy = Boolean(form || cancelling || duplicating || menu || moving);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (busy || event.defaultPrevented) return;
@@ -324,6 +358,9 @@ export function TimetableAdminPage() {
                 setMenu({ target, at });
               }}
               onSlot={setSlot}
+              onMove={moved}
+              canMove={editable}
+              showConflicts
               showPresence
             />
           )}
@@ -386,9 +423,21 @@ export function TimetableAdminPage() {
           classes={classList}
           defaults={{ date: days[0] >= today ? days[0] : today, ...(by === 'enseignant' ? { teacherId: selected } : { classId: selected }) }}
           onClose={() => setForm(null)}
+          onEdited={edited}
         />
       )}
       {cancelling && <CancelDialog session={cancelling} onClose={() => setCancelling(null)} onCancelled={cancelledFrom(cancelling)} />}
+      {moving && (
+        <MoveDialog
+          session={moving.session}
+          to={moving.to}
+          onClose={() => setMoving(null)}
+          onConfirm={(scope) => {
+            applyMove(moving.session, moving.to, scope);
+            setMoving(null);
+          }}
+        />
+      )}
       <GridMenu at={menu?.at ?? null} items={menu ? menuItems(menu.target) : []} onClose={closeMenu} label={t('Actions sur la grille')} />
       {duplicating && <DuplicateDialog session={duplicating} onClose={() => setDuplicating(null)} onDone={duplicated} />}
     </Box>

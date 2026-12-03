@@ -18,7 +18,7 @@ import { t } from '../../i18n';
 import { conflictsOf, useCreateSeries, useCreateSession, useUpdateSession } from './api';
 import { ConflictList } from './ConflictList';
 import { addDays, isoWeekday, WEEKDAY_LABELS } from './labels';
-import type { EditScope, Person, TimetableSession } from './types';
+import type { EditScope, Person, SessionInput, TimetableSession } from './types';
 import { slotProblem } from './weekLayout';
 
 export type FormMode = { kind: 'series' } | { kind: 'session' } | { kind: 'edit'; session: TimetableSession };
@@ -30,6 +30,8 @@ interface Props {
   /** Valeurs proposées à la création (enseignant ou classe affichés, jour sélectionné). */
   defaults: { teacherId?: string; classId?: string; date: string };
   onClose: () => void;
+  /** Séance modifiée : la grille l'annonce avec « Annuler » (anciennes valeurs, mêmes portée). */
+  onEdited?: (before: TimetableSession, after: Partial<SessionInput>, message: string) => void;
 }
 
 interface Values {
@@ -50,7 +52,7 @@ interface Values {
  * sa série). Le serveur vérifie tout : droits, enseignant du groupe Enseignants, conflits ; ses erreurs s'affichent
  * sous chaque champ, et les conflits sont listés.
  */
-export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose }: Props) {
+export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose, onEdited }: Props) {
   const titleId = useId();
   const toast = useToast();
   const createSeries = useCreateSeries();
@@ -113,9 +115,17 @@ export function TimetableFormDialog({ mode, teachers, classes, defaults, onClose
     } else if (mode.kind === 'session') {
       createSession.mutate({ ...common, date: values.date }, { onSuccess: done(t('Séance enregistrée.')) });
     } else if (editing) {
+      const after: Partial<SessionInput> = { ...common, date: values.date, ...(inSeries ? { scope } : {}) };
+      const message = scope === 'one' ? t('Séance modifiée.') : t('Séances de la série modifiées.');
       updateSession.mutate(
-        { id: editing.id, ...common, date: values.date, ...(inSeries ? { scope } : {}) },
-        { onSuccess: done(scope === 'one' ? t('Séance modifiée.') : t('Séances de la série modifiées.')) },
+        { id: editing.id, ...after },
+        {
+          onSuccess: () => {
+            if (onEdited) onEdited(editing, after, message);
+            else toast.success(message);
+            onClose();
+          },
+        },
       );
     }
   }

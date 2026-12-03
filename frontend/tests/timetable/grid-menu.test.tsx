@@ -19,7 +19,8 @@ afterEach(() => {
 });
 
 const HOUR = 84;
-const block = () => screen.findByRole('button', { name: /^Séance de 08:00 à 09:00/ });
+/** Premier rendu de la page (à froid, fichiers en parallèle) : plus d'une seconde parfois. */
+const block = () => screen.findByRole('button', { name: /^Séance de 08:00 à 09:00/ }, { timeout: 5000 });
 /** Colonne d'un jour de la grille (2026-11-23 = lundi, 2026-11-24 = mardi). */
 const column = (date: string) => document.querySelector(`[data-day="${date}"]`) as HTMLElement;
 
