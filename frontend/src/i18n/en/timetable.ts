@@ -126,6 +126,8 @@ export const timetable: Record<string, string> = {
   Déplacement: 'Move',
   Modification: 'Edit',
   'Impossible d’annuler cette action.': 'This action cannot be undone.',
+  'Annulation impossible : une séance créée il y a plus de 12 heures ne se retire plus. Annulez-la plutôt.':
+    'Cannot undo: a session created more than 12 hours ago can no longer be taken back. Cancel it instead.',
   '{date}, {start} – {end} : la salle {room} est déjà occupée ({class}, {teacher}).':
     '{date}, {start} – {end}: room {room} is already taken ({class}, {teacher}).',
   'Jour de la semaine': 'Day of the week',

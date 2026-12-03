@@ -104,6 +104,34 @@ describe('Menu contextuel et presse-papiers', () => {
     expect(await screen.findByRole('dialog', { name: 'Annuler une séance' })).toBeVisible();
   });
 
+  it('sans séance choisie : Suppr et Ctrl+C ne font rien ; un texte sélectionné garde la copie native', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    setup(PAGE, api);
+    await block();
+    await user.keyboard('{Delete}');
+    await user.keyboard('{Control>}c{/Control}');
+    expect(screen.queryByRole('dialog', { name: 'Annuler une séance' })).toBeNull();
+    expect(screen.queryByText('Séance copiée')).toBeNull();
+
+    await user.click(await block());
+    vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '1ère année Violet', isCollapsed: false } as Selection);
+    await user.keyboard('{Control>}c{/Control}');
+    expect(screen.queryByText('Séance copiée')).toBeNull();
+  });
+
+  it('« Annuler » d’un collage que le serveur ne retire plus (plus de 12 h) : erreur, pas « Action annulée »', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    setup(PAGE, (call) => (call.url === '/api/timetable/sessions/retract' ? json(200, { retracted: 0, ids: [] }) : api(call)));
+    fireEvent.contextMenu(await block(), { clientX: 200, clientY: 120 });
+    await user.click(await screen.findByRole('menuitem', { name: 'Copier' }));
+    fireEvent.contextMenu(column('2026-11-24'), { clientX: 300, clientY: HOUR });
+    await user.click(await screen.findByRole('menuitem', { name: 'Coller ici' }));
+    const toast = await screen.findByText('Séance collée');
+    await user.click(within(toast.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Annuler' }));
+    expect(await screen.findByText('Annulation impossible : une séance créée il y a plus de 12 heures ne se retire plus. Annulez-la plutôt.')).toBeVisible();
+    expect(screen.queryByText(/Action annulée/)).toBeNull();
+  });
+
   it('clavier : Maj+F10 sur un bloc ouvre le même menu', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     setup(PAGE, api);

@@ -95,6 +95,16 @@ export function TimetableAdminPage() {
       (error: unknown) => toast.error(messageOf(error, t('Impossible de rétablir cette action.'))),
     );
   /** Enregistre une action réversible et l'annonce, avec « Annuler ». */
+  /**
+   * Retrait (annuler une création) : le serveur ignore une séance créée il y a plus de 12 heures, ou déjà modifiée ;
+   * l'annulation n'est alors pas annoncée comme faite.
+   */
+  const retractAll = async (ids: string[]) => {
+    const result = await writes.retract(ids);
+    if (result.retracted < ids.length) {
+      throw new Error(t('Annulation impossible : une séance créée il y a plus de 12 heures ne se retire plus. Annulez-la plutôt.'));
+    }
+  };
   const record = (entry: UndoEntry, message: string) => {
     history.push(entry);
     toast.success(message, { label: t('Annuler'), onClick: () => void undoLast() });
@@ -104,7 +114,7 @@ export function TimetableAdminPage() {
     record(
       {
         label: t('Duplication'),
-        undo: () => writes.retract(ids),
+        undo: () => retractAll(ids),
         redo: async () => {
           for (const id of ids) await writes.restore(id);
         },
@@ -192,7 +202,7 @@ export function TimetableAdminPage() {
     writes
       .create({ teacherId: clipboard.teacher.id, classId: clipboard.class.id, date: target.date, startTime, endTime, subject: clipboard.subject, room: clipboard.room })
       .then(
-        (created) => record({ label: t('Collage'), undo: () => writes.retract([created.id]), redo: () => writes.restore(created.id) }, t('Séance collée')),
+        (created) => record({ label: t('Collage'), undo: () => retractAll([created.id]), redo: () => writes.restore(created.id) }, t('Séance collée')),
         (error: unknown) => toast.error(conflictsOf(error) ? t('Conflit : créneau déjà occupé.') : messageOf(error)),
       );
   };
@@ -252,9 +262,13 @@ export function TimetableAdminPage() {
       if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
-      if (mod && key === 'c' && current?.status === 'SCHEDULED') {
+      // Seulement la séance choisie (clic, clavier) : jamais celle que le panneau montre par défaut.
+      const chosen = pickedId ? ordered.find((s) => s.id === pickedId) : undefined;
+      // Un texte sélectionné garde la copie native du navigateur.
+      const selecting = Boolean(window.getSelection()?.toString());
+      if (mod && key === 'c' && chosen?.status === 'SCHEDULED' && !selecting) {
         event.preventDefault();
-        copy(current);
+        copy(chosen);
       } else if (mod && key === 'v' && clipboard) {
         event.preventDefault();
         if (slot) paste(slot);
@@ -265,9 +279,9 @@ export function TimetableAdminPage() {
       } else if (mod && key === 'z') {
         event.preventDefault();
         void undoLast();
-      } else if (key === 'delete' && current && canCancel(current)) {
+      } else if (key === 'delete' && chosen && canCancel(chosen)) {
         event.preventDefault();
-        setCancelling(current);
+        setCancelling(chosen);
       }
     };
     document.addEventListener('keydown', onKey);
