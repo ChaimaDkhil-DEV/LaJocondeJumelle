@@ -37,13 +37,18 @@ interface ProbeResult {
   format?: { duration?: string };
 }
 
-async function probe(ffprobePath: string, path: string): Promise<ProbeResult> {
+async function probe(ffprobePath: string, path: string, signal?: AbortSignal): Promise<ProbeResult> {
   const { stdout } = await execFileAsync(
     ffprobePath,
     ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', path],
-    { timeout: TOOL_TIMEOUT_MS, maxBuffer: 1024 * 1024, env: toolEnv() },
+    { timeout: TOOL_TIMEOUT_MS, maxBuffer: 1024 * 1024, env: toolEnv(), signal },
   );
   return JSON.parse(stdout) as ProbeResult;
+}
+
+/** Le client est parti : même refus qu'une attente abandonnée dans la file (ConversionLimiter). */
+function abandoned(): AppException {
+  return new AppException('VOICE_BUSY');
 }
 
 /**
@@ -51,15 +56,19 @@ async function probe(ffprobePath: string, path: string): Promise<ProbeResult> {
  * conteneur MP4 (lu par tous les navigateurs cibles, research R2) et contrôle sa durée réelle.
  * La durée est mesurée sur le fichier converti : les WebM de MediaRecorder n'en déclarent souvent pas.
  * Le fichier d'origine est toujours supprimé ; en cas d'erreur, aucun fichier ne subsiste.
+ *
+ * `signal` : fermeture de la connexion du client. ffprobe et ffmpeg sont alors arrêtés (Node tue le processus)
+ * et la conversion échoue en VOICE_BUSY, sans fichier restant.
  */
-export async function processVoice(inputPath: string, options: VoiceProcessingOptions): Promise<ProcessedVoice> {
+export async function processVoice(inputPath: string, options: VoiceProcessingOptions, signal?: AbortSignal): Promise<ProcessedVoice> {
   const outputPath = `${inputPath}.m4a`;
   try {
+    if (signal?.aborted) throw abandoned();
     let input: ProbeResult;
     try {
-      input = await probe(options.ffprobePath, inputPath);
+      input = await probe(options.ffprobePath, inputPath, signal);
     } catch {
-      throw new AppException('FILE_TYPE_NOT_ALLOWED');
+      throw signal?.aborted ? abandoned() : new AppException('FILE_TYPE_NOT_ALLOWED');
     }
     if (!input.streams?.some((s) => s.codec_type === 'audio')) {
       throw new AppException('FILE_TYPE_NOT_ALLOWED');
@@ -77,13 +86,18 @@ export async function processVoice(inputPath: string, options: VoiceProcessingOp
           '-movflags', '+faststart', '-f', 'mp4',
           outputPath,
         ],
-        { timeout: TOOL_TIMEOUT_MS, env: toolEnv() },
+        { timeout: TOOL_TIMEOUT_MS, env: toolEnv(), signal },
       );
     } catch {
-      throw new AppException('FILE_TYPE_NOT_ALLOWED');
+      throw signal?.aborted ? abandoned() : new AppException('FILE_TYPE_NOT_ALLOWED');
     }
 
-    const output = await probe(options.ffprobePath, outputPath);
+    let output: ProbeResult;
+    try {
+      output = await probe(options.ffprobePath, outputPath, signal);
+    } catch (error) {
+      throw signal?.aborted ? abandoned() : error;
+    }
     const durationSeconds = Number(output.format?.duration);
     if (!Number.isFinite(durationSeconds) || durationSeconds < VOICE_MIN_SECONDS) {
       throw new AppException('VOICE_TOO_SHORT');
@@ -100,9 +114,22 @@ export async function processVoice(inputPath: string, options: VoiceProcessingOp
       sizeBytes: size,
     };
   } catch (error) {
-    await rm(outputPath, { force: true });
+    await removeFile(outputPath);
     throw error;
   } finally {
-    await rm(inputPath, { force: true });
+    await removeFile(inputPath);
+  }
+}
+
+/**
+ * Suppression tolérante : un processus arrêté par le signal peut tenir son fichier ouvert quelques instants
+ * (Windows : EBUSY/EPERM), d'où des nouvelles tentatives. Un échec final est journalisé sans masquer l'erreur
+ * d'origine.
+ */
+async function removeFile(path: string): Promise<void> {
+  try {
+    await rm(path, { force: true, maxRetries: 20, retryDelay: 50 });
+  } catch (error) {
+    console.error(`Suppression impossible de ${path} : ${error instanceof Error ? error.message : String(error)}`);
   }
 }

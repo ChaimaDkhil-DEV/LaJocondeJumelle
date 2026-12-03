@@ -175,8 +175,9 @@ export class AssistService {
   /**
    * Transcription d'un vocal (spec 009, US4) : mêmes contrôles qu'un envoi de vocal, puis appel du
    * fournisseur. Rien n'est conservé : ni ligne File, ni fichier, ni texte.
+   * `signal` : fermeture de la connexion, qui retire le vocal de la file ou arrête sa conversion (VOICE_BUSY).
    */
-  async transcribe(user: AuthenticatedUser, temp: UploadedTempFile, ctx: RequestContext): Promise<{ text: string }> {
+  async transcribe(user: AuthenticatedUser, temp: UploadedTempFile, ctx: RequestContext, signal?: AbortSignal): Promise<{ text: string }> {
     let converted: string | null = null;
     try {
       const provider = this.transcriptions;
@@ -184,7 +185,7 @@ export class AssistService {
       await this.creatableCategories(user, ctx);
       await this.consume(user, ctx);
 
-      const voice = await this.files.prepareVoice(temp);
+      const voice = await this.files.prepareVoice(temp, signal);
       converted = voice.path;
       const started = Date.now();
       const raw = await this.callProvider('Transcription', provider.name, this.config.assist.transcriptionTimeoutMs, (signal) =>

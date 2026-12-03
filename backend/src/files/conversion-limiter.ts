@@ -29,7 +29,9 @@ function busy(): AppException {
  *
  * En mémoire, premier arrivé premier servi : l'API tourne en une seule instance (comme les autres limites).
  * Un refus (file pleine, attente trop longue, connexion fermée pendant l'attente) donne VOICE_BUSY (503,
- * Retry-After) : le navigateur garde le vocal et propose de le renvoyer. Une conversion lancée va à son terme.
+ * Retry-After) : le navigateur garde le vocal et propose de le renvoyer. Le limiteur n'interrompt pas une
+ * conversion lancée : c'est processVoice qui arrête ffmpeg/ffprobe quand le client ferme la connexion, et la
+ * place est alors rendue.
  */
 export class ConversionLimiter {
   private running = 0;

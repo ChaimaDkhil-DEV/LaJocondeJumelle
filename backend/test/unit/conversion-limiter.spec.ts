@@ -152,7 +152,9 @@ describe('ConversionLimiter', () => {
     expect(limiter.stats).toEqual({ running: 0, waiting: 0 });
   });
 
-  it('une conversion déjà lancée n’est pas interrompue par la fermeture de la connexion', async () => {
+  // Le limiteur ne fait que rendre la place : l'arrêt de ffmpeg sur fermeture est fait par processVoice
+  // (voice-processing-abort.spec.ts, files-voice-cancel.spec.ts).
+  it('le limiteur n’interrompt pas lui-même une tâche lancée quand la connexion se ferme', async () => {
     const limiter = new ConversionLimiter({ concurrency: 1, queueSize: 5, waitTimeoutMs: 10_000 });
     const controller = new AbortController();
     const gate = deferred<string>();

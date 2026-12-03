@@ -83,7 +83,9 @@ export class FilesService {
 
   /**
    * Téléverse un fichier ; sans requestId, il reste provisoire jusqu'à son rattachement.
-   * `signal` : fermeture de la connexion, qui retire un vocal de la file des conversions.
+   * `signal` : fermeture de la connexion. Le vocal quitte la file des conversions, ou sa conversion est arrêtée ;
+   * rien n'est enregistré. Point de décision unique : le signal est relu après la conversion, juste avant le
+   * stockage. Au-delà, l'enregistrement va à son terme (fichier et ligne File), ou rien ne reste si la base échoue.
    */
   async upload(user: AuthenticatedUser, temp: UploadedTempFile, dto: UploadFileDto, signal?: AbortSignal): Promise<FileResponse> {
     try {
@@ -95,21 +97,32 @@ export class FilesService {
       if (dto.kind === 'DOCUMENT') return await this.uploadDocument(user, temp, dto);
 
       const voice = await this.prepareVoice(temp, signal);
+      if (signal?.aborted) {
+        // Client parti au moment où la conversion se termine : rien n'est enregistré.
+        await rm(voice.path, { force: true });
+        throw new AppException('VOICE_BUSY');
+      }
       const storagePath = await this.storage.store(voice.path);
 
-      const file = await this.prisma.file.create({
-        data: {
-          kind: 'VOICE',
-          mimeType: voice.mimeType,
-          originalName: 'message-vocal.m4a',
-          sizeBytes: voice.sizeBytes,
-          durationSeconds: voice.durationSeconds,
-          storagePath,
-          uploaderId: user.id,
-          requestId: dto.requestId ?? null,
-        },
-      });
-      return toFileResponse(file);
+      try {
+        const file = await this.prisma.file.create({
+          data: {
+            kind: 'VOICE',
+            mimeType: voice.mimeType,
+            originalName: 'message-vocal.m4a',
+            sizeBytes: voice.sizeBytes,
+            durationSeconds: voice.durationSeconds,
+            storagePath,
+            uploaderId: user.id,
+            requestId: dto.requestId ?? null,
+          },
+        });
+        return toFileResponse(file);
+      } catch (error) {
+        // Jamais de fichier stocké sans sa ligne.
+        await this.storage.remove(storagePath);
+        throw error;
+      }
     } finally {
       await rm(temp.path, { force: true });
     }
@@ -122,6 +135,7 @@ export class FilesService {
    *
    * Les contrôles rapides passent d'abord ; la conversion attend ensuite une place (ConversionLimiter) et
    * peut être refusée en VOICE_BUSY (503). Le fichier téléversé reste alors à supprimer par l'appelant.
+   * `signal` : fermeture de la connexion, qui retire le vocal de la file ou arrête sa conversion (VOICE_BUSY).
    */
   async prepareVoice(temp: UploadedTempFile, signal?: AbortSignal): Promise<ProcessedVoice> {
     if (temp.size > (await this.settings.get('voiceMaxBytes'))) throw new AppException('FILE_TOO_LARGE');
@@ -132,7 +146,7 @@ export class FilesService {
       ffprobePath: this.config.ffprobePath,
       maxSeconds: await this.settings.get('voiceMaxSeconds'),
     };
-    return this.conversions.run(() => processVoice(temp.path, options), signal);
+    return this.conversions.run(() => processVoice(temp.path, options, signal), signal);
   }
 
   /** Photo (appareil ou galerie) : taille ≤ attachmentMaxBytes, puis normalisation (photo-processing). */
