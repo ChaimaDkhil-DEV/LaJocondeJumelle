@@ -1,6 +1,9 @@
 import Box from '@mui/material/Box';
+import IconButton from '@mui/material/IconButton';
 import { alpha, type Theme } from '@mui/material/styles';
-import { MapPin } from 'lucide-react';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import { ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import { useState } from 'react';
 import { font, fontSize, icon, radius, sessionPalette, tokensOf, type SessionTint } from '../../design/tokens';
 import { t } from '../../i18n';
 import { dayOfMonth, weekdayShort } from './labels';
@@ -13,13 +16,29 @@ const HOUR_HEIGHT = 50;
 const DETAILED_HOUR_HEIGHT = 60;
 /** Avec la présence : une séance d'une heure porte l'heure, la classe, le statut et le remplaçant. */
 const PRESENCE_HOUR_HEIGHT = 84;
-const GUTTER = 56;
-/** Largeur minimale d'une colonne de jour : plus large pour la séance détaillée, dont la matière ne doit pas se couper. */
-const DAY_MIN = 76;
-const DETAILED_DAY_MIN = 136;
-/** Avec la présence : la pastille du statut et le nom du remplaçant doivent tenir sans se couper. */
-const PRESENCE_DAY_MIN = 152;
+/** Colonne des heures, fixe ; les jours se partagent le reste à parts égales (minmax(0, 1fr)) : jamais de défilement. */
+const GUTTER = 52;
 const HEAD_HEIGHT = 52;
+/** Téléphone (moins de 768 px) : trois jours à la fois, avec navigation, au lieu de colonnes illisibles. */
+const PHONE_QUERY = '(max-width:767.98px)';
+const PHONE_DAYS = 3;
+
+/** Texte coupé proprement : au plus deux lignes, puis points de suspension. */
+const clamp2 = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  overflowWrap: 'anywhere',
+} as const;
+
+/** Premier jour montré sur téléphone : la fenêtre de trois jours contient aujourd'hui, au milieu si possible. */
+function initialOffset(days: string[], today: string): number {
+  const index = days.indexOf(today);
+  if (index < 0) return 0;
+  return Math.max(0, Math.min(index - 1, days.length - PHONE_DAYS));
+}
 
 /** Teinte d'une clé (une classe, ou une matière) dans le thème courant. */
 export function tintOf(theme: Theme, key: string): SessionTint {
@@ -51,24 +70,47 @@ interface WeekGridProps {
  * clavier avancé, le lecteur d'écran et le téléphone. Une séance annulée reste visible, barrée et dite « Annulée ».
  * La colonne du jour est teintée et, avec `now`, un trait marque l'heure actuelle.
  */
-export function WeekGrid({ days, sessions, selectedId, today, onSelect, detailed = false, tintBy = 'class', fitHours = false, now, showPresence = false }: WeekGridProps) {
+export function WeekGrid({ days: allDays, sessions, selectedId, today, onSelect, detailed = false, tintBy = 'class', fitHours = false, now, showPresence = false }: WeekGridProps) {
   const { start, end } = hourRange(sessions, fitHours);
   const hourHeight = detailed ? DETAILED_HOUR_HEIGHT : showPresence ? PRESENCE_HOUR_HEIGHT : HOUR_HEIGHT;
-  const dayMin = detailed ? DETAILED_DAY_MIN : showPresence ? PRESENCE_DAY_MIN : DAY_MIN;
   const hours = Array.from({ length: end - start }, (_v, i) => start + i);
   const bodyHeight = hours.length * hourHeight;
   const nowMinutes = now ? now.getHours() * 60 + now.getMinutes() : null;
   const showNow = nowMinutes !== null && nowMinutes >= start * 60 && nowMinutes <= end * 60;
 
+  const phone = useMediaQuery(PHONE_QUERY, { noSsr: true });
+  const paged = phone && allDays.length > PHONE_DAYS;
+  const weekKey = allDays[0];
+  const [view, setView] = useState(() => ({ week: weekKey, offset: initialOffset(allDays, today) }));
+  // Autre semaine : la fenêtre revient autour d'aujourd'hui (ou au lundi). Ajusté pendant le rendu (pas d'effet).
+  if (view.week !== weekKey) setView({ week: weekKey, offset: initialOffset(allDays, today) });
+  const setOffset = (offset: number) => setView({ week: weekKey, offset });
+  const maxOffset = Math.max(0, allDays.length - PHONE_DAYS);
+  const first = Math.min(view.offset, maxOffset);
+  const days = paged ? allDays.slice(first, first + PHONE_DAYS) : allDays;
+  /** Rang du jour dans la semaine entière : samedi et dimanche (rang 5 et 6) restent grisés. */
+  const rank = (day: string) => allDays.indexOf(day);
+
   return (
-    <Box sx={{ overflowX: 'auto' }}>
+    <Box sx={{ minWidth: 0 }}>
+      {paged && (
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+          <IconButton size="small" aria-label={t('Jours précédents')} disabled={first === 0} onClick={() => setOffset(Math.max(0, first - 1))}>
+            <ChevronLeft size={icon.md} aria-hidden="true" />
+          </IconButton>
+          <IconButton size="small" aria-label={t('Jours suivants')} disabled={first >= maxOffset} onClick={() => setOffset(Math.min(maxOffset, first + 1))}>
+            <ChevronRight size={icon.md} aria-hidden="true" />
+          </IconButton>
+        </Box>
+      )}
       <Box
         role="group"
         aria-label={t('Séances de la semaine')}
-        sx={{ display: 'grid', gridTemplateColumns: `${GUTTER}px repeat(${days.length}, minmax(${dayMin}px, 1fr))`, minWidth: detailed || showPresence ? GUTTER + days.length * dayMin : 640 }}
+        sx={{ display: 'grid', gridTemplateColumns: `${GUTTER}px repeat(${days.length}, minmax(0, 1fr))`, minWidth: 0 }}
       >
         <Box />
-        {days.map((day, index) => {
+        {days.map((day) => {
+          const index = rank(day);
           const isToday = day === today;
           return (
             <Box
@@ -134,7 +176,8 @@ export function WeekGrid({ days, sessions, selectedId, today, onSelect, detailed
           ))}
         </Box>
 
-        {days.map((day, index) => {
+        {days.map((day) => {
+          const index = rank(day);
           const isToday = day === today;
           return (
             <Box
@@ -144,10 +187,11 @@ export function WeekGrid({ days, sessions, selectedId, today, onSelect, detailed
                 const c = tokensOf(theme);
                 return {
                   position: 'relative',
+                  minWidth: 0,
                   height: bodyHeight,
                   borderLeft: `1px solid ${c.border}`,
                   borderTop: `1px solid ${c.border}`,
-                  ...(index === days.length - 1 && { borderRight: `1px solid ${c.border}` }),
+                  ...(day === days[days.length - 1] && { borderRight: `1px solid ${c.border}` }),
                   bgcolor: isToday ? alpha(c.accent.main, 0.05) : index >= 5 ? c.surfaceMuted : 'transparent',
                   backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight - 1}px, ${c.border} ${hourHeight - 1}px, ${c.border} ${hourHeight}px)`,
                 };
@@ -205,6 +249,7 @@ export function WeekGrid({ days, sessions, selectedId, today, onSelect, detailed
                           right: 3,
                           top: ((from - start * 60) / 60) * hourHeight + 1,
                           height: Math.max(((to - from) / 60) * hourHeight - 3, 26),
+                          minWidth: 0,
                           m: 0,
                           p: detailed ? '6px 8px' : '3px 5px',
                           overflow: 'hidden',
@@ -230,21 +275,18 @@ export function WeekGrid({ days, sessions, selectedId, today, onSelect, detailed
                       }}
                     >
                       <Box component="span" sx={{ display: 'block', minWidth: 0 }}>
-                        <Box component="span" sx={{ display: 'block', fontSize: 11, whiteSpace: 'nowrap', fontWeight: font.semibold, fontVariantNumeric: 'tabular-nums' }}>
+                        <Box
+                          component="span"
+                          sx={{ display: 'block', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: font.semibold, fontVariantNumeric: 'tabular-nums' }}
+                        >
                           {t('{start} – {end}', { start: s.startTime, end: s.endTime })}
                         </Box>
                         {detailed && s.subject && (
-                          <Box
-                            component="span"
-                            sx={{ display: 'block', fontSize: fontSize.sm, fontWeight: font.semibold, textDecoration: cancelled ? 'line-through' : 'none', overflowWrap: 'break-word' }}
-                          >
+                          <Box component="span" sx={{ ...clamp2, fontSize: fontSize.sm, fontWeight: font.semibold, textDecoration: cancelled ? 'line-through' : 'none' }}>
                             {s.subject}
                           </Box>
                         )}
-                        <Box
-                          component="span"
-                          sx={{ display: 'block', fontWeight: detailed ? font.regular : font.semibold, textDecoration: cancelled ? 'line-through' : 'none', overflowWrap: 'anywhere' }}
-                        >
+                        <Box component="span" sx={{ ...clamp2, fontWeight: detailed ? font.regular : font.semibold, textDecoration: cancelled ? 'line-through' : 'none' }}>
                           {s.class.name}
                         </Box>
                         {cancelled && (
@@ -258,15 +300,17 @@ export function WeekGrid({ days, sessions, selectedId, today, onSelect, detailed
                           </Box>
                         )}
                         {presence?.replacedBy && (
-                          <Box component="span" sx={{ display: 'block', mt: 0.25, fontSize: 11, lineHeight: 1.2, fontWeight: font.semibold, overflowWrap: 'anywhere' }}>
+                          <Box component="span" sx={{ ...clamp2, mt: 0.25, fontSize: 11, lineHeight: 1.2, fontWeight: font.semibold }}>
                             {t('Remplacé(e) par {name}', { name: presence.replacedBy.displayName })}
                           </Box>
                         )}
                       </Box>
                       {detailed && s.room && (
-                        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: 11, minWidth: 0 }}>
-                          <MapPin size={icon.sm - 2} strokeWidth={2} aria-hidden="true" />
-                          <span>{s.room}</span>
+                        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: 11, minWidth: 0, maxWidth: '100%' }}>
+                          <MapPin size={icon.sm - 2} strokeWidth={2} aria-hidden="true" style={{ flex: 'none' }} />
+                          <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {s.room}
+                          </Box>
                         </Box>
                       )}
                     </Box>

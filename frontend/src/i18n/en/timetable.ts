@@ -24,6 +24,8 @@ export const timetable: Record<string, string> = {
   'Séances cette semaine': 'Sessions this week',
   'Heures / semaine': 'Hours / week',
   'Séances de la semaine': 'Sessions of the week',
+  'Jours précédents': 'Previous days',
+  'Jours suivants': 'Next days',
   'Séance annulée de {start} à {end}, {class}': 'Cancelled session from {start} to {end}, {class}',
   'Annulée': 'Cancelled',
   'Aucune séance cette semaine.': 'No session this week.',
