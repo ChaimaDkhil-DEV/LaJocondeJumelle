@@ -270,12 +270,14 @@ const DEFAULT_TRANSCRIPTION_CONCURRENCY = 1;
 const DEFAULT_TRANSCRIPTION_QUEUE = 10;
 
 /**
- * Places de file par conversion simultanée : une file pleine doit se vider avant l'attente maximale. Mesuré sur
- * 4 cœurs (2026-12-03) : 2,6 vocaux/s pour 3 conversions ; 20 par place laissait 3 % des refus arriver après 20 s
- * d'attente. 15 par place : 45 vocaux, vidés en 17 s environ.
+ * File et attente par défaut (load-tests/REPORT.md, 8.5). Les vocaux ne sont pas du temps réel et la boîte d'envoi du
+ * navigateur ne renvoie qu'au clic : mieux vaut accepter lentement que refuser vite. Mesuré sur 4 cœurs (3 conversions,
+ * environ 3 vocaux/s) : 150 places et 60 s délivrent 99,8 % des vocaux en endurance, contre 83,4 % avec 45 places et
+ * 20 s. 50 places par conversion : une file pleine se vide en 50 s environ, sous l'attente maximale.
+ * Rien ne coupe une requête avant : Node (requestTimeout 300 s), Caddy et le navigateur n'imposent pas de délai.
  */
-const VOICE_QUEUE_PER_SLOT = 15;
-const DEFAULT_VOICE_WAIT_MS = 20_000;
+const VOICE_QUEUE_PER_SLOT = 50;
+const DEFAULT_VOICE_WAIT_MS = 60_000;
 
 /**
  * Conversions de vocaux (test de charge du 2026-12-03) : par défaut, un cœur reste à l'API (requêtes, base),

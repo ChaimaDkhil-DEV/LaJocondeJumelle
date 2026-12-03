@@ -10,12 +10,14 @@ const valid = {
 
 /** Limite des conversions de vocaux (ffmpeg) : test de charge du 2026-12-03, CPU saturé sans plafond. */
 describe('loadConfig : conversions de vocaux', () => {
-  it('par défaut : un cœur laissé à l’API, file de 15 par place, attente de 20 s, transcriptions sur 1 place', () => {
+  // Défauts mesurés (REPORT.md, 8.5) : 150 places et 60 s sur 4 cœurs délivrent 99,8 % des vocaux en endurance,
+  // contre 83,4 % avec 45 places et 20 s.
+  it('par défaut : un cœur laissé à l’API, file de 50 par place, attente de 60 s, transcriptions sur 1 place', () => {
     const concurrency = Math.max(1, availableParallelism() - 1);
     expect(loadConfig(valid).voiceConversion).toEqual({
       concurrency,
-      queueSize: concurrency * 15,
-      waitTimeoutMs: 20_000,
+      queueSize: concurrency * 50,
+      waitTimeoutMs: 60_000,
       transcriptionConcurrency: 1,
       transcriptionQueueSize: 10,
     });
@@ -30,15 +32,15 @@ describe('loadConfig : conversions de vocaux', () => {
       VOICE_TRANSCRIPTION_CONCURRENCY: '',
       VOICE_TRANSCRIPTION_QUEUE: '',
     });
-    expect(config.voiceConversion.waitTimeoutMs).toBe(20_000);
+    expect(config.voiceConversion.waitTimeoutMs).toBe(60_000);
     expect(config.voiceConversion.transcriptionConcurrency).toBe(1);
   });
 
   it('réglable ; la file par défaut suit la concurrence choisie', () => {
-    expect(loadConfig({ ...valid, VOICE_CONVERSION_CONCURRENCY: '2' }).voiceConversion).toEqual({
-      concurrency: 2,
-      queueSize: 30,
-      waitTimeoutMs: 20_000,
+    expect(loadConfig({ ...valid, VOICE_CONVERSION_CONCURRENCY: '3' }).voiceConversion).toEqual({
+      concurrency: 3,
+      queueSize: 150,
+      waitTimeoutMs: 60_000,
       transcriptionConcurrency: 1,
       transcriptionQueueSize: 10,
     });

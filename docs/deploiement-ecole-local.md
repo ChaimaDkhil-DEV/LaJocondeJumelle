@@ -54,6 +54,30 @@ Renseigner dans `deploy/.env` : `COMPOSE_OVERRIDE_FILE=deploy/docker-compose.sch
 le second invalide les QR codes imprimés), `SCHOOL_TIMEZONE=Africa/Tunis`, `BACKUP_OFFSITE_DIR`, `BACKUP_AGE_RECIPIENT` (clé publique de chiffrement des
 sauvegardes, clé privée gardée hors du serveur : `docs/sauvegardes-chiffrees.md`), `CF_API_TOKEN`, `CF_TUNNEL_TOKEN`.
 
+### Conversion des messages vocaux
+
+Chaque vocal est converti par ffmpeg. Le nombre de conversions simultanées est plafonné ; les vocaux suivants
+attendent leur tour, et au-delà de la file ou de l'attente maximale, l'envoi est refusé (`503`, « réessayez ») et le
+navigateur le garde dans sa boîte d'envoi. Les valeurs par défaut conviennent au serveur minimal (4 cœurs) ; les
+modifier dans `deploy/.env` seulement après mesure (`load-tests/REPORT.md`).
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `VOICE_CONVERSION_CONCURRENCY` | cœurs − 1 (3 sur 4 cœurs) | Conversions simultanées ; un cœur reste à l'API |
+| `VOICE_CONVERSION_QUEUE` | 50 par conversion (150 sur 4 cœurs) | Vocaux en attente au-delà ; file pleine : refus immédiat |
+| `VOICE_CONVERSION_WAIT_MS` | 60000 (60 s) | Attente maximale d'une place ; au-delà : refus |
+| `VOICE_TRANSCRIPTION_CONCURRENCY` | 1 | Transcriptions (assistance) converties à la fois ; les envois gardent les autres places |
+| `VOICE_TRANSCRIPTION_QUEUE` | 10 | Transcriptions en attente au-delà |
+
+**Délais à ne pas descendre sous l'attente maximale.** Un envoi peut attendre jusqu'à 60 s, plus le temps de
+conversion (quelques secondes). Rien dans le dépôt ne coupe une requête avant : Node attend la réponse sans limite
+(`requestTimeout` de 300 s pour recevoir la requête), Caddy ne fixe aucun délai à `reverse_proxy`, et le navigateur
+n'en impose pas (`fetch` sans délai, service worker sans gestionnaire `fetch`). **Cloudflare**, en revanche, coupe
+une réponse qui tarde plus de 100 s environ (erreur 524, documentation Cloudflare ; non modifiable hors offre
+Enterprise) : c'est le cas des parents, qui passent par le tunnel. Ne pas porter `VOICE_CONVERSION_WAIT_MS` au-delà
+de 80 s. Une transcription attend deux fois (portillon des transcriptions, puis file commune) : jusqu'à 120 s en
+théorie ; le personnel y accède sur le réseau de l'école (DNS interne), sans passer par Cloudflare.
+
 ## 5. Déploiement
 
 ```text
