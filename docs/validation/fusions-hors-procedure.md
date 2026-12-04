@@ -775,3 +775,41 @@ No `git revert`: `master` is green. One follow-up: record the FR-027 change in `
 ### Reminder
 
 Wait for CI on the latest commit of the pull request, then tick the four checks, before merging.
+
+## 30/11 to 04/12/2026 — pull requests #166, #167 and #170
+
+| Pull request | Content | Merged at (UTC) | Check not satisfied at merge time |
+|---------|---------|-------------------|-----------------------------------------------|
+| #166 (`assist-ollama-repli-rules`) | Fallback to the rules when the Ollama provider fails | 30/11 21:34:56 | **All four checkboxes unticked**. CI was green: both runs on `ebc7741` had finished before the merge (`push` 46515563866, `pull_request` 46515630436) |
+| #167 (`fix-audit-2026-12`) | Dependency security advisories of December 2026, dated `ws` exception | 02/12 15:42:10 | **All four checkboxes unticked**. CI was green: both runs on `c7b5eec` had finished before the merge (`push` 46910489929 at 15:19:51, `pull_request` 46912368863 at 15:30:29) |
+| #170 (`emplois-du-temps-edition`) | Timetable editing (edit with scope, duplicate, context menu, drag-and-drop) and PDF / Word export | 04/12 09:06:15 | **4. Diff review**: some tests were written with the code instead of first (see below); box 4 left unticked with the reason, boxes 1 to 3 ticked |
+
+#166 and #167 were merged by the owner from their account. #170 was merged with
+`gh pr merge --merge --match-head-commit 786ede7` at the owner's explicit request, after both runs on `786ede7` had finished
+green on all steps (`push` 47300303071, `pull_request` 47300293823).
+
+### Findings after the fact
+
+- #166: no failure. Branch up to date, no review comment, merged content identical to `ebc7741`. `master` after the merge:
+  run 46518248209 on `b794f2e` **green on all steps** at 21:45:40.
+- #167: no failure. `master` after the merge: run 46917834804 on `bdf2ee2` **green on all steps**.
+- #170, check 4: the grid tests (duplicate, context menu, drag-and-drop, shortcuts) were seen failing before the code. The tests
+  of the export table builder, of the PDF and Word renderers and of the Arabic word ordering (`pdf-text`) were written in the
+  same step as the code, without being seen failing first. One existing expectation was rewritten and documented: the series
+  edit test in `admin-timetable.test.tsx`. Stated in the description.
+- #170, history: two intermediate commits were broken and fixed by later commits of the same pull request: `210ce6c` did
+  not pass the frontend typecheck (duplicated dictionary key, fixed in `11bcd76`), and `431bdf7` made the backend integration
+  suite run out of memory (`--experimental-vm-modules`, fixed in `6f875ea`). The merged head was green; history was not
+  rewritten.
+- #170: `master` after the merge: run 47303397655 on `3ed701c` **green on all steps** at 09:18:51. The pull request was then
+  deployed on the school server the same day.
+- #171 and #172, merged the same day, followed the procedure (four boxes ticked after green CI) and are not recorded here.
+
+### Fix needed
+
+No `git revert` and no fix: `master` is green after each of the three merges.
+
+### Reminder
+
+A test written with the code instead of first leaves check 4 unticked, with the reason in the description; the owner decides
+whether to merge.
