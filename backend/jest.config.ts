@@ -3,8 +3,9 @@ import type { Config } from 'jest';
 /**
  * Paquets ESM sous pdfmake / pdfkit et docx (export des emplois du temps), transpilés en CommonJS pour Jest : voir
  * test/utils/esm-transform.cjs. Certains sont installés dans un node_modules imbriqué (pdfmake/node_modules/…).
+ * Même liste dans test/jest-integration.config.ts (Jest charge chaque configuration seule).
  */
-export const ESM_PACKAGES = [
+const ESM_PACKAGES = [
   'fontkit',
   'linebreak',
   'unicode-trie',
@@ -18,7 +19,7 @@ export const ESM_PACKAGES = [
   'nanoid',
 ];
 /** Fichiers de node_modules laissés tels quels : tous, sauf ceux d'un paquet ESM de la liste (même imbriqué). */
-export const ESM_IGNORE = [`^(?!.*[\\\\/]node_modules[\\\\/](${ESM_PACKAGES.join('|')})[\\\\/]).*[\\\\/]node_modules[\\\\/]`];
+const ESM_IGNORE = [`^(?!.*[\\\\/]node_modules[\\\\/](${ESM_PACKAGES.join('|')})[\\\\/]).*[\\\\/]node_modules[\\\\/]`];
 
 const config: Config = {
   rootDir: '.',

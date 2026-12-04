@@ -1,5 +1,8 @@
 import type { Config } from 'jest';
-import { ESM_IGNORE } from '../jest.config';
+
+// Même liste que jest.config.ts (ESM_PACKAGES) : Jest charge chaque configuration seule (un import entre elles échoue).
+const ESM_PACKAGES = ['fontkit', 'linebreak', 'unicode-trie', 'unicode-properties', 'restructure', 'brotli', 'dfa', 'png-js', '@noble/ciphers', '@noble/hashes', 'nanoid'];
+const ESM_IGNORE = [`^(?!.*[\\\\/]node_modules[\\\\/](${ESM_PACKAGES.join('|')})[\\\\/]).*[\\\\/]node_modules[\\\\/]`];
 
 const config: Config = {
   rootDir: '..',
