@@ -1,0 +1,20 @@
+# Transcription Whisper sur carte graphique NVIDIA (serveur équipé), en complément de docker-compose.yml.
+# Dans deploy/.env : COMPOSE_OVERRIDE_FILE=deploy/docker-compose.gpu.yml (avec un profil école :
+# deploy/docker-compose.school.yml,deploy/docker-compose.gpu.yml) et COMPOSE_PROFILES=whisper.
+# Prérequis sur l'hôte : pilote NVIDIA et NVIDIA Container Toolkit (docker run --rm --gpus all … nvidia-smi).
+services:
+  whisper:
+    # Image CUDA épinglée par empreinte, comme l'image CPU de docker-compose.yml : une étiquette seule peut changer
+    # de contenu sans prévenir. Mise à jour : nouvelle empreinte vérifiée, dans une pull request.
+    image: ghcr.io/speaches-ai/speaches:0.8.3-cuda@sha256:9abc6968a883e77ead9286c38a6ccf3139dcad518b783deeebb7be2ced50e972
+    gpus: all
+    environment:
+      WHISPER__INFERENCE_DEVICE: cuda
+      WHISPER__COMPUTE_TYPE: float16
+
+volumes:
+  # Modèles déjà téléchargés sur l'hôte, dans un volume Docker existant (aucun nouveau téléchargement au premier
+  # démarrage). Le créer s'il n'existe pas : docker volume create hf-hub-cache.
+  whisper_models:
+    external: true
+    name: ${WHISPER_MODELS_VOLUME:-hf-hub-cache}

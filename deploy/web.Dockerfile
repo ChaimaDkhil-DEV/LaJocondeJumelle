@@ -11,11 +11,13 @@ RUN npm ci --workspace frontend --no-audit --no-fund
 COPY frontend/ frontend/
 RUN npm run -w frontend build
 
-# Caddy compilé avec le module DNS Cloudflare (défi DNS-01, profil « school » ; inutilisé en VPS).
-FROM caddy:2-builder AS caddy-build
+# Caddy compilé avec le module DNS Cloudflare (défi DNS-01, profil « school » ; inutilisé en VPS). Version épinglée
+# (la même pour la construction et l'image finale) : le profil « ip » s'appuie sur le profil ACME « shortlived »
+# (certificat d'adresse IP), et une version flottante (caddy:2) pourrait changer de comportement sans prévenir.
+FROM caddy:2.11.9-builder AS caddy-build
 RUN xcaddy build --with github.com/caddy-dns/cloudflare
 
-FROM caddy:2
+FROM caddy:2.11.9
 COPY --from=caddy-build /usr/bin/caddy /usr/bin/caddy
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/profiles /etc/caddy/profiles

@@ -1,0 +1,4 @@
+# Profil « ip » : serveur servi par son adresse IP publique (DOMAIN=adresse IP, sans nom de domaine).
+# Un navigateur n'envoie pas de nom (SNI) quand il se connecte à une adresse IP : Caddy présente alors le certificat
+# de DOMAIN.
+default_sni {$DOMAIN}

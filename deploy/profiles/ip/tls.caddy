@@ -1,0 +1,7 @@
+# Profil « ip » : Let's Encrypt ne délivre un certificat d'adresse IP qu'avec le profil ACME « shortlived »
+# (validité de quelques jours, renouvelée automatiquement par Caddy). Ports 80 et 443 joignables depuis Internet.
+tls {
+	issuer acme {
+		profile shortlived
+	}
+}

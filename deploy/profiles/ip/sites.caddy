@@ -1,0 +1,8 @@
+# Profil « ip » : accès local par l'adresse privée du serveur (LAN_ADDRESS, obligatoire avec ce profil : contrôlée
+# par deploy/deploy.sh). Certificat de l'autorité interne de Caddy : le navigateur l'accepte après un avertissement,
+# ou sans avertissement si ce certificat racine est installé sur les postes de l'établissement. Mêmes routes et
+# mêmes en-têtes de sécurité que le site principal (bloc « application » du Caddyfile).
+https://{$LAN_ADDRESS} {
+	tls internal
+	import application
+}
