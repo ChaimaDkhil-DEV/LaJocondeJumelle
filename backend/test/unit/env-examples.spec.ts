@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /** Chaque variable lue doit être documentée, et chaque variable documentée doit servir : les exemples ne dérivent plus. */
@@ -16,7 +16,7 @@ const readByApi = names(config, /\benv\.([A-Z][A-Z0-9_]+)/g).concat(
   names(config, /'((?:DATABASE_URL|SESSION_SECRET|FILES_DIR|APP_ORIGIN|PUSH_VAPID_[A-Z_]+|TURNSTILE_[A-Z_]+))'/g),
 );
 const interpolated = names(
-  withoutComments(read('deploy/docker-compose.yml') + read('deploy/docker-compose.school.yml')),
+  withoutComments(read('deploy/docker-compose.yml') + read('deploy/docker-compose.school.yml') + read('deploy/docker-compose.gpu.yml')),
   /(?<!\$)\$\{([A-Z][A-Z0-9_]+)/g,
 );
 const readByScripts = ['BACKUP_ALERT_URL', 'BACKUP_MAX_AGE_HOURS', 'COMPOSE_OVERRIDE_FILE', 'COMPOSE_PROFILES'];
@@ -47,7 +47,11 @@ describe('deploy/.env.example', () => {
 });
 
 it('Caddy reçoit toutes les variables que lit sa configuration', () => {
-  const caddyfiles = ['deploy/Caddyfile', 'deploy/profiles/school/global.caddy', 'deploy/profiles/school/tls.caddy'].map(read).join('\n');
+  // Le Caddyfile et les fichiers de tous les profils (public, school, ip…).
+  const profiles = readdirSync(resolve(ROOT, 'deploy/profiles')).flatMap((profile) =>
+    readdirSync(resolve(ROOT, 'deploy/profiles', profile)).map((file) => `deploy/profiles/${profile}/${file}`),
+  );
+  const caddyfiles = ['deploy/Caddyfile', ...profiles].map(read).join('\n');
   const wanted = names(withoutComments(caddyfiles), /\{(?:\$|env\.)([A-Z][A-Z0-9_]+)/g);
   const block = (path: string) => {
     const text = read(path);

@@ -53,6 +53,16 @@ if [ "${ASSIST_TRANSCRIPTION_PROVIDER:-$(env_value ASSIST_TRANSCRIPTION_PROVIDER
   esac
 fi
 
+# Profil Caddy « ip » (serveur servi par son adresse IP) : le site local https://LAN_ADDRESS est toujours déclaré ;
+# vide ou mal formée, l'adresse casserait le Caddyfile et Caddy ne démarrerait plus.
+if [ "${CADDY_PROFILE:-$(env_value CADDY_PROFILE)}" = ip ]; then
+  lan_address="${LAN_ADDRESS:-$(env_value LAN_ADDRESS)}"
+  if ! [[ "${lan_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+    echo "[deploy] CADDY_PROFILE=ip exige LAN_ADDRESS : adresse IPv4 privée du serveur sur le réseau de l'établissement (ex. 192.168.1.10). Aucun conteneur modifié." >&2
+    exit 1
+  fi
+fi
+
 echo "[deploy] commit déployé : $(git rev-parse --short HEAD)"
 
 # Image de sauvegarde (postgres:17 et age, audit R03) reconstruite d'abord : une sauvegarde chiffrée

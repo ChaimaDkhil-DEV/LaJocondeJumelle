@@ -3,15 +3,18 @@
 # (défauts api:3000 et /srv) ne servent qu’aux tests locaux de cette configuration.
 {
 	email {$ACME_EMAIL}
-	# Profil (CADDY_PROFILE, défaut « public » = VPS) : options globales et TLS, voir deploy/profiles/.
+	# Profil (CADDY_PROFILE, défaut « public » = VPS) : options globales, TLS et sites supplémentaires, voir
+	# deploy/profiles/ (public : VPS ; school : serveur d'école derrière Cloudflare ; ip : serveur servi par son
+	# adresse IP, avec accès local optionnel).
 	import profiles/{$CADDY_PROFILE:public}/global.caddy
-	# Autorité interne (relais Whisper ci-dessous) : son certificat racine reste dans /data, rien
+	# Autorité interne (relais Whisper et Ollama ci-dessous) : son certificat racine reste dans /data, rien
 	# n'est installé dans le magasin du système.
 	skip_install_trust
 }
 
-{$DOMAIN} {
-	import profiles/{$CADDY_PROFILE:public}/tls.caddy
+# Application (API, temps réel, page) : bloc commun au site principal et aux sites supplémentaires d'un profil
+# (accès local du profil « ip »), pour qu'ils aient exactement les mêmes en-têtes de sécurité et les mêmes routes.
+(application) {
 	encode zstd gzip
 
 	header {
@@ -57,6 +60,11 @@
 	}
 }
 
+{$DOMAIN} {
+	import profiles/{$CADDY_PROFILE:public}/tls.caddy
+	import application
+}
+
 # Éditeur n8n (spec 015, profil « n8n » de docker-compose.yml) : sous-domaine N8N_DOMAIN en HTTPS,
 # réservé aux adresses N8N_ALLOWED_IPS (par défaut : aucune adresse extérieure ; accès par tunnel SSH).
 # Sans N8N_DOMAIN, le site n8n.localhost (certificat interne) n'est joignable que depuis le serveur.
@@ -93,3 +101,16 @@ https://caddy:8444 {
 	}
 	reverse_proxy {$WHISPER_UPSTREAM:whisper:8000}
 }
+
+# Relais HTTPS interne vers Ollama (propositions de l'assistant, ASSIST_SUGGESTION_PROVIDER=ollama). Même principe
+# que Whisper : port 8445 jamais publié, certificat de l'autorité interne reconnu par l'API grâce à
+# ASSIST_OLLAMA_CA_FILE ; l'API l'appelle par ASSIST_OLLAMA_URL=https://caddy:8445. Ollama tourne hors de ce
+# compose : OLLAMA_UPSTREAM (défaut ljj-ollama:11434) doit être joignable depuis Caddy (même réseau Docker). Sans
+# Ollama, ce relais répond 502 et l'assistant se replie sur les règles.
+https://caddy:8445 {
+	tls internal
+	reverse_proxy {$OLLAMA_UPSTREAM:ljj-ollama:11434}
+}
+
+# Sites supplémentaires du profil (aucun pour public et school ; accès local pour ip).
+import profiles/{$CADDY_PROFILE:public}/sites.caddy

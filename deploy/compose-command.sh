@@ -1,9 +1,11 @@
 # Commande Docker Compose de la production, commune à deploy.sh et backup/restore.sh (à charger avec « source »,
 # depuis la racine du dépôt) : définit le tableau COMPOSE.
 #
-# COMPOSE_OVERRIDE_FILE (deploy/.env, ou le shell, qui l'emporte) : fichier compose complémentaire facultatif, par
-# exemple deploy/docker-compose.school.yml. Sans lui, Compose recréerait Caddy sans le profil du serveur d'école
-# (certificat DNS-01, tunnel des parents) : il doit accompagner toute commande qui démarre des conteneurs.
+# COMPOSE_OVERRIDE_FILE (deploy/.env, ou le shell, qui l'emporte) : fichier(s) compose complémentaire(s) facultatif(s),
+# séparés par des virgules, par exemple deploy/docker-compose.school.yml ou
+# deploy/docker-compose.school.yml,deploy/docker-compose.gpu.yml. Sans eux, Compose recréerait Caddy sans le profil du
+# serveur d'école (certificat DNS-01, tunnel des parents), ou Whisper sans la carte graphique : ils doivent
+# accompagner toute commande qui démarre des conteneurs.
 
 source deploy/env-file.sh
 
@@ -21,8 +23,13 @@ fi
 COMPOSE_OVERRIDE_FILE="${COMPOSE_OVERRIDE_FILE:-$(env_value COMPOSE_OVERRIDE_FILE)}"
 
 COMPOSE=(docker compose -f deploy/docker-compose.yml)
-if [ -n "${COMPOSE_OVERRIDE_FILE}" ]; then
-  [ -f "${COMPOSE_OVERRIDE_FILE}" ] || { echo "COMPOSE_OVERRIDE_FILE introuvable : ${COMPOSE_OVERRIDE_FILE}" >&2; exit 1; }
-  COMPOSE+=(-f "${COMPOSE_OVERRIDE_FILE}")
-fi
+IFS=',' read -r -a override_files <<< "${COMPOSE_OVERRIDE_FILE}"
+for override_file in "${override_files[@]}"; do
+  # Espaces autour de chaque nom retirés ; un élément vide (virgule finale) est ignoré.
+  override_file="${override_file#"${override_file%%[![:space:]]*}"}"
+  override_file="${override_file%"${override_file##*[![:space:]]}"}"
+  [ -n "${override_file}" ] || continue
+  [ -f "${override_file}" ] || { echo "COMPOSE_OVERRIDE_FILE introuvable : ${override_file}" >&2; exit 1; }
+  COMPOSE+=(-f "${override_file}")
+done
 COMPOSE+=(--env-file deploy/.env)

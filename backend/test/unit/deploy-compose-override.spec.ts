@@ -91,6 +91,45 @@ describe.each(['deploy/deploy.sh', 'deploy/backup/restore.sh'] as const)('%s : f
     expect(stderr).toContain('COMPOSE_OVERRIDE_FILE introuvable : deploy/absent.yml');
     expect(calls).toEqual([]);
   });
+
+  // Serveur d'école équipé d'une carte graphique : profil école et Whisper sur GPU ensemble, par exemple.
+  it('liste séparée par des virgules : chaque fichier accompagne chaque commande, dans l’ordre', () => {
+    const { status, calls } = run(script, `DOMAIN=x.test\nCOMPOSE_OVERRIDE_FILE=${SCHOOL}, deploy/autre.yml\n`);
+    expect(status).toBe(0);
+    const expected = `compose -f deploy/docker-compose.yml -f ${SCHOOL} -f deploy/autre.yml --env-file deploy/.env `;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter((call) => !call.startsWith(expected))).toEqual([]);
+  });
+
+  it('un fichier de la liste introuvable : refus avant toute commande Docker', () => {
+    const { status, stderr, calls } = run(script, `COMPOSE_OVERRIDE_FILE=${SCHOOL},deploy/absent.yml\n`);
+    expect(status).toBe(1);
+    expect(stderr).toContain('COMPOSE_OVERRIDE_FILE introuvable : deploy/absent.yml');
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('deploy.sh : profil Caddy « ip » (serveur servi par son adresse IP)', () => {
+  it('sans LAN_ADDRESS : refus avant toute commande Docker', () => {
+    const { status, stderr, calls } = run('deploy/deploy.sh', 'DOMAIN=203.0.113.10\nCADDY_PROFILE=ip\n');
+    expect(status).toBe(1);
+    expect(stderr).toContain('LAN_ADDRESS');
+    expect(calls).toEqual([]);
+  });
+
+  it.each(['192.168.1.300x', '192.168.1.10 {', 'serveur.local'])('LAN_ADDRESS %j (pas une adresse IPv4) : refus', (value) => {
+    const { status, calls } = run('deploy/deploy.sh', `DOMAIN=203.0.113.10\nCADDY_PROFILE=ip\nLAN_ADDRESS=${value}\n`);
+    expect(status).toBe(1);
+    expect(calls).toEqual([]);
+  });
+
+  it('avec une adresse IPv4 : accepté', () => {
+    expect(run('deploy/deploy.sh', 'DOMAIN=203.0.113.10\nCADDY_PROFILE=ip\nLAN_ADDRESS=192.168.1.10\n').status).toBe(0);
+  });
+
+  it('autre profil : LAN_ADDRESS non exigée (VPS inchangé)', () => {
+    expect(run('deploy/deploy.sh', 'DOMAIN=x.test\n').status).toBe(0);
+  });
 });
 
 describe('deploy.sh : mot de passe PostgreSQL', () => {

@@ -23,6 +23,12 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?DOMAIN manquant}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL manquant}
+      # Profil Caddy (deploy/profiles) : public (VPS, défaut) ou ip (serveur servi par son adresse IP, avec
+      # LAN_ADDRESS : accès local). Le profil school est imposé par docker-compose.school.yml.
+      CADDY_PROFILE: ${CADDY_PROFILE:-public}
+      LAN_ADDRESS: ${LAN_ADDRESS:-}
+      # Relais Ollama (https://caddy:8445) : conteneur Ollama joint sur le réseau Docker.
+      OLLAMA_UPSTREAM: ${OLLAMA_UPSTREAM:-ljj-ollama:11434}
       # Éditeur n8n : mêmes défauts que le Caddyfile, qui ne les applique qu'à une variable absente (pas vide).
       N8N_DOMAIN: ${N8N_DOMAIN:-n8n.localhost}
       N8N_ALLOWED_IPS: ${N8N_ALLOWED_IPS:-127.0.0.1/32}
