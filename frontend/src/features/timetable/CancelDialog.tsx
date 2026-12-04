@@ -23,7 +23,14 @@ import type { TimetableSession } from './types';
  * Annulation d'une séance, ou des séances de sa série entre deux dates (vacances, sortie). Le motif est obligatoire ;
  * une séance annulée n'est jamais comptée absente, et elle reste visible comme annulée.
  */
-export function CancelDialog({ session, onClose }: { session: TimetableSession; onClose: () => void }) {
+interface Props {
+  session: TimetableSession;
+  onClose: () => void;
+  /** Séance seule annulée : la grille l'annonce et propose « Annuler » (la séance redevient prévue). */
+  onCancelled?: (reason: string) => void;
+}
+
+export function CancelDialog({ session, onClose, onCancelled }: Props) {
   const titleId = useId();
   const toast = useToast();
   const one = useCancelSession();
@@ -45,7 +52,17 @@ export function CancelDialog({ session, onClose }: { session: TimetableSession; 
     }
     setMissing(false);
     if (scope === 'one') {
-      one.mutate({ id: session.id, reason: reason.trim() }, { onSuccess: () => (toast.success(t('Séance annulée.')), onClose()) });
+      const motive = reason.trim();
+      one.mutate(
+        { id: session.id, reason: motive },
+        {
+          onSuccess: () => {
+            if (onCancelled) onCancelled(motive);
+            else toast.success(t('Séance annulée.'));
+            onClose();
+          },
+        },
+      );
     } else if (session.seriesId) {
       range.mutate(
         { id: session.seriesId, from, to, reason: reason.trim() },

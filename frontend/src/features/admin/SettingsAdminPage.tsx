@@ -33,6 +33,7 @@ type NumberKey = Exclude<
   | 'pushWindowDays'
   | 'pushWindowStart'
   | 'pushWindowEnd'
+  | 'schoolName'
 >;
 
 /** Réglages numériques : libellé, et conversion pour les tailles saisies en Mo. */
@@ -96,7 +97,10 @@ type Draft = Record<NumberKey, string> &
     | 'pushWindowDays'
     | 'pushWindowStart'
     | 'pushWindowEnd'
-  >;
+  > & { schoolName: string };
+
+/** Nom de l'établissement : longueur maximale (règle du serveur). */
+const SCHOOL_NAME_MAX = 120;
 
 function toDraft(s: AdminSettings): Draft {
   const numbers = Object.fromEntries(
@@ -111,6 +115,7 @@ function toDraft(s: AdminSettings): Draft {
     pushWindowDays: s.pushWindowDays,
     pushWindowStart: s.pushWindowStart,
     pushWindowEnd: s.pushWindowEnd,
+    schoolName: s.schoolName ?? '',
   };
 }
 
@@ -132,6 +137,13 @@ function changes(draft: Draft, current: AdminSettings): { body: Partial<AdminSet
     if ([...draft[key]].sort().join() !== [...current[key]].sort().join()) body[key] = draft[key];
   }
   if (draft.draftsEnabled !== current.draftsEnabled) body.draftsEnabled = draft.draftsEnabled;
+  // Nom de l'établissement (exports d'emplois du temps) : seulement si le serveur le connaît.
+  if (current.schoolName !== undefined) {
+    const name = draft.schoolName.trim();
+    if (!name) errors.schoolName = t('Indiquez le nom de l’établissement.');
+    else if (name.length > SCHOOL_NAME_MAX) errors.schoolName = t('{max} caractères au plus.', { max: SCHOOL_NAME_MAX });
+    else if (name !== current.schoolName) body.schoolName = name;
+  }
   const morning = draft.coverageMorningReminderTime.trim();
   if (!TIME_PATTERN.test(morning)) errors.coverageMorningReminderTime = t('Heure au format HH:MM attendue (ex. 07:00).');
   else if (morning !== current.coverageMorningReminderTime) body.coverageMorningReminderTime = morning;
@@ -288,6 +300,17 @@ function SettingsForm({ settings }: { settings: AdminSettings }) {
             slotProps={{ htmlInput: { inputMode: field.megabytes ? 'decimal' : 'numeric' } }}
           />
         ))}
+        {settings.schoolName !== undefined && (
+          <TextField
+            id="reglage-schoolName"
+            label={t('Nom de l’établissement (en tête des emplois du temps exportés)')}
+            value={draft.schoolName}
+            onChange={(e) => set({ schoolName: e.target.value })}
+            error={Boolean(errors.schoolName)}
+            helperText={errors.schoolName ?? ' '}
+            slotProps={{ htmlInput: { maxLength: SCHOOL_NAME_MAX + 20 } }}
+          />
+        )}
         <TextField
           id="reglage-coverageMorningReminderTime"
           label={t('Affectations : heure du rappel du matin (HH:MM)')}

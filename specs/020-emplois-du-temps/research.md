@@ -31,6 +31,19 @@ conflicts for little value.
 **Alternatives rejected**: split the series into two series on every change (more rows, harder to read the
 history); allow weekday changes (moves dated rows, confusing for teachers who already saw the week).
 
+**Update (grid editing, 2026-12)**: editing a series session from the grid now asks for a scope
+(`PATCH /timetable/sessions/:id` with `scope`):
+- `one` keeps the detached exception above;
+- `following` **splits the series**: the old series ends the day before, and a new series carries this session
+  and the following ones;
+- `all` applies to every upcoming session of the series.
+
+The split happens only when the series has sessions before the starting point, its history; otherwise the series
+changes in place. The moved sessions keep their ids, as before (expected list, audit). A date change shifts them
+all by the same number of days, which makes the weekday editable this way. This decision was requested by the
+school, which wanted "this session and the following ones" to leave earlier weeks untouched, including their
+series values. `PATCH /timetable/series/:id` ("from a date", in place) is kept for compatibility.
+
 ## R3 — Conflicts: database exclusion constraint + readable pre-check
 
 **Decision**: migration enables `btree_gist` and adds two exclusion constraints on `TeachingSession`:

@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { clientIp, requestPath } from '../common/request-info';
@@ -9,12 +9,16 @@ import {
   CancelSeriesDto,
   CreateSeriesDto,
   CreateSessionDto,
+  DuplicateSessionDto,
+  ExportQuery,
   MineQuery,
+  RetractSessionsDto,
   SeriesQuery,
   SessionsQuery,
   UpdateSeriesDto,
   UpdateSessionDto,
 } from './timetable.dto';
+import { TimetableExportService } from './timetable-export.service';
 import { TimetableService } from './timetable.service';
 
 function contextOf(req: Request): RequestContext {
@@ -27,12 +31,33 @@ function contextOf(req: Request): RequestContext {
  */
 @Controller('timetable')
 export class TimetableController {
-  constructor(private readonly timetable: TimetableService) {}
+  constructor(
+    private readonly timetable: TimetableService,
+    private readonly exporter: TimetableExportService,
+  ) {}
 
   /** Enseignant : son propre emploi du temps (14 jours au plus) ; aucun autre enseignant ne peut être demandé. */
   @Get('mine')
   mine(@CurrentUser() user: AuthenticatedUser, @Query() query: MineQuery, @Req() req: Request) {
     return this.timetable.mine(user, query, contextOf(req));
+  }
+
+  /**
+   * Administration : export PDF ou Word (une page par enseignant ou par classe). Les en-têtes de téléchargement sont
+   * posés après la production du fichier : une erreur garde la réponse JSON habituelle.
+   */
+  @Get('export')
+  async exportTimetable(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ExportQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const file = await this.exporter.export(user, query, contextOf(req));
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return new StreamableFile(file.buffer);
   }
 
   /** Administration : séances d'une période (31 jours au plus). */
@@ -51,6 +76,34 @@ export class TimetableController {
   @Patch('sessions/:id')
   updateSession(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: UpdateSessionDto, @Req() req: Request) {
     return this.timetable.updateSession(user, id, dto, contextOf(req));
+  }
+
+  /** Administration : duplication vers d'autres jours, en une transaction ; `dryRun` pour l'aperçu (200, rien d'écrit). */
+  @Post('sessions/:id/duplicate')
+  async duplicateSession(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: DuplicateSessionDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.timetable.duplicateSession(user, id, dto, contextOf(req));
+    res.status(dto.dryRun ? 200 : 201);
+    return result;
+  }
+
+  /** Administration : retrait de séances créées par la grille (« Annuler ») ; les lignes restent. */
+  @Post('sessions/retract')
+  @HttpCode(200)
+  retractSessions(@CurrentUser() user: AuthenticatedUser, @Body() dto: RetractSessionsDto, @Req() req: Request) {
+    return this.timetable.retractSessions(user, dto.ids, contextOf(req));
+  }
+
+  /** Administration : une séance annulée ou retirée redevient prévue (« Annuler » / « Rétablir » de la grille). */
+  @Post('sessions/:id/restore')
+  @HttpCode(200)
+  restoreSession(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Req() req: Request) {
+    return this.timetable.restoreSession(user, id, contextOf(req));
   }
 
   /** Administration : annulation d'une séance, motif obligatoire. */

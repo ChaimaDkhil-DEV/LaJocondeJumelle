@@ -1240,6 +1240,9 @@ model TeacherDeparture {
 enum TeachingSessionStatus {
   SCHEDULED
   CANCELLED
+  /// Retirée : créée par la grille (duplication, collage) puis reprise par « Annuler ». La ligne reste (historique,
+  /// audit) mais n'apparaît nulle part : ni grille, ni export, ni présences.
+  RETRACTED
 }
 
 /// Série hebdomadaire (020) : un créneau répété chaque semaine sur une période. Elle sert à produire les

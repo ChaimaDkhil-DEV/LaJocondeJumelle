@@ -1,4 +1,5 @@
 import { sessionPalette } from '../../design/tokens';
+import { t } from '../../i18n';
 import type { TimetableSession } from './types';
 
 /** Plage affichée par défaut ; élargie aux séances qui en sortent. */
@@ -9,6 +10,24 @@ const MIN_END_HOUR = 17;
 export function minutesOf(time: string): number {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
+}
+
+/** 630 → « 10:30 ». */
+export function clockOf(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+/** Plage horaire qu'une séance peut occuper sur la grille (saisie, collage, glisser-déposer). */
+export const DAY_START = '07:00';
+export const DAY_END = '20:00';
+
+/** Problème d'un créneau saisi, ou null : fin après début, et dans la plage de la grille. */
+export function slotProblem(startTime: string, endTime: string): string | null {
+  if (minutesOf(endTime) <= minutesOf(startTime)) return t('L’heure de fin doit être après l’heure de début.');
+  if (minutesOf(startTime) < minutesOf(DAY_START) || minutesOf(endTime) > minutesOf(DAY_END)) {
+    return t('Les horaires doivent être compris entre {start} et {end}.', { start: DAY_START, end: DAY_END });
+  }
+  return null;
 }
 
 /**
@@ -89,6 +108,38 @@ export function nextSession(sessions: TimetableSession[], now: Date): NextSessio
 /** Clé de teinte d'une séance : sa matière (les séances d'une même matière se ressemblent), sinon une teinte commune. */
 export function tintKey(s: TimetableSession): string {
   return s.subject ?? '';
+}
+
+/** Salle effective d'une séance (la sienne, sinon celle de la classe), en minuscules ; vide si aucune. */
+const roomKey = (s: TimetableSession) => (s.room ?? s.class.room ?? '').trim().toLowerCase();
+
+/** Deux séances se gênent : même enseignant, même classe, ou même salle. */
+const clash = (a: TimetableSession, b: TimetableSession) =>
+  a.teacher.id === b.teacher.id || a.class.id === b.class.id || (roomKey(a) !== '' && roomKey(a) === roomKey(b));
+
+const overlaps = (from: number, to: number, s: TimetableSession) => from < minutesOf(s.endTime) && minutesOf(s.startTime) < to;
+
+/**
+ * Séances affichées déjà en conflit entre elles : même enseignant, classe ou salle, sur des créneaux qui se chevauchent
+ * (bout à bout ne compte pas). Les séances annulées n'occupent aucun créneau.
+ */
+export function conflictingIds(sessions: TimetableSession[]): Set<string> {
+  const held = sessions.filter((s) => s.status === 'SCHEDULED');
+  const ids = new Set<string>();
+  held.forEach((a, i) => {
+    for (const b of held.slice(i + 1)) {
+      if (a.date === b.date && clash(a, b) && overlaps(minutesOf(a.startTime), minutesOf(a.endTime), b)) {
+        ids.add(a.id);
+        ids.add(b.id);
+      }
+    }
+  });
+  return ids;
+}
+
+/** La séance `moving`, posée le `date` de `from` à `to` (minutes), chevaucherait-elle une autre séance affichée ? */
+export function overlapsAny(moving: TimetableSession, date: string, from: number, to: number, sessions: TimetableSession[]): boolean {
+  return sessions.some((s) => s.id !== moving.id && s.status === 'SCHEDULED' && s.date === date && clash(moving, s) && overlaps(from, to, s));
 }
 
 /** Teinte stable d'une classe dans la palette des séances. */

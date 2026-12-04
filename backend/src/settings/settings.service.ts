@@ -37,6 +37,8 @@ export const SETTING_DEFAULTS = {
   // sans arrivée, l'enseignant n'est « non arrivé » qu'après le délai de tolérance. Seuil ≤ tolérance.
   attendanceLateThresholdMinutes: 5,
   attendanceToleranceMinutes: 10,
+  // Nom de l'établissement, en tête des exports d'emplois du temps (PDF, Word).
+  schoolName: 'La Joconde Jumelle',
 };
 
 export type Settings = typeof SETTING_DEFAULTS;
@@ -51,7 +53,8 @@ type Rule =
   | { kind: 'int'; min: number; max: number; label: string }
   | { kind: 'boolean' }
   | { kind: 'subset'; allowed: readonly string[]; label?: string }
-  | { kind: 'time' };
+  | { kind: 'time' }
+  | { kind: 'text'; max: number };
 
 /** Bornes de chaque réglage (administration, US8). */
 export const SETTING_RULES: Record<SettingKey, Rule> = {
@@ -79,6 +82,7 @@ export const SETTING_RULES: Record<SettingKey, Rule> = {
   transferResponseMinutes: { kind: 'int', min: 5, max: 2880, label: 'entre 5 et 2880 minutes' },
   attendanceLateThresholdMinutes: { kind: 'int', min: 0, max: 60, label: 'entre 0 et 60 minutes' },
   attendanceToleranceMinutes: { kind: 'int', min: 0, max: 60, label: 'entre 0 et 60 minutes' },
+  schoolName: { kind: 'text', max: 120 },
 };
 
 /** Message d'erreur si la valeur est invalide pour ce réglage, sinon null. */
@@ -100,6 +104,10 @@ export function settingError(key: SettingKey, value: unknown): string | null {
         : `${rule.label ?? 'Au moins un type parmi'} : ${rule.allowed.join(', ')}.`;
     case 'time':
       return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? null : 'Heure au format HH:MM attendue.';
+    case 'text':
+      return typeof value === 'string' && value.trim() !== '' && value === value.trim() && value.length <= rule.max
+        ? null
+        : `Texte de 1 à ${rule.max} caractères attendu, sans espace au début ni à la fin.`;
   }
 }
 

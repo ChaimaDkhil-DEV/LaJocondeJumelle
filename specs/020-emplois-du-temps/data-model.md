@@ -11,6 +11,7 @@ Migration `0031_timetable` (with `down.sql`). Nothing changes in `TeacherAttenda
 enum TeachingSessionStatus {
   SCHEDULED
   CANCELLED
+  RETRACTED   // migration 0033: created by the grid then taken back by "Undo"; kept (history), shown nowhere
 }
 ```
 

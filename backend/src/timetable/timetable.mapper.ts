@@ -7,6 +7,13 @@ import { isoWeekday } from './domain/series';
 
 const PERSON = { select: { id: true, displayName: true } } as const;
 
+/**
+ * Séances visibles : toutes sauf les retirées (RETRACTED, créées par la grille puis reprises par « Annuler »), qui
+ * n'apparaissent nulle part (grille, export, présences, situation d'un élève). À poser sur toute lecture qui ne
+ * filtre pas déjà sur SCHEDULED.
+ */
+export const VISIBLE_SESSION = { status: { not: 'RETRACTED' } } as const;
+
 export const SESSION_INCLUDE = {
   teacher: PERSON,
   class: { select: { id: true, name: true, room: true, level: { select: { id: true, name: true } } } },

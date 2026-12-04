@@ -81,6 +81,62 @@ export const useCancelSeriesRange = () =>
     apiFetch<{ cancelled: number }>(`/api/timetable/series/${id}/cancel`, { method: 'POST', body }),
   );
 
+/** Duplication vers d'autres jours (Lun à Sam) : la semaine de la séance, ou toute une période (une série par jour). */
+export interface DuplicateInput {
+  weekdays: number[];
+  mode: 'week' | 'period';
+  from?: string;
+  to?: string;
+}
+
+export interface DuplicateResult {
+  /** Séances créées (ou qui le seraient, pour l'aperçu). */
+  created: number;
+  dates: string[];
+  /** Jours ignorés : créneau déjà occupé. */
+  skipped: Array<{ date: string; conflicts: TimetableConflict[] }>;
+  period: { from: string; to: string };
+  sessionIds?: string[];
+  seriesIds?: string[];
+}
+
+/** Aperçu en direct d'une duplication (dryRun) : rien n'est écrit. */
+export function useDuplicatePreview(sessionId: string, input: DuplicateInput, enabled: boolean) {
+  return useQuery({
+    queryKey: [...timetableKeys.all, 'duplicate-preview', sessionId, input] as const,
+    queryFn: () => apiFetch<DuplicateResult>(`/api/timetable/sessions/${sessionId}/duplicate`, { method: 'POST', body: { ...input, dryRun: true } }),
+    enabled,
+  });
+}
+
+export const useDuplicateSession = () =>
+  useTimetableMutation(({ id, ...body }: DuplicateInput & { id: string }) =>
+    apiFetch<DuplicateResult>(`/api/timetable/sessions/${id}/duplicate`, { method: 'POST', body }),
+  );
+
+/**
+ * Écritures directes de la grille (annuler / rétablir, coller, déplacer) : promesses simples ; le module est relu
+ * après chacune.
+ */
+export function useTimetableWrites() {
+  const queryClient = useQueryClient();
+  const run = async <R,>(request: Promise<R>): Promise<R> => {
+    try {
+      return await request;
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: timetableKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ['attendance', 'expected'] });
+    }
+  };
+  return {
+    retract: (ids: string[]) => run(apiFetch<{ retracted: number; ids: string[] }>('/api/timetable/sessions/retract', { method: 'POST', body: { ids } })),
+    restore: (id: string) => run(apiFetch<TimetableSession>(`/api/timetable/sessions/${id}/restore`, { method: 'POST' })),
+    create: (body: SessionInput) => run(apiFetch<TimetableSession>('/api/timetable/sessions', { method: 'POST', body })),
+    update: (id: string, body: Partial<SessionInput>) => run(apiFetch<TimetableSession>(`/api/timetable/sessions/${id}`, { method: 'PATCH', body })),
+    cancel: (id: string, reason: string) => run(apiFetch<TimetableSession>(`/api/timetable/sessions/${id}/cancel`, { method: 'POST', body: { reason } })),
+  };
+}
+
 /** Conflits d'horaires renvoyés par le serveur (409 TIMETABLE_CONFLICT), sinon null. */
 export function conflictsOf(error: unknown): TimetableConflict[] | null {
   if (!(error instanceof ApiError) || error.code !== 'TIMETABLE_CONFLICT') return null;

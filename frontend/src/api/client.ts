@@ -84,6 +84,23 @@ export async function apiFetch<T = unknown>(path: string, init: ApiRequestInit =
 }
 
 /**
+ * Téléchargement d'un fichier (PDF, Word…) : son contenu et le nom donné par le serveur (Content-Disposition).
+ * Une erreur garde le format habituel (ApiError), le serveur répondant alors en JSON.
+ */
+export async function apiDownload(path: string): Promise<{ blob: Blob; fileName: string | null }> {
+  let response: Response;
+  try {
+    response = await fetch(path, { credentials: 'same-origin' });
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', NETWORK_MESSAGE);
+  }
+  recordServerTime(response);
+  if (!response.ok) throw await toApiError(response);
+  const fileName = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? null;
+  return { blob: await response.blob(), fileName };
+}
+
+/**
  * Message d'échec de chargement adapté à la cause (connexion, droits, requête, serveur).
  * Pour une erreur serveur, donne la référence journalisée côté API, jamais de détail technique.
  * `subject` : ce qui n'a pas pu être chargé (« le suivi ») ; `invalidHint` : action proposée

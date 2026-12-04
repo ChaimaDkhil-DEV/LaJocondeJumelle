@@ -16,7 +16,11 @@ Common error codes (new ones in bold):
 
 ```ts
 interface Conflict {
-  kind: 'TEACHER' | 'CLASS';
+  // ROOM: same room, reported only when it is the sole reason (other teacher, other class). A session's room is its
+  // own `room`, or else its class's room; a room conflict needs at least one of the two to have its own room. Checked
+  // by the server before each write (no database constraint: rooms are free text).
+  kind: 'TEACHER' | 'CLASS' | 'ROOM';
+  room?: string;                                     // ROOM: the room both sessions would use
   date: string; startAt: string; endAt: string;     // the existing session
   sessionId: string;
   teacher: { id: string; displayName: string };
@@ -43,8 +47,12 @@ interface SessionView {
 |---|---|---|
 | `GET /timetable/sessions` | `from`, `to` (≤ 31 days), `teacherId?`, `classId?`, `includeCancelled?` | `200 SessionView[]` ordered by start |
 | `POST /timetable/sessions` | `{ teacherId, classId, date, startTime, endTime, subject?, room? }` | `201 SessionView`; 409 conflict |
-| `PATCH /timetable/sessions/:id` | any of `teacherId, classId, date, startTime, endTime, subject, room` | `200 SessionView` (`detached` true if in a series); 409 conflict / locked |
+| `PATCH /timetable/sessions/:id` | any of `teacherId, classId, date, startTime, endTime, subject, room`; series session: `scope?` `one` (default) \| `following` \| `all` (see research R2, update) | `200 SessionView` (`one`: `detached` true if in a series); 409 conflict / locked; all or nothing |
 | `POST /timetable/sessions/:id/cancel` | `{ reason }` (1–500) | `200 SessionView`; 409 locked |
+| `POST /timetable/sessions/:id/duplicate` | `{ weekdays: 1–6[], mode: 'week' \| 'period', from?, to?, dryRun? }` (source weekday refused) | `201 { created, dates, skipped: [{ date, conflicts }], period, sessionIds, seriesIds }` (`dryRun`: `200`, nothing written). `week`: one-off copies on the chosen days of the source week; `period`: one new series per chosen day from `from` to `to` (default: the source series' period). Past days not created, conflicting days skipped; one transaction (all or nothing, 409 on a concurrent write) |
+| `POST /timetable/sessions/retract` | `{ ids: uuid[] }` (1–400) | `200 { retracted, ids }`: SCHEDULED sessions created less than 12 hours ago become `RETRACTED` (grid "Undo"); others ignored |
+| `GET /timetable/export` | query `format=pdf\|docx`, `scope=teacher\|class\|teachers\|classes`, `id` (teacher or class; required for `teacher`/`class`), `period=week\|template`, `week` (any day of the week; Monday is used), `details=true\|false` (subject and room, default true) | `200` file (`application/pdf` or Word), `Content-Disposition: attachment; filename="emploi-du-temps_<entity>_<date>.<ext>"` (date = Monday for `week`, edition day for `template`), `Cache-Control: private, no-store`. One page (Word: one section) per teacher or class; for `teachers`/`classes`, only those with sessions. `week`: visible sessions (cancelled ones struck through and marked "Annulée", RETRACTED never). `template`: series covering the week that still have a SCHEDULED, non-detached session (no exceptions). Header: school name (setting `schoolName`, default "La Joconde Jumelle"), "Emploi du temps", entity, week or period, edition date. Errors stay JSON (400 / 404 for a non-manager) |
+| `POST /timetable/sessions/:id/restore` | — | `200 SessionView`: a CANCELLED or RETRACTED session that has not started becomes SCHEDULED again (cancel fields cleared); 409 conflict / locked |
 | `GET /timetable/series` | `teacherId?`, `classId?` | `200 SeriesView[]` (with `upcomingCount`: scheduled future sessions) |
 | `POST /timetable/series` | `{ teacherId, classId, weekday, startTime, endTime, subject?, room?, startDate, endDate }` | `201 { series, sessionCount }`; all-or-nothing, 409 lists every conflict |
 | `PATCH /timetable/series/:id` | `{ from, teacherId?, classId?, startTime?, endTime?, subject?, room?, endDate? }` | `200 { series, updated, created, cancelled }`; applies to scheduled, not detached, not started sessions with `date ≥ from` (R2) |

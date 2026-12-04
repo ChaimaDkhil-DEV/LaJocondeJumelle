@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { dayValue } from '../attendance/attendance.mapper';
 import type { PrismaService } from '../common/prisma.service';
 import { addDays, atLocalTime, localDate } from '../common/school-time';
-import { SESSION_INCLUDE, toSessionView, type SessionRow } from './timetable.mapper';
+import { SESSION_INCLUDE, toSessionView, VISIBLE_SESSION, type SessionRow } from './timetable.mapper';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -34,7 +34,7 @@ export async function ownSessions(db: Db, teacherId: string, from: string, to: s
   const end = atLocalTime(addDays(to, 1), '00:00', timeZone);
   const range = { gte: dayValue(from), lte: dayValue(to) };
   const [own, announced] = await Promise.all([
-    db.teachingSession.findMany({ where: { teacherId, localDate: range }, include: SESSION_INCLUDE }),
+    db.teachingSession.findMany({ where: { teacherId, localDate: range, ...VISIBLE_SESSION }, include: SESSION_INCLUDE }),
     db.coverageDetail.findMany({
       where: {
         source: 'TEACHER_REQUEST',
