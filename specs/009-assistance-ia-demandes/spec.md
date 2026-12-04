@@ -229,9 +229,10 @@ respond, create a request by hand.
   plausible categories or a need that is too vague: no category is chosen arbitrarily, the
   field stays to be chosen. No reliable suggestion: « Aucune suggestion fiable : remplissez les
   champs vous-même. » (No reliable suggestion: fill in the fields yourself.).
-- Dissatisfaction without a specific fact ("this is unacceptable, it's urgent"): the priority is not
+- Dissatisfaction without a specific fact ("this is unacceptable, do something"): the priority is not
   raised for that; it rests on the facts (danger, due date, impact on classes or
-  operations).
+  operations). A request that states it is urgent ("urgent", "en urgence") is suggested as
+  urgent (school decision of 2026-12-04, FR-031); a negation ("pas urgent", "sans urgence") does not count.
 - Suggested category that became inactive or unauthorized between the suggestion and submission: submission
   is refused by the existing checks, with their usual message.
 - Several successive suggestion requests: only the latest are displayed; a late response
@@ -371,8 +372,11 @@ respond, create a request by hand.
   a late response concerning the old voice message MUST be ignored.
 - **FR-031**: The suggested priority MUST rest on the facts expressed (danger to people,
   near due date, impact on classes or operations) and on the guidelines; dissatisfaction
-  or insistence alone MUST NOT raise it. A guideline that sets the
-  priority prevails, unless a danger is reported.
+  alone MUST NOT raise it. A request that states it is urgent ("urgent", "urgente", "en urgence",
+  "urgemment", without a close negation such as "pas urgent" or "sans urgence") MUST be suggested as
+  `URGENT`, whatever the provider: the server enforces it after the provider's answer (school decision of
+  2026-12-04, which replaces "insistence alone MUST NOT raise it"). A guideline that sets the priority
+  prevails, unless a danger is reported or the request states it is urgent.
 - **FR-032**: The original voice message MUST remain the central part: never modified or removed
   by the analysis, kept in the form on failure, sent with the request and playable by
   the recipient according to their rights. The application MUST NOT announce submission until the

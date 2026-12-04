@@ -94,8 +94,20 @@ describe('demoSuggest', () => {
       expect(priorityOf('Le vidéoprojecteur de la salle 12 ne fonctionne plus et j’ai cours ce matin')).toBe('URGENT');
     });
 
-    it('mécontentement et « urgent » sans fait précis : Normale, jamais Urgente', () => {
-      expect(priorityOf('C’est inadmissible, encore une fois, c’est urgent, faites quelque chose')).toBe('NORMAL');
+    // Décision de l'établissement (2026-12-04) : une demande qui se dit urgente est Urgente, même sans fait précis.
+    // Attente précédente (« urgent » sans fait précis : Normale) remplacée.
+    it('demande dite urgente, même sans fait précis : Urgente', () => {
+      expect(priorityOf('C’est inadmissible, encore une fois, c’est urgent, faites quelque chose')).toBe('URGENT');
+      expect(priorityOf('Merci d’imprimer le code QR en urgence svp')).toBe('URGENT');
+    });
+
+    it('mécontentement sans urgence dite : la priorité ne monte pas', () => {
+      expect(priorityOf('C’est inadmissible, encore une fois, faites quelque chose')).toBeUndefined();
+    });
+
+    it('« pas urgent » : pas Urgente', () => {
+      expect(priorityOf('La photocopieuse est en panne, ce n’est pas urgent')).toBe('NORMAL');
+      expect(priorityOf('Sans urgence, imprimer le code QR')).toBeUndefined();
     });
 
     it('gêne sans échéance : Normale', () => {
@@ -106,14 +118,16 @@ describe('demoSuggest', () => {
       expect(priorityOf('Pourriez-vous commander des feuilles de couleur pour la rentrée')).toBeUndefined();
     });
 
-    it('une consigne fixe la priorité ; seul un danger la relève', () => {
+    // Attente précédente (urgence dite sous une consigne « Normale » : Normale) remplacée, décision du 2026-12-04.
+    it('une consigne fixe la priorité ; un danger ou une urgence dite la relèvent', () => {
       const normale = { ...pannes, body: 'Photocopieuse en panne.\nPriorité : Normale' };
       expect(demoSuggest({ text: 'La photocopieuse est en panne, il y a de la fumée', categories, guidelines: [normale] }).priority).toBe(
         'URGENT',
       );
       expect(
         demoSuggest({ text: 'La photocopieuse est en panne, c’est urgent pour ce matin', categories, guidelines: [normale] }).priority,
-      ).toBe('NORMAL');
+      ).toBe('URGENT');
+      expect(demoSuggest({ text: 'La photocopieuse est en panne', categories, guidelines: [normale] }).priority).toBe('NORMAL');
     });
 
     it.each([

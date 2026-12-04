@@ -26,8 +26,8 @@ const SYSTEM = [
   'Propose un titre court (120 caractères au plus) qui résume le besoin sans rien inventer, un résumé factuel du besoin (1000 caractères au plus) et une justification brève (500 caractères au plus).',
   'missing liste au plus 3 informations nécessaires réellement absentes du texte (lieu, date, quantité…) ; ne répète jamais le problème déjà décrit ; renvoie une liste vide si rien ne manque.',
   'Si plusieurs catégories sont plausibles ou si le besoin est trop vague, renvoie null pour la catégorie plutôt que d’en choisir une au hasard.',
-  'priority vaut NORMAL ou URGENT, rien d’autre : URGENT pour un danger pour les personnes ou une échéance proche avec impact sur les cours ou le fonctionnement, sinon NORMAL. Le mécontentement ou l’insistance ne rendent pas une demande urgente.',
-  'Appuie-toi sur les consignes de l’établissement fournies et cite leurs identifiants dans sourceIds ; une priorité donnée par une consigne prévaut ; les demandes similaires servent seulement de repère.',
+  'priority vaut NORMAL ou URGENT, rien d’autre : URGENT si la demande se dit urgente (« urgent », « urgente », « en urgence », « urgemment », mais pas « pas urgent » ni « sans urgence »), pour un danger pour les personnes, ou pour une échéance proche avec impact sur les cours ou le fonctionnement ; sinon NORMAL. Le mécontentement seul ne rend pas une demande urgente.',
+  'Appuie-toi sur les consignes de l’établissement fournies et cite leurs identifiants dans sourceIds ; une priorité donnée par une consigne prévaut, sauf danger ou demande dite urgente ; les demandes similaires servent seulement de repère.',
   'Si tu ne peux rien proposer de fiable pour un champ, renvoie null.',
 ].join('\n');
 
