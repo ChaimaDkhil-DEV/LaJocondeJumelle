@@ -1,5 +1,6 @@
 import type { Priority } from '@prisma/client';
 import { SUGGESTION_LIMITS } from './sanitize-suggestion';
+import { STATED_URGENCY_REASON, statesUrgency } from './stated-urgency';
 
 /**
  * Propositions de démonstration (spec 009, research R2) : déterministes, locales, sans réseau.
@@ -66,10 +67,10 @@ function firstSentence(text: string): string | undefined {
 }
 
 /**
- * Priorité d'après les faits exprimés, jamais d'après le ton : un danger rend la demande urgente ;
- * une échéance immédiate qui touche les cours ou le fonctionnement la rend haute (urgente si la
- * personne la dit urgente) ; « urgent » seul ou un impact sans échéance donnent « Moyenne ». Le
- * mécontentement (« inadmissible », « encore ») ne change rien.
+ * Priorité d'après les faits exprimés : un danger rend la demande urgente ; une échéance immédiate qui
+ * touche les cours ou le fonctionnement aussi ; une demande qui se dit urgente aussi (décision du
+ * 2026-12-04, stated-urgency.ts ; « pas urgent » ne compte pas). Un impact sans échéance donne
+ * « Normale ». Le mécontentement seul (« inadmissible », « encore ») ne change rien.
  */
 const DANGER = {
   words: ['feu', 'gaz', 'fumee', 'danger', 'dangereux', 'dangereuse'],
@@ -83,23 +84,29 @@ const IMPACT = {
 const SOON = ['aujourd hui', 'ce matin', 'cet apres midi', 'ce soir', 'maintenant', 'immediatement', 'tout de suite', 'demain', 'des que possible'];
 const STOPPED = ['ne fonctionne plus', 'ne marche plus', 'ne fonctionne pas', 'ne marche pas', 'hors service', 'plus de connexion', 'plus d internet'];
 
-function factualPriority(textWords: string[]): { priority: Priority; reason: string; danger: boolean } | null {
+interface Facts {
+  priority: Priority;
+  reason: string;
+  /** Danger ou urgence dite : relève la priorité fixée par une consigne. */
+  raises: boolean;
+}
+
+function factualPriority(text: string, textWords: string[]): Facts | null {
   const flat = ` ${textWords.join(' ')} `;
   const has = ({ words: exact, stems }: { words: string[]; stems: string[] }) =>
     textWords.some((w) => exact.includes(w) || stems.some((s) => w.startsWith(s)));
   const says = (phrases: string[]) => phrases.some((p) => flat.includes(` ${p} `));
-  if (has(DANGER)) return { priority: 'URGENT', reason: 'Priorité Urgente : un risque pour la sécurité est signalé.', danger: true };
+  if (has(DANGER)) return { priority: 'URGENT', reason: 'Priorité Urgente : un risque pour la sécurité est signalé.', raises: true };
   const soon = says(SOON);
   const impact = has(IMPACT) || says(STOPPED);
-  const saidUrgent = textWords.some((w) => w.startsWith('urgen'));
+  const saidUrgent = statesUrgency(text);
   if (soon && impact) {
     return saidUrgent
-      ? { priority: 'URGENT', reason: 'Priorité Urgente : besoin immédiat qui bloque l’activité.', danger: false }
-      : { priority: 'URGENT', reason: 'Priorité Urgente : échéance proche et impact sur l’activité.', danger: false };
+      ? { priority: 'URGENT', reason: 'Priorité Urgente : besoin immédiat qui bloque l’activité.', raises: true }
+      : { priority: 'URGENT', reason: 'Priorité Urgente : échéance proche et impact sur l’activité.', raises: false };
   }
-  if (impact || saidUrgent) {
-    return { priority: 'NORMAL', reason: 'Priorité Normale : gêne signalée, sans échéance immédiate.', danger: false };
-  }
+  if (saidUrgent) return { priority: 'URGENT', reason: STATED_URGENCY_REASON, raises: true };
+  if (impact) return { priority: 'NORMAL', reason: 'Priorité Normale : gêne signalée, sans échéance immédiate.', raises: false };
   return null;
 }
 
@@ -146,12 +153,12 @@ export function demoSuggest({ text, categories, guidelines }: DemoSuggestInput):
   const related = guidelines.filter((g) => g.categoryId === null || g.categoryId === result.categoryId);
   const ordered = [...related.filter((g) => g.categoryId !== null), ...related.filter((g) => g.categoryId === null)];
   const withPriority = ordered.find((g) => PRIORITY_LINE.test(g.body));
-  const facts = factualPriority(textWords);
+  const facts = factualPriority(text, textWords);
   if (withPriority) {
     result.priority = PRIORITY_WORDS[PRIORITY_LINE.exec(withPriority.body)![1].toLowerCase()];
     used(withPriority.id);
-    // La consigne fixe la priorité ; seul un danger signalé la relève.
-    if (facts?.danger && result.priority !== 'URGENT') {
+    // La consigne fixe la priorité ; seuls un danger signalé ou une urgence dite la relèvent.
+    if (facts?.raises && result.priority !== 'URGENT') {
       result.priority = 'URGENT';
       result.reason = appendReason(result.reason, facts.reason);
     }

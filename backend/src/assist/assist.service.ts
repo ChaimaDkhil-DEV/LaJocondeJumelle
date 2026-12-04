@@ -12,7 +12,8 @@ import { canCreateInCategory } from '../requests/domain/access-policy';
 import { RequestPolicyLoader, toPolicyCategory, type CategoryWithMembers } from '../requests/request-policy.loader';
 import type { RequestContext } from '../requests/requests.service';
 import { AssistRateLimiter } from './assist-rate-limiter';
-import { sanitizeSuggestion, type CleanSuggestion } from './domain/sanitize-suggestion';
+import { sanitizeSuggestion, SUGGESTION_LIMITS, type CleanSuggestion } from './domain/sanitize-suggestion';
+import { STATED_URGENCY_REASON, statesUrgency } from './domain/stated-urgency';
 import { suggestRecipient, type RecipientCandidate, type RecipientSuggestion } from './domain/suggest-recipient';
 import { GuidelinesService } from './guidelines.service';
 import { SimilarRequestsService, type SimilarRequest } from './similar-requests.service';
@@ -135,6 +136,12 @@ export class AssistService {
     const { discarded } = sanitized;
     let suggestion: CleanSuggestion | null = sanitized.suggestion;
     if (chosen) suggestion = { missing: [], sourceIds: [], ...suggestion, categoryId: chosen.id };
+    // Décision de l'établissement (2026-12-04, FR-031) : une demande qui se dit urgente est proposée Urgente, quel que
+    // soit le fournisseur (un modèle peut l'ignorer). « Pas urgent » ne compte pas.
+    if (suggestion && suggestion.priority !== 'URGENT' && statesUrgency(text)) {
+      const combined = suggestion.reason ? `${suggestion.reason} ${STATED_URGENCY_REASON}` : STATED_URGENCY_REASON;
+      suggestion = { ...suggestion, priority: 'URGENT', reason: combined.length <= SUGGESTION_LIMITS.reason ? combined : STATED_URGENCY_REASON };
+    }
     this.logger.log(
       `Propositions (fournisseur ${used}, ${Date.now() - started} ms, ${found.length} consigne(s), ${discarded} champ(s) écarté(s))`,
     );

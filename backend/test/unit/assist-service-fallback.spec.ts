@@ -178,7 +178,9 @@ describe('AssistService : repli d’Ollama sur rules', () => {
       })),
     };
     const primary = { name: 'ollama', suggest: async () => Promise.reject(new Error('panne')), fallback };
-    const result = await service(primary).suggest(USER, TEXT, CTX);
+    // Texte sans urgence dite : depuis le 2026-12-04, « c'est urgent » fixerait la priorité (assist-stated-urgency.spec.ts),
+    // et ce test ne porte que sur le nettoyage de la réponse du repli.
+    const result = await service(primary).suggest(USER, 'La photocopieuse du premier étage est en panne.', CTX);
 
     expect(result.suggestion).toEqual({ title: 'Photocopieuse en panne', missing: [] });
     expect(result.sources).toEqual([]);
