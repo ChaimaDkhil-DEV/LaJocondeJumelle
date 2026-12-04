@@ -113,7 +113,8 @@ app, in `BACKUP_DIR/n8n` and `BACKUP_OFFSITE_DIR/n8n`). Volumes `n8n_data`, `n8n
 
    n8n refuses to start without an encryption key and a shared secret of 32 characters or more. The API stops
    at startup if only one of `N8N_WEBHOOK_URL` / `N8N_SHARED_SECRET` is set, or if the secret is too short.
-3. Deploy: `deploy/deploy.sh` (backup first, then `up -d --build`). Check: `docker compose -f
+3. Deploy: `deploy/deploy.sh` (backup first, image rebuild, the application, then the profile services such as n8n;
+   if n8n fails to start, the application keeps running and the script says so). Check: `docker compose -f
    deploy/docker-compose.yml --env-file deploy/.env ps` shows `n8n`, `n8n-db` healthy.
 4. Open `https://<N8N_DOMAIN>` from an allowed address (or `ssh -L 5678:…` tunnel) and create the n8n owner
    account (strong password, then enable two-factor authentication in the n8n settings).
