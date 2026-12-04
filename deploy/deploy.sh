@@ -4,8 +4,11 @@
 #   deploy/deploy.sh --no-pull   deploy the code already present (specific commit, rollback)
 # 0. Update the code, fast-forward only; stop if that fails.
 # 1. One-off backup of the database and files by the "backup" service; stop if that fails.
-# 2. Rebuild and restart the containers. At startup, the API applies a pending migration only if
+# 2. Rebuild the images, then restart the application (services without a profile: database, migration, API,
+#    Caddy, backups, tunnel of a school server). At startup, the API applies a pending migration only if
 #    the backup is less than PRE_MIGRATION_BACKUP_MAX_AGE_MINUTES minutes old (FR-018).
+# 3. Then start the optional services of the active profiles (Whisper, n8n): if one fails (GPU unavailable…),
+#    the application keeps running and the failure is reported as such.
 # This also covers the first deployment: the database is started if needed before the backup.
 set -euo pipefail
 
@@ -87,7 +90,30 @@ if "${COMPOSE[@]}" ps --status running --services 2>/dev/null | grep -qx n8n-db;
   fi
 fi
 
-echo "[deploy] 2/2 : reconstruction et redémarrage"
-"${COMPOSE[@]}" up -d --build
+echo "[deploy] 2/3 : reconstruction des images"
+"${COMPOSE[@]}" build
+
+# Application d'abord : les services sans profil (base, migration, API, Caddy, sauvegardes ; tunnel d'un serveur
+# d'école) et leurs dépendances. Un service facultatif qui ne démarre pas (Whisper sans carte graphique, n8n…)
+# interromprait sinon leur démarrage, alors que les anciens conteneurs sont déjà arrêtés (incident du 2026-12-04).
+# COMPOSE_PROFILES vide pour cette seule commande : les profils de deploy/.env sont ignorés.
+mapfile -t core_services < <(COMPOSE_PROFILES='' "${COMPOSE[@]}" config --services)
+if [ "${#core_services[@]}" -eq 0 ]; then
+  # « up -d » sans nom de service démarrerait tout, d'un seul coup : exactement ce qu'on évite.
+  echo "[deploy] ÉCHEC : aucun service de l'application trouvé (docker compose config). Images reconstruites, aucun conteneur redémarré." >&2
+  exit 1
+fi
+echo "[deploy] 2/3 : redémarrage de l'application (${core_services[*]})"
+if ! "${COMPOSE[@]}" up -d "${core_services[@]}"; then
+  echo "[deploy] ÉCHEC du redémarrage de l'application : voir les messages ci-dessus, puis ${COMPOSE[*]} ps" >&2
+  exit 1
+fi
+
+echo "[deploy] 3/3 : services facultatifs des profils actifs (COMPOSE_PROFILES)"
+if ! "${COMPOSE[@]}" up -d; then
+  echo "[deploy] ATTENTION : l'application tourne, mais un service facultatif n'a pas démarré (voir ci-dessus ;" \
+    "par exemple Whisper sans carte graphique : transcription des vocaux indisponible). État : ${COMPOSE[*]} ps" >&2
+  exit 1
+fi
 
 echo "[deploy] terminé. Vérifiez l'état des services : ${COMPOSE[*]} ps"

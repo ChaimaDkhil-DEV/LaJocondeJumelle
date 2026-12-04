@@ -37,7 +37,20 @@ function run(
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   const log = join(dir, 'calls.log');
-  fakeCommand(join(bin, 'docker'), `echo "$*" >> "${posix(log)}"`);
+  const profilesLog = join(dir, 'profiles.log');
+  // `docker` simulé : consigne ses appels ; à « config --services », note COMPOSE_PROFILES et liste les services
+  // sans profil (FAKE_NO_SERVICES : aucun) ; échoue quand ses arguments correspondent à FAKE_DOCKER_FAIL.
+  fakeCommand(
+    join(bin, 'docker'),
+    [
+      `echo "$*" >> "${posix(log)}"`,
+      'case " $* " in',
+      `  *" config --services "*) echo "COMPOSE_PROFILES=\${COMPOSE_PROFILES-non défini}" >> "${posix(profilesLog)}"`,
+      `    [ -n "\${FAKE_NO_SERVICES:-}" ] || printf 'db\\nmigrate\\napi\\ncaddy\\nbackup\\n' ;;`,
+      'esac',
+      'if [ -n "${FAKE_DOCKER_FAIL:-}" ] && [[ "$*" =~ ${FAKE_DOCKER_FAIL} ]]; then exit 1; fi',
+    ].join('\n'),
+  );
   fakeCommand(join(bin, 'git'), 'echo abc1234');
 
   // Environnement maîtrisé : les tests unitaires chargent backend/.env, qui remplacerait deploy/.env.
@@ -48,7 +61,8 @@ function run(
   const args = script === 'deploy/deploy.sh' ? ['--no-pull'] : [STAMP];
   const result = spawnSync(bash(), [script, ...args], { cwd: dir, env, encoding: 'utf8', input: 'RESTAURER\n', timeout: 30_000 });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
-  return { status: result.status, stderr: result.stderr, calls };
+  const profiles = existsSync(profilesLog) ? readFileSync(profilesLog, 'utf8').split('\n').filter(Boolean) : [];
+  return { status: result.status, stderr: result.stderr, calls, profiles };
 }
 
 describe.each(['deploy/deploy.sh', 'deploy/backup/restore.sh'] as const)('%s : fichier compose complémentaire', (script) => {
@@ -193,5 +207,49 @@ describe('deploy.sh : transcription Whisper', () => {
 
   it('serveur Whisper externe (ASSIST_WHISPER_URL) : aucun profil exigé', () => {
     expect(run('deploy/deploy.sh', `${whisper}ASSIST_WHISPER_URL=https://whisper.ecole.test\n`).status).toBe(0);
+  });
+});
+
+// Incident du 2026-12-04 : Whisper n'a pas pu démarrer (pilote NVIDIA mis à jour sans redémarrage) et a interrompu le
+// démarrage de l'API et de Caddy, déjà arrêtés pour être recréés : application coupée. L'application démarre
+// désormais d'abord, les services des profils facultatifs ensuite.
+describe('deploy.sh : application d’abord, services facultatifs ensuite', () => {
+  const PREFIX = 'compose -f deploy/docker-compose.yml --env-file deploy/.env ';
+  const env = 'DOMAIN=x.test\nASSIST_TRANSCRIPTION_PROVIDER=whisper\nCOMPOSE_PROFILES=whisper\n';
+
+  it('images reconstruites, puis services sans profil, puis le reste', () => {
+    const { status, calls } = run('deploy/deploy.sh', env);
+    expect(status).toBe(0);
+    const at = (command: string) => calls.indexOf(PREFIX + command);
+    expect(at('build')).toBeGreaterThan(-1);
+    expect(at('up -d db migrate api caddy backup')).toBeGreaterThan(at('build'));
+    expect(at('up -d')).toBeGreaterThan(at('up -d db migrate api caddy backup'));
+    expect(calls.some((call) => call.includes('--build'))).toBe(false);
+  });
+
+  it('liste des services sans profil : COMPOSE_PROFILES vide (Whisper, n8n exclus)', () => {
+    const { profiles } = run('deploy/deploy.sh', env);
+    expect(profiles).toEqual(['COMPOSE_PROFILES=']);
+  });
+
+  it('un service facultatif ne démarre pas : l’application tourne, échec signalé comme tel', () => {
+    const { status, stderr, calls } = run('deploy/deploy.sh', env, undefined, { FAKE_DOCKER_FAIL: 'up -d$' });
+    expect(status).toBe(1);
+    expect(calls).toContain(`${PREFIX}up -d db migrate api caddy backup`);
+    expect(stderr).toContain("l'application tourne");
+  });
+
+  it('l’application ne démarre pas : échec, services facultatifs non démarrés', () => {
+    const { status, stderr, calls } = run('deploy/deploy.sh', env, undefined, { FAKE_DOCKER_FAIL: 'up -d db' });
+    expect(status).toBe(1);
+    expect(stderr).toContain("ÉCHEC du redémarrage de l'application");
+    expect(calls).not.toContain(`${PREFIX}up -d`);
+  });
+
+  it('aucun service sans profil trouvé : refus avant tout redémarrage (jamais « up -d » de tout)', () => {
+    const { status, stderr, calls } = run('deploy/deploy.sh', env, undefined, { FAKE_NO_SERVICES: '1' });
+    expect(status).toBe(1);
+    expect(stderr).toContain('aucun service');
+    expect(calls.some((call) => / up -d/.test(call))).toBe(false);
   });
 });
