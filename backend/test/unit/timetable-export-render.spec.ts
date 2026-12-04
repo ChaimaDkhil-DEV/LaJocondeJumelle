@@ -60,6 +60,13 @@ describe('renderTimetablePdf', () => {
     expect(pdfPages(pdf)).toBe(3);
   });
 
+  it('texte arabe : police Noto Sans Arabic embarquée ; sans arabe, Helvetica seule', async () => {
+    const arabic = await renderTimetablePdf(pages([session({ className: 'الصف الأول', subject: 'اللغة العربية' })]), 'Emploi du temps');
+    expect(arabic.toString('latin1')).toMatch(/\/BaseFont \/[A-Z]{6}\+NotoSansArabic/);
+    const latin = await renderTimetablePdf(pages([session()]), 'Emploi du temps');
+    expect(latin.toString('latin1')).not.toContain('NotoSansArabic');
+  });
+
   it('A4 paysage', async () => {
     const pdf = await renderTimetablePdf(pages([session()]), 'Emploi du temps');
     expect(pdf.toString('latin1')).toMatch(/\/MediaBox \[0 0 841\.89 595\.28\]/);

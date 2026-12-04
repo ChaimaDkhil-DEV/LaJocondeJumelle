@@ -1,10 +1,12 @@
 import pdfmake from 'pdfmake';
 import { clip, type ExportPage, type TableEntry, type TimetableTable } from '../domain/export-table';
+import { hasArabic, pdfFragments, visualOrder } from './pdf-text';
 
 /**
- * Rendu PDF (pdfmake) de la structure commune : A4 paysage, marges de 15 mm, Helvetica (police standard, aucun
- * fichier lu), noir sur blanc, filets noirs fins, gris très clair sur les en-têtes seulement. Une page par entité :
- * sur une semaine très chargée, le texte se resserre (10 pt d'abord, voir pdfFit) plutôt que de déborder.
+ * Rendu PDF (pdfmake) de la structure commune : A4 paysage, marges de 15 mm, Helvetica (police standard), noir sur
+ * blanc, filets noirs fins, gris très clair sur les en-têtes seulement. Les lettres arabes passent par Noto Sans Arabic
+ * (police embarquée, OFL), les mots remis dans l'ordre d'affichage (pdf-text.ts). Une page par entité : sur une semaine
+ * très chargée, le texte se resserre (10 pt d'abord, voir pdfFit) plutôt que de déborder.
  */
 
 const MM = 72 / 25.4;
@@ -20,10 +22,29 @@ const TIME_COLUMN = 70;
 const STANDARD_FONTS = /^Helvetica(-Bold|-Oblique|-BoldOblique)?$/;
 // pdfkit (sous pdfmake) dépend de modules ESM (fontkit, linebreak) : Node 24 les charge par require() ; Jest les
 // transpile (test/utils/esm-transform.cjs).
-pdfmake.setFonts({ Helvetica: { normal: 'Helvetica', bold: 'Helvetica-Bold', italics: 'Helvetica-Oblique', bolditalics: 'Helvetica-BoldOblique' } });
-// Aucune ressource extérieure : ni URL, ni fichier local (sauf les polices standard intégrées à pdfkit).
+/** Noto Sans Arabic (@fontsource, WOFF) : sous-ensemble arabe, normal et gras ; l'italique reprend le droit. */
+const ARABIC_REGULAR = require.resolve('@fontsource/noto-sans-arabic/files/noto-sans-arabic-arabic-400-normal.woff');
+const ARABIC_BOLD = require.resolve('@fontsource/noto-sans-arabic/files/noto-sans-arabic-arabic-700-normal.woff');
+pdfmake.setFonts({
+  Helvetica: { normal: 'Helvetica', bold: 'Helvetica-Bold', italics: 'Helvetica-Oblique', bolditalics: 'Helvetica-BoldOblique' },
+  NotoArabic: { normal: ARABIC_REGULAR, bold: ARABIC_BOLD, italics: ARABIC_REGULAR, bolditalics: ARABIC_BOLD },
+});
+// Aucune ressource extérieure : ni URL, ni fichier local, sauf les polices standard de pdfkit et la police arabe.
 pdfmake.setUrlAccessPolicy(() => false);
-pdfmake.setLocalAccessPolicy((path) => STANDARD_FONTS.test(path));
+pdfmake.setLocalAccessPolicy((path) => STANDARD_FONTS.test(path) || path === ARABIC_REGULAR || path === ARABIC_BOLD);
+
+/**
+ * Nœud texte pdfmake : tel quel en latin ; avec de l'arabe, mots dans l'ordre d'affichage, lettres arabes dans la
+ * police arabe, et ligne alignée à droite si elle se lit de droite à gauche.
+ */
+/** Même chose en morceaux à insérer dans une ligne composée (mode compact : classe et horaire sur une ligne). */
+const inline = (value: string): Array<{ text: string; font?: string }> => (hasArabic(value) ? pdfFragments(visualOrder(value).text) : [{ text: value }]);
+
+function txt(value: string, style: Record<string, unknown> = {}) {
+  if (!hasArabic(value)) return { text: value, ...style };
+  const visual = visualOrder(value);
+  return { text: pdfFragments(visual.text), ...(visual.rtl ? { alignment: 'right' } : {}), ...style };
+}
 
 /**
  * Mise en page d'une entité : taille du texte et densité.
@@ -94,17 +115,17 @@ function cellContent(entries: TableEntry[], fit: PdfFit, width: number) {
           ? [
               {
                 text: [
-                  { text: fitLine(e.title, fit, width / 2, true), bold: true, decoration: struck(e) },
+                  ...inline(fitLine(e.title, fit, width / 2, true)).map((part) => ({ ...part, bold: true, decoration: struck(e) })),
                   { text: ` ${e.time}` },
                   ...(e.cancelled ? [{ text: ' Annulée', italics: true }] : []),
                 ],
                 noWrap: true,
               },
-              ...e.lines.map((line) => ({ text: fitLine(line, fit, width), decoration: struck(e), noWrap: true })),
+              ...e.lines.map((line) => txt(fitLine(line, fit, width), { decoration: struck(e), noWrap: true })),
             ]
           : [
-              { text: fitLine(e.title, fit, width, true), bold: true, decoration: struck(e) },
-              ...e.lines.map((line) => ({ text: fitLine(line, fit, width), decoration: struck(e) })),
+              txt(fitLine(e.title, fit, width, true), { bold: true, decoration: struck(e) }),
+              ...e.lines.map((line) => txt(fitLine(line, fit, width), { decoration: struck(e) })),
               { text: e.time },
               ...(e.cancelled ? [{ text: 'Annulée', italics: true }] : []),
             ],
@@ -123,9 +144,9 @@ function pageContent(page: ExportPage, index: number): unknown[] {
       {
         width: '*',
         stack: [
-          { text: header.schoolName, bold: true, fontSize: 11 },
+          txt(header.schoolName, { bold: true, fontSize: 11, alignment: 'left' }),
           { text: 'Emploi du temps', bold: true, fontSize: 14, margin: [0, 2, 0, 0] },
-          { text: header.entity, fontSize: 11 },
+          txt(header.entity, { fontSize: 11, alignment: 'left' }),
         ],
       },
       { width: 'auto', alignment: 'right', stack: [{ text: header.period }, { text: header.edited, margin: [0, 2, 0, 0] }] },
