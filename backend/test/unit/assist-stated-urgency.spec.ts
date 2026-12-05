@@ -28,6 +28,23 @@ describe('statesUrgency', () => {
     expect(statesUrgency(text)).toBe(true);
   });
 
+  // Audit du 2026-12-04 (M3) : la négation ne porte pas au-delà de la ponctuation ni de « mais », « plus » sans « ne »
+  // n'est pas une négation, et « d'urgence » après un verbe dit l'urgence.
+  it.each([
+    'Pas de réseau, urgent.',
+    'Rien ne marche, urgent !',
+    'Sans chauffage, urgent.',
+    'Pas de chauffage dans la salle 3 : c’est urgent',
+    'Ce n’est pas cher mais urgent',
+    'C’est plus urgent que prévu',
+    'De plus en plus urgent',
+    'Le plus urgent : le vidéoprojecteur',
+    'Il faut intervenir d’urgence',
+    'C’est une urgence',
+  ])('%j : dite urgente (audit M3)', (text) => {
+    expect(statesUrgency(text)).toBe(true);
+  });
+
   it.each([
     'Ce n’est pas urgent, merci',
     'Rien d’urgent, quand vous pourrez',
@@ -38,6 +55,23 @@ describe('statesUrgency', () => {
     'Merci d’imprimer le code QR pour la salle 4',
     '',
   ])('%j : pas dite urgente', (text) => {
+    expect(statesUrgency(text)).toBe(false);
+  });
+
+  // Audit du 2026-12-04 (M3) : « ne… plus », « ne… guère » sont des négations ; « urgences » (le service) et les noms
+  // composés « numéro, trousse, cas, sortie, plan… d'urgence » ne disent pas que la demande est urgente.
+  it.each([
+    'Ce n’est plus urgent, le technicien est passé',
+    'Ce n’est guère urgent',
+    'Ce n’est plus du tout urgent',
+    'Ce n’est nullement urgent',
+    'Un élève est parti aux urgences hier, prévenir les parents',
+    'Afficher les numéros d’urgence pour la rentrée',
+    'Compléter la trousse d’urgence de la salle 2',
+    'Rappeler la procédure en cas d’urgence',
+    'Le plan d’urgence n’est plus affiché dans le couloir',
+    'Remplacer l’éclairage de la sortie d’urgence',
+  ])('%j : pas dite urgente (audit M3)', (text) => {
     expect(statesUrgency(text)).toBe(false);
   });
 });
@@ -86,5 +120,20 @@ describe('AssistService : demande dite urgente, priorité Urgente quel que soit 
   it('« pas urgent » : la priorité du modèle est gardée', async () => {
     const result = await service(answering('NORMAL')).suggest(USER, 'Ce n’est pas urgent, imprimer le code QR', CTX);
     expect(result.suggestion).toMatchObject({ priority: 'NORMAL' });
+  });
+
+  it('« n’est plus urgent » : la priorité du modèle est gardée (audit M3)', async () => {
+    const result = await service(answering('NORMAL')).suggest(USER, 'Ce n’est plus urgent, le technicien est passé', CTX);
+    expect(result.suggestion).toMatchObject({ priority: 'NORMAL' });
+  });
+
+  it('« numéros d’urgence » : la priorité du modèle est gardée (audit M3)', async () => {
+    const result = await service(answering('NORMAL')).suggest(USER, 'Imprimer les numéros d’urgence pour la rentrée', CTX);
+    expect(result.suggestion).toMatchObject({ priority: 'NORMAL' });
+  });
+
+  it('« Pas de réseau, urgent. » : la proposition est Urgente (audit M3)', async () => {
+    const result = await service(answering('NORMAL')).suggest(USER, 'Pas de réseau, urgent.', CTX);
+    expect(result.suggestion).toMatchObject({ priority: 'URGENT' });
   });
 });
