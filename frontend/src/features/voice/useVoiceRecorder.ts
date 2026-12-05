@@ -37,6 +37,8 @@ export function useVoiceRecorder({ maxSeconds, onRecorded }: Options) {
   const streamRef = useRef<MediaStream | null>(null);
   const startedAtRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Composant encore affiché : une autorisation du micro accordée après le départ de la page n'enregistre rien.
+  const mountedRef = useRef(false);
   const onRecordedRef = useRef(onRecorded);
   useEffect(() => {
     onRecordedRef.current = onRecorded;
@@ -96,8 +98,14 @@ export function useVoiceRecorder({ maxSeconds, onRecorded }: Options) {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
+      if (!mountedRef.current) return;
       const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
       setState(denied ? 'denied' : 'error');
+      return;
+    }
+    // Page quittée pendant la demande d'autorisation (audit M4) : on libère aussitôt le micro, sans enregistrer.
+    if (!mountedRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
       return;
     }
     streamRef.current = stream;
@@ -117,13 +125,14 @@ export function useVoiceRecorder({ maxSeconds, onRecorded }: Options) {
 
   const clearError = useCallback(() => setError(null), []);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop();
       releaseMedia();
-    },
-    [releaseMedia],
-  );
+    };
+  }, [releaseMedia]);
 
   const elapsedSeconds = elapsedMs / 1000;
   const remainingSeconds = Math.max(0, Math.ceil(maxSeconds - elapsedSeconds));
