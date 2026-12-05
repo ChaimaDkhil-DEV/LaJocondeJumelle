@@ -124,6 +124,40 @@ describe('VoiceRecorder', () => {
     expect(alert).toHaveTextContent(/description écrite/);
   });
 
+  // Audit du 2026-12-04 (M4) : l'utilisateur quitte la page pendant la demande d'autorisation du micro, puis accepte.
+  it('n’enregistre rien et libère le micro si la page est quittée pendant la demande d’autorisation', async () => {
+    installFakeMedia();
+    const track = { stop: vi.fn() };
+    let grant!: () => void;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(
+          () =>
+            new Promise<MediaStream>((resolve) => {
+              grant = () => resolve({ getTracks: () => [track] } as unknown as MediaStream);
+            }),
+        ),
+      },
+    });
+    const onChange = vi.fn();
+    const view = render(<Harness maxSeconds={10} onChange={onChange} />);
+
+    await user().click(screen.getByRole('button', { name: 'Enregistrer un message vocal' }));
+    view.unmount();
+    await act(async () => {
+      grant();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(12_000);
+    });
+
+    expect(track.stop).toHaveBeenCalled();
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('signale un navigateur qui ne permet pas d’enregistrer', () => {
     installFakeMedia({ available: false });
     render(<Harness />);
