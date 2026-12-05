@@ -232,7 +232,9 @@ respond, create a request by hand.
 - Dissatisfaction without a specific fact ("this is unacceptable, do something"): the priority is not
   raised for that; it rests on the facts (danger, due date, impact on classes or
   operations). A request that states it is urgent ("urgent", "en urgence") is suggested as
-  urgent (school decision of 2026-12-04, FR-031); a negation ("pas urgent", "sans urgence") does not count.
+  urgent (school decision of 2026-12-04, FR-031); a negation ("pas urgent", "sans urgence", "n'est plus urgent")
+  does not count, nor does a thing named after an emergency ("numéros d'urgence", "trousse d'urgence", "aux
+  urgences").
 - Suggested category that became inactive or unauthorized between the suggestion and submission: submission
   is refused by the existing checks, with their usual message.
 - Several successive suggestion requests: only the latest are displayed; a late response
@@ -373,10 +375,16 @@ respond, create a request by hand.
 - **FR-031**: The suggested priority MUST rest on the facts expressed (danger to people,
   near due date, impact on classes or operations) and on the guidelines; dissatisfaction
   alone MUST NOT raise it. A request that states it is urgent ("urgent", "urgente", "en urgence",
-  "urgemment", without a close negation such as "pas urgent" or "sans urgence") MUST be suggested as
-  `URGENT`, whatever the provider: the server enforces it after the provider's answer (school decision of
-  2026-12-04, which replaces "insistence alone MUST NOT raise it"). A guideline that sets the priority
-  prevails, unless a danger is reported or the request states it is urgent.
+  "urgemment", "d'urgence" after a verb, "c'est une urgence") MUST be suggested as `URGENT`, whatever the
+  provider: the server enforces it after the provider's answer (school decision of 2026-12-04, which replaces
+  "insistence alone MUST NOT raise it"). A guideline that sets the priority prevails, unless a danger is
+  reported or the request states it is urgent. Do not count (QA audit of 2026-12-04):
+  - a close negation, i.e. within the three preceding words of the same clause: "pas urgent", "rien d'urgent",
+    "sans urgence", "n'est plus urgent", "n'est guère urgent". Punctuation and "mais" end the negation ("Pas de
+    réseau, urgent." states urgency), and "plus" without "ne" is not a negation ("plus urgent que prévu");
+  - "urgences", the hospital service ("parti aux urgences");
+  - a thing named after an emergency: "numéro, trousse, sortie, plan, procédure… d'urgence", "en cas
+    d'urgence".
 - **FR-032**: The original voice message MUST remain the central part: never modified or removed
   by the analysis, kept in the form on failure, sent with the request and playable by
   the recipient according to their rights. The application MUST NOT announce submission until the

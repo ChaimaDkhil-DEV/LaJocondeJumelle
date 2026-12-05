@@ -69,7 +69,7 @@ function firstSentence(text: string): string | undefined {
 /**
  * Priorité d'après les faits exprimés : un danger rend la demande urgente ; une échéance immédiate qui
  * touche les cours ou le fonctionnement aussi ; une demande qui se dit urgente aussi (décision du
- * 2026-12-04, stated-urgency.ts ; « pas urgent » ne compte pas). Un impact sans échéance donne
+ * 2026-12-04, stated-urgency.ts ; « pas urgent », « numéros d'urgence » ne comptent pas). Un impact sans échéance donne
  * « Normale ». Le mécontentement seul (« inadmissible », « encore ») ne change rien.
  */
 const DANGER = {
