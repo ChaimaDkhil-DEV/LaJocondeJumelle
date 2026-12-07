@@ -158,6 +158,16 @@ export function useRequestForm(categories: CategoryOption[], initial: RequestFor
     setSuggested(new Set());
   }
 
+  /**
+   * « Laisser l'assistant choisir » (audit M2) : la catégorie et le destinataire choisis à la main sont retirés, pour
+   * qu'une nouvelle analyse puisse les proposer.
+   */
+  function releaseCategory(): void {
+    setCategoryIdState('');
+    setRecipientId('');
+    mark(['categoryId', 'recipientId'], false);
+  }
+
   /** Valeur saisie ou choisie par l'utilisateur : une nouvelle analyse ne la remplace jamais. */
   function isManual(field: SuggestableField): boolean {
     const value = { categoryId, recipientId: chosenRecipientId, priority, title: title.trim() }[
@@ -230,6 +240,7 @@ export function useRequestForm(categories: CategoryOption[], initial: RequestFor
     suggested,
     applySuggestion,
     clearSuggested,
+    releaseCategory,
     isManual,
     description,
     setDescription,

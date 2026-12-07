@@ -38,6 +38,9 @@ type State =
   | { kind: 'done'; result: SuggestionResult }
   | { kind: 'error'; message: string };
 
+/** Choix de l'utilisateur que l'assistant ne remplace pas (audit M2). */
+type ManualChoice = { kind: 'category'; name: string } | { kind: 'recipient' };
+
 /** Vocal et catégorie à partir desquels les propositions affichées ont été calculées. */
 interface Basis {
   voice: VoiceRecording | null;
@@ -89,13 +92,15 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
   }
 
   /** `changed` : saisie qui vient d'avoir lieu, pas encore visible dans `form`. */
-  async function propose(changed: { voice?: VoiceRecording | null; categoryId?: string } = {}): Promise<void> {
+  async function propose(changed: { voice?: VoiceRecording | null; categoryId?: string; release?: boolean } = {}): Promise<void> {
     const call = ++lastCall.current;
     const current = formRef.current;
     const voice = 'voice' in changed ? (changed.voice ?? null) : current.voice;
     const description = current.description.trim();
     // Catégorie choisie par l'utilisateur : conservée, elle oriente destinataire et priorité.
-    const chosenCategory = changed.categoryId ?? (current.isManual('categoryId') ? current.categoryId : undefined);
+    const chosenCategory = changed.release
+      ? undefined
+      : (changed.categoryId ?? (current.isManual('categoryId') ? current.categoryId : undefined));
     let heard = transcript && transcript.voice === voice ? transcript.text : null;
     try {
       if (voice && heard === null && assistTranscription) {
@@ -155,6 +160,16 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
     void propose({ categoryId });
   };
 
+  /**
+   * « Laisser l'assistant choisir » (audit M2) : catégorie et destinataire choisis à la main sont retirés, et la
+   * nouvelle analyse part sans `categoryId`. La réponse s'applique au formulaire déjà mis à jour (clic : rendu
+   * immédiat, avant la réponse du serveur).
+   */
+  const letAssistantChoose = () => {
+    formRef.current.releaseCategory();
+    void propose({ release: true });
+  };
+
   const onFormChange = useEffectEvent((change: FormChange) =>
     change.type === 'voice' ? onVoiceChange(change.voice) : onCategoryChange(change.categoryId),
   );
@@ -165,6 +180,16 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
   const spoken = transcript && transcript.voice === form.voice ? transcript.text : null;
   const mustTranscribe = Boolean(form.voice) && spoken === null && assistTranscription;
   const result = state.kind === 'done' ? state.result : null;
+  // Choix manuel qui limite l'analyse (catégorie) ou l'empêche de changer la catégorie (destinataire) : on le dit.
+  const categoryName = form.categories.find((c) => c.id === form.categoryId)?.name;
+  const manualChoice: ManualChoice | null =
+    result && basis
+      ? form.isManual('categoryId') && categoryName
+        ? { kind: 'category', name: categoryName }
+        : form.isManual('recipientId')
+          ? { kind: 'recipient' }
+          : null
+      : null;
 
   return {
     form,
@@ -175,6 +200,8 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
     hasBasis: Boolean(basis),
     propose: () => void propose(),
     result,
+    manualChoice,
+    letAssistantChoose,
     // Après une analyse, un destinataire encore vide (circuit A) demande une action : à confirmer.
     recipientToConfirm: Boolean(result && form.isCircuitA && !form.recipientId),
   };
@@ -243,6 +270,20 @@ export function AssistNote({ assist }: { assist: Assist }) {
           </Button>
         )}
       </Box>
+      {assist.manualChoice && (
+        <Box
+          sx={(theme) => ({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.5, color: tokensOf(theme).textSecondary })}
+        >
+          <Typography component="span" sx={{ fontSize: 13, color: 'inherit', mr: 0.5 }}>
+            {assist.manualChoice.kind === 'category'
+              ? t('Catégorie « {name} » choisie par vous : l’assistant ne la change pas.', { name: assist.manualChoice.name })
+              : t('Destinataire choisi par vous : l’assistant ne change ni la catégorie ni le destinataire.')}
+          </Typography>
+          <Button size="small" variant="text" onClick={assist.letAssistantChoose} sx={linkSx}>
+            {t('Laisser l’assistant choisir')}
+          </Button>
+        </Box>
+      )}
       {state.kind === 'done' && why.length > 0 && (
         <Collapse in={showWhy} id={whyId}>
           <Box sx={{ display: 'grid', gap: 0.25, pb: 0.5 }}>

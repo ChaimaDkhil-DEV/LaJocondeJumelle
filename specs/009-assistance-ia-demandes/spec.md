@@ -368,7 +368,11 @@ respond, create a request by hand.
   of the form.
 - **FR-029**: When the user themselves chooses the category after an analysis (direct
   workflow), a new analysis MUST be made for this category (`categoryId`), which is no longer
-  suggested but guides the recipient and the priority.
+  suggested but guides the recipient and the priority. Every later analysis keeps it. The form MUST
+  then say that the category (or a recipient chosen by the user, which keeps the category) is the
+  user's choice and is not changed by the assistant, and MUST offer « Laisser l'assistant choisir »
+  (Let the assistant choose), which removes the chosen category and recipient and runs a new
+  analysis without `categoryId` (QA audit of 2026-12-04, M2).
 - **FR-030**: A new voice message, or its deletion, MUST remove from the fields the values suggested
   from the old voice message (the user's choices stay) and cancel the suggestions token;
   a late response concerning the old voice message MUST be ignored.

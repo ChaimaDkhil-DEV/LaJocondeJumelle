@@ -163,7 +163,7 @@ export function useVoiceRecorder({ maxSeconds, onRecorded }: Options) {
         if (now - inactiveSince >= SILENT_STOP_GRACE_MS) finish(recorder, chunks);
       } else if (elapsed >= maxSeconds * 1000) stop('max');
     }, TICK_MS);
-  }, [finish, maxSeconds, stop]);
+  }, [finish, maxSeconds, releaseMedia, stop]);
 
   const clearError = useCallback(() => setError(null), []);
 
