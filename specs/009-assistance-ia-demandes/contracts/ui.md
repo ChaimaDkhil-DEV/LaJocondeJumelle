@@ -54,6 +54,12 @@ A single centered white card (640 px at most, rounded corners, light shadow); in
 - **Category changed by hand** after an analysis (workflow A): new analysis with this
   category (`categoryId`). **New voice message or voice message deleted**: suggestions, token and
   suggested values of the old voice message removed; manual choices stay.
+- **Manual choice kept** (QA audit of 2026-12-04, M2): after an analysis, a category chosen by the
+  user is said under the sentence: « Catégorie « X » choisie par vous : l'assistant ne la change
+  pas. » (Category "X" chosen by you: the assistant does not change it.); a recipient chosen by the
+  user: « Destinataire choisi par vous : l'assistant ne change ni la catégorie ni le
+  destinataire. ». Small link « Laisser l'assistant choisir » (Let the assistant choose): removes
+  the chosen category and recipient, then runs a new analysis without `categoryId`.
 - A new suggestion request replaces the previous one; a late response is ignored.
   The last `token` is sent with the request (`assistToken`), suggested recipient included.
 - Accessibility: labels linked to fields, `aria-label` on icon buttons, `aria-expanded` on

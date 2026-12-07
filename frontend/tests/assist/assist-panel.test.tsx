@@ -290,6 +290,61 @@ describe('Propositions automatiques', () => {
     expect(screen.getByLabelText('Titre')).toHaveValue('Mes copies');
   });
 
+  // Audit du 2026-12-04 (M2) : une catégorie choisie à la main limite toutes les analyses suivantes ; on le dit, et
+  // l'utilisateur peut rendre la main à l'assistant.
+  it('catégorie choisie à la main : la phrase le dit, avec un lien pour laisser l’assistant choisir', async () => {
+    setup((body) => json(200, body.categoryId === 'cat-p' ? PEER_RESULT : RESULT));
+    await describeNeed('Copies du contrôle pour Paul Martin, merci.');
+    await chooseCategory('Entre collègues');
+    await userEvent.click(proposeButton());
+    await analysisDone();
+
+    expect(screen.getByText('Catégorie « Entre collègues » choisie par vous : l’assistant ne la change pas.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Laisser l’assistant choisir' })).toBeVisible();
+  });
+
+  it('« Laisser l’assistant choisir » : nouvelle analyse sans la catégorie choisie, qui peut alors être proposée', async () => {
+    const calls = setup((body) => json(200, body.categoryId === 'cat-p' ? PEER_RESULT : RESULT));
+    await describeNeed('La photocopieuse du premier étage est en panne.');
+    await chooseCategory('Entre collègues');
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Enseignant destinataire' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Léa Durand' }));
+    await userEvent.click(proposeButton());
+    await analysisDone();
+    expect(suggestionCalls(calls)[0]!.body).toEqual({ text: 'La photocopieuse du premier étage est en panne.', categoryId: 'cat-p' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Laisser l’assistant choisir' }));
+
+    await waitFor(() => expect(suggestionCalls(calls)).toHaveLength(2));
+    expect(suggestionCalls(calls)[1]!.body).toEqual({ text: 'La photocopieuse du premier étage est en panne.' });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Catégorie' })).toHaveTextContent('Intervention technique'));
+    expect(screen.queryByText(/choisie par vous/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Laisser l’assistant choisir' })).not.toBeInTheDocument();
+  });
+
+  it('destinataire choisi à la main : la phrase dit que l’assistant ne change pas la catégorie', async () => {
+    setup(() => json(200, PEER_RESULT));
+    await describeNeed('Copies du contrôle pour Paul Martin, merci.');
+    await userEvent.click(proposeButton());
+    await analysisDone();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Enseignant destinataire' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Léa Durand' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Relancer l’analyse' }));
+    await analysisDone();
+
+    expect(await screen.findByText('Destinataire choisi par vous : l’assistant ne change ni la catégorie ni le destinataire.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Laisser l’assistant choisir' })).toBeVisible();
+  });
+
+  it('sans choix manuel de catégorie ni de destinataire : aucune mention ni lien', async () => {
+    setup();
+    await describeNeed();
+    await userEvent.click(proposeButton());
+    await analysisDone();
+    expect(screen.queryByText(/choisie? par vous/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Laisser l’assistant choisir' })).not.toBeInTheDocument();
+  });
+
   it('demandes similaires repliées derrière une pastille, ouvertes dans un nouvel onglet (010, T007)', async () => {
     setup(() =>
       json(200, {
