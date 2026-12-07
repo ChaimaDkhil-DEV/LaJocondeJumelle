@@ -71,6 +71,9 @@
 - **Decision**: `SuggestionInput.similar = [{ title, categoryName, priority }]`; never
   description, messages, people or identifiers. The cited guidelines remain the only
   accepted `sourceIds`.
+- *(Added 2026-12-07, QA audit m5)* The transcription request sends a vocabulary (`prompt`) with
+  the display names of the recipients the user may choose and the category names. It goes to the
+  school's own Whisper server only, like the audio; it is never logged.
 
 ## R8 — UI (FR-003, FR-012)
 

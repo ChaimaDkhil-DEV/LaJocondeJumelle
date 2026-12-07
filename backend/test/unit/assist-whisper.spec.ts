@@ -65,14 +65,49 @@ describe('whisperTranscriptionProvider', () => {
     expect(form.get('language')).toBe('fr');
     // Audit M5 : verbose_json, pour la confiance de chaque segment (exception documentée : `json` auparavant).
     expect(form.get('response_format')).toBe('verbose_json');
+    // Audit m6 : filtre de détection de la voix demandé explicitement (silence et bruit seul retirés avant décodage),
+    // au lieu de dépendre d'un réglage par défaut du serveur.
+    expect(form.get('vad_filter')).toBe('true');
+    // Sans vocabulaire fourni : aucun champ prompt.
+    expect(form.has('prompt')).toBe(false);
     const file = form.get('file') as File;
     expect(file.type).toBe('audio/mp4');
     expect(Buffer.from(await file.arrayBuffer())).toEqual(AUDIO);
   });
 
+  describe('vocabulaire de l’établissement (audit m5)', () => {
+    const promptOf = async (vocabulary: string[]) => {
+      const transport = reply(200, { text: 'ok' });
+      await whisperTranscriptionProvider(config(), transport).transcribe({ ...input(), vocabulary }, new AbortController().signal);
+      return (await formOf(transport.mock.calls[0]![0])).get('prompt');
+    };
+
+    it('envoie les mots du vocabulaire en une phrase, sans doublon ni entrée vide', async () => {
+      expect(await promptOf(['rez-de-chaussée', 'CDI', 'Photocopies', ' ', 'cdi', 'Mme Ben Salah'])).toBe(
+        'Vocabulaire : rez-de-chaussée, CDI, Photocopies, Mme Ben Salah.',
+      );
+    });
+
+    it('vocabulaire vide : aucun champ prompt', async () => {
+      expect(await promptOf([])).toBeNull();
+      expect(await promptOf(['  '])).toBeNull();
+    });
+
+    it('au plus 600 caractères, sans couper un mot du vocabulaire', async () => {
+      const names = Array.from({ length: 80 }, (_, i) => `Prénom${i} Nom${i}`);
+      const prompt = (await promptOf(names)) as string;
+      expect(prompt.length).toBeLessThanOrEqual(600);
+      expect(prompt.endsWith('.')).toBe(true);
+      const kept = prompt.replace(/^Vocabulaire : /, '').replace(/\.$/, '').split(', ');
+      expect(kept).toEqual(names.slice(0, kept.length));
+    });
+  });
+
   describe('degré de sûreté de la transcription (audit M5)', () => {
     // Valeurs mesurées le 2026-12-07 (speaches 0.8.3, faster-whisper-small, processeur, voix de synthèse, vocal converti
-    // en m4a comme en production) : propre −0,22 ; bruit 5 dB −0,36 ; noms propres −0,44 ; bruit 0 dB −0,52.
+    // en m4a comme en production), avec vocabulaire et vad_filter (audit m5, m6) : propre −0,18 à −0,23 ; noms propres
+    // −0,24 ; bruit 5 dB −0,36 ; bruit 0 dB −0,49. Sans vocabulaire, le bruit 0 dB donnait −0,52 et les noms −0,44 ;
+    // le vocabulaire remonte les scores, d'où le seuil passé de −0,5 à −0,4 (exception documentée).
     const segment = (text: string, avg_logprob: number, start = 0, end = 5, compression_ratio = 1.2) => ({
       text,
       avg_logprob,
@@ -89,9 +124,9 @@ describe('whisperTranscriptionProvider', () => {
     });
 
     it.each([
+      ['noms propres peu courants, avec vocabulaire', -0.24, false],
       ['bruit 5 dB', -0.36, false],
-      ['noms propres peu courants', -0.44, false],
-      ['bruit 0 dB (« en banque depuis demain matin »)', -0.52, true],
+      ['bruit 0 dB avec vocabulaire (« en banque depuis demain matin »)', -0.49, true],
     ])('%s (%d) : peu sûr = %s', async (_label, score, uncertain) => {
       await expect(transcribe({ text: 'x', segments: [segment(' Un texte.', score)] })).resolves.toEqual({ text: 'Un texte.', uncertain });
     });

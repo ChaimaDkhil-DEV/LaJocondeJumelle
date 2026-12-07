@@ -15,6 +15,7 @@ import { AssistRateLimiter } from './assist-rate-limiter';
 import { sanitizeSuggestion, SUGGESTION_LIMITS, type CleanSuggestion } from './domain/sanitize-suggestion';
 import { STATED_URGENCY_REASON, statesUrgency } from './domain/stated-urgency';
 import { refusedRecipients, suggestRecipient, type RecipientCandidate, type RecipientSuggestion } from './domain/suggest-recipient';
+import { SCHOOL_VOCABULARY } from './domain/transcription-vocabulary';
 import { GuidelinesService } from './guidelines.service';
 import { SimilarRequestsService, type SimilarRequest } from './similar-requests.service';
 import {
@@ -190,14 +191,15 @@ export class AssistService {
     try {
       const provider = this.transcriptions;
       if (!provider) throw new AppException('ASSIST_DISABLED');
-      await this.creatableCategories(user, ctx);
+      const categories = await this.creatableCategories(user, ctx);
       await this.consume(user, ctx);
 
       const voice = await this.files.prepareVoice(temp);
       converted = voice.path;
+      const vocabulary = await this.vocabularyFor(categories, user.id);
       const started = Date.now();
       const raw = await this.callProvider('Transcription', provider.name, this.config.assist.transcriptionTimeoutMs, (signal) =>
-        provider.transcribe({ path: voice.path, mimeType: voice.mimeType, durationSeconds: voice.durationSeconds }, signal),
+        provider.transcribe({ path: voice.path, mimeType: voice.mimeType, durationSeconds: voice.durationSeconds, vocabulary }, signal),
       );
       // Texte seul, ou texte et degré de sûreté (audit M5 : texte peu sûr signalé au formulaire, jamais refusé).
       const heard = typeof raw === 'string' ? raw : typeof raw?.text === 'string' ? raw.text : '';
@@ -261,6 +263,16 @@ export class AssistService {
   }
 
   /** Catégories de demande de travail où l'utilisateur peut créer ; aucune : refus journalisé. */
+  /**
+   * Vocabulaire de la transcription (audit m5) : mots de l'établissement, puis noms des destinataires que
+   * l'utilisateur peut choisir (mêmes règles que le formulaire), puis noms des catégories ; le fournisseur garde le
+   * début s'il doit couper.
+   */
+  private async vocabularyFor(categories: CategoryWithMembers[], userId: string): Promise<string[]> {
+    const recipients = await Promise.all(categories.map((c) => this.policies.recipients(c, userId)));
+    return [...SCHOOL_VOCABULARY, ...recipients.flat().map((r) => r.displayName), ...categories.map((c) => c.name)];
+  }
+
   private async creatableCategories(user: AuthenticatedUser, ctx: RequestContext): Promise<CategoryWithMembers[]> {
     const categories = (await this.policies.categories({ active: true, kind: 'WORK' })).filter((c) =>
       canCreateInCategory(user, toPolicyCategory(c)),

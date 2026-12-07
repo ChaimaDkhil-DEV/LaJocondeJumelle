@@ -77,6 +77,8 @@ describe('POST /api/assist/transcriptions', () => {
     expect(res.body).toEqual({ text: 'La photocopieuse du premier étage est en panne.' });
     // Le fournisseur reçoit le vocal contrôlé et converti, comme pour un envoi.
     expect(received).toMatchObject({ mimeType: 'audio/mp4', durationSeconds: expect.any(Number) });
+    // Audit m5 : vocabulaire de l'établissement, catégories que l'utilisateur peut choisir et noms de leurs destinataires.
+    expect(received!.vocabulary).toEqual(expect.arrayContaining(['rez-de-chaussée', 'CDI', 'Photocopies', 'Reprographie']));
 
     expect(await prisma.file.count()).toBe(files);
     expect(listing(process.env.FILES_DIR!)).toEqual(stored);

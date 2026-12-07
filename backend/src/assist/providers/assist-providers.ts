@@ -16,6 +16,11 @@ export interface TranscriptionInput {
   path: string;
   mimeType: string;
   durationSeconds: number;
+  /**
+   * Mots que la transcription doit savoir écrire (audit m5) : vocabulaire de l'établissement, catégories que
+   * l'utilisateur peut choisir et noms de leurs destinataires. Le fournisseur peut l'ignorer.
+   */
+  vocabulary?: readonly string[];
 }
 
 /** Transcription avec son degré de sûreté : `uncertain`, texte probablement faux (vocal très bruité, audit M5). */
