@@ -5,7 +5,10 @@
 - **Decision**: two steps. (1) Parameterized `$queryRaw`: `Request` candidates with `kind = 'WORK'`,
   `status <> 'DRAFT'`, whose `to_tsvector('french', title || ' ' || coalesce(description, ''))`
   matches the query built as for the guidelines (lexemes of the text joined by `|`),
-  `ts_rank > 0`, 20 at most, sorted by rank then descending `createdAt`. (2) `prisma.request.findMany`
+  `ts_rank > 0`, 20 at most, sorted by rank then descending `createdAt`. *(Revised 2026-12-07, QA audit
+  M7)* Same relevance threshold as the guidelines (spec 009, research R5): at least 2 shared lexemes
+  (1 when the text has at most 2), common words excluded; sorted by shared lexemes, then rank, then
+  descending `createdAt`. (2) `prisma.request.findMany`
   with `AND: [visibleRequestsWhere(user), { id: { in: candidats } }]`, then the first 3 in rank
   order.
 - **Why**: the visibility rule remains the list's (`domain/visibility.ts`), without

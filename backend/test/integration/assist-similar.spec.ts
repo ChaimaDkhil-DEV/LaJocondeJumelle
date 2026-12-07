@@ -91,6 +91,20 @@ describe('SimilarRequestsService', () => {
     await expect(similar.find(me, "photocopieuse ' | & ! : \\ ( ) <-> * panne")).resolves.toEqual(expect.any(Array));
   });
 
+  // Audit QA du 2026-12-04, M7 : un seul mot commun ne suffit plus (« panne » ou « chauffage » seuls).
+  it('un seul mot commun avec un message de plusieurs mots : aucune demande (M7)', async () => {
+    const me = await policyUser('enseignante');
+    expect(await similar.find(me, 'Le chauffage du gymnase est en panne')).toEqual([]);
+    // Mots courants : « trop » et « rien » ne comptent pas (titre « …trop faible », description « Rien ne s’imprime. »).
+    expect(await similar.find(me, 'Il fait trop froid au gymnase, rien ne va')).toEqual([]);
+  });
+
+  it('deux mots communs suffisent ; message d’un ou deux mots : un seul suffit (M7)', async () => {
+    const me = await policyUser('enseignante');
+    expect((await similar.find(me, 'Le chauffage de la salle 12 est en panne')).map((r) => r.id)).toEqual([ids.mineOther]);
+    expect((await similar.find(me, 'Chauffage')).map((r) => r.id)).toEqual([ids.mineOther]);
+  });
+
   it('un compte désactivé ne voit rien', async () => {
     const me = await policyUser('enseignante');
     expect(await similar.find({ ...me, active: false }, 'photocopieuse en panne')).toEqual([]);

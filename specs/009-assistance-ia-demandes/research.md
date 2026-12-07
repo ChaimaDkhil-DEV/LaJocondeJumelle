@@ -74,6 +74,10 @@ Design decisions, each with its reason and the alternatives discarded.
   - document: `to_tsvector('french', title || ' ' || body)`;
   - filters: `active = true` and (`categoryId IS NULL` or `categoryId = ANY($allowedCategories)`);
   - ranking `ts_rank`, rank > 0, 5 results at most; excerpt = first 200 characters.
+  - *(Revised 2026-12-07, QA audit M7: one shared word was enough.)* Lexemes of one letter and the
+    common words of `backend/src/assist/domain/search-relevance.ts` are left out of the text. A guideline
+    must share at least 2 of the remaining lexemes (1 when the text has at most 2). Order: number of
+    shared lexemes, then `ts_rank`, then category-specific before general.
 - **Why**: a few dozen guidelines; the PostgreSQL 17 `french` configuration
   is enough, with no extension or index (negligible scan). The access filters are in the
   query: an unauthorized guideline is never read (FR-016, SC-006).

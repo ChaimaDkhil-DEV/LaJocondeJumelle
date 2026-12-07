@@ -44,7 +44,8 @@ describe('Recherche des consignes', () => {
   });
 
   it('ignore les consignes inactives et celles des catégories non autorisées ; garde les générales', async () => {
-    const titles = (await service.search('photocopieuse panne porte fuite', [photocopiesId])).map((g) => g.title);
+    // M7 : « danger » ajouté, pour que la consigne générale « Sécurité » partage deux mots avec le texte.
+    const titles = (await service.search('photocopieuse panne porte fuite danger', [photocopiesId])).map((g) => g.title);
     expect(titles).not.toContain('Ancienne consigne');
     expect(titles).not.toContain('Réservée aux travaux');
     expect(titles.some((t) => t === 'Sécurité' || t.startsWith('Consigne générale'))).toBe(true);
@@ -55,6 +56,28 @@ describe('Recherche des consignes', () => {
   it('retrouve les formes fléchies françaises (pluriels, accents)', async () => {
     const titles = (await service.search('Les photocopieuses sont bloquées', [photocopiesId])).map((g) => g.title);
     expect(titles).toContain('Pannes de reprographie');
+  });
+
+  // Audit QA du 2026-12-04, M7 : avec le moteur `rules`, la première consigne trouvée impose sa catégorie et sa
+  // priorité ; une consigne qui ne partage qu'un mot (« photocopieuse ») avec un long message n'est pas pertinente.
+  it('message de plusieurs mots : au moins deux mots communs, un seul ne suffit pas (M7)', async () => {
+    const found = await service.search('La photocopieuse de la salle des professeurs est en panne depuis ce matin', [photocopiesId, travauxId]);
+    expect(found.map((g) => g.title)).toEqual(['Pannes de reprographie']);
+    expect(await service.search('Le vidéoprojecteur de la salle 12 est en panne', [photocopiesId, travauxId])).toEqual([]);
+  });
+
+  it('les consignes qui partagent le plus de mots passent en premier (M7)', async () => {
+    const found = await service.search('Fuite d’eau qui bloque la porte de la photocopieuse en panne', [photocopiesId, travauxId]);
+    expect(found.map((g) => g.title)).toEqual(['Réservée aux travaux', 'Pannes de reprographie']);
+  });
+
+  it('les mots courants (« tout », « urgent », « bonjour », « merci »…) ne comptent pas (M7)', async () => {
+    // « Sécurité » contient « Tout » et « urgente » : sans l'exclusion, ces deux mots suffiraient.
+    expect(await service.search('Tout est urgent, il faut repeindre le mur et changer la serrure', [photocopiesId])).toEqual([]);
+    // Message réduit à un seul vrai mot (« toner ») : ce mot suffit.
+    expect((await service.search('Bonjour, merci, j’ai besoin de toner depuis hier', [photocopiesId])).map((g) => g.title)).toEqual([
+      'Pannes de reprographie',
+    ]);
   });
 
   it('ne renvoie rien sans mot commun, ou pour un texte vide', async () => {

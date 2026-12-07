@@ -182,7 +182,9 @@ suggestions (timeout 1 s); real measurement recorded in `docs/validation/verific
 
 - **FR-001**: The system MUST find up to 3 work requests similar to the submitted text,
   by French word matching on the title and description, ranked by closeness
-  then by descending creation date.
+  then by descending creation date. *(Clarified 2026-12-07, QA audit M7)* Same relevance rule as
+  the guidelines (spec 009, FR-017): at least two shared words, one when the text has only one or
+  two, common words excluded; the requests sharing the most words come first.
 - **FR-002**: Similar requests MUST be limited to the requests the user can already
   view, with exactly the visibility rules of the request list; drafts and
   class shifts are excluded.
