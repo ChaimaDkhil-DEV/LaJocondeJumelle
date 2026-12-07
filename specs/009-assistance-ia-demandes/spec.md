@@ -228,7 +228,9 @@ respond, create a request by hand.
 - Ambiguous or incomplete request: the response may suggest only some fields; several
   plausible categories or a need that is too vague: no category is chosen arbitrarily, the
   field stays to be chosen. No reliable suggestion: « Aucune suggestion fiable : remplissez les
-  champs vous-même. » (No reliable suggestion: fill in the fields yourself.).
+  champs vous-même. » (No reliable suggestion: fill in the fields yourself.). *(Added 2026-12-07,
+  QA audit m7)* Values suggested by an earlier analysis are then removed from the fields (they no
+  longer have a token, hence no history); the user's own choices stay.
 - Dissatisfaction without a specific fact ("this is unacceptable, do something"): the priority is not
   raised for that; it rests on the facts (danger, due date, impact on classes or
   operations). A request that states it is urgent ("urgent", "en urgence") is suggested as
