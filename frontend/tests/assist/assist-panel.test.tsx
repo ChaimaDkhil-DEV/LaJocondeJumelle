@@ -570,6 +570,41 @@ describe('Propositions automatiques : vocal, disponibilité et erreurs (T035)', 
     expect(screen.getByLabelText('Titre')).toHaveValue('Nouveau vocal.');
   });
 
+  // Audit QA du 2026-12-04, M5 : un vocal très bruité donne un texte plausible mais faux ; l'utilisateur ne voit pas
+  // la transcription (FR-006), il est donc averti de bien vérifier les champs préremplis.
+  const UNCLEAR_HINT = 'Message vocal difficile à comprendre : vérifiez bien les champs proposés, ou réenregistrez dans un endroit plus calme.';
+
+  it('transcription peu sûre : champs préremplis, avec l’avertissement à la place de la phrase habituelle (M5)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const calls = setup(undefined, {
+      settings: { assistTranscription: true },
+      onTranscribe: () => json(200, { text: 'La photocopieuse est en banque depuis demain matin.', uncertain: true }),
+    });
+    await screen.findByRole('heading', { name: 'Nouvelle demande' });
+    await recordVoice(user);
+
+    expect(await screen.findByText(UNCLEAR_HINT)).toBeVisible();
+    expect(screen.queryByText(SUGGESTED_HINT)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Titre')).toHaveValue('Photocopieuse du 1er en panne');
+    expect(suggestionCalls(calls).map((c) => c.body)).toEqual([{ text: 'La photocopieuse est en banque depuis demain matin.' }]);
+    // La transcription reste non affichée (FR-006).
+    expect(screen.queryByText(/en banque/)).not.toBeInTheDocument();
+
+    // « Relancer l'analyse » réutilise la même transcription : l'avertissement reste.
+    await user.click(await analysisDone());
+    await waitFor(() => expect(suggestionCalls(calls)).toHaveLength(2));
+    expect(await screen.findByText(UNCLEAR_HINT)).toBeVisible();
+  });
+
+  it('transcription sûre : la phrase habituelle, sans avertissement (M5)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    setup(undefined, { settings: { assistTranscription: true }, onTranscribe: () => json(200, { text: 'Transcription du vocal.' }) });
+    await screen.findByRole('heading', { name: 'Nouvelle demande' });
+    await recordVoice(user);
+    expect(await screen.findByText(SUGGESTED_HINT)).toBeVisible();
+    expect(screen.queryByText(UNCLEAR_HINT)).not.toBeInTheDocument();
+  });
+
   it('TRANSCRIPTION_EMPTY : message, vocal conservé, aucune proposition demandée', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const calls = setup(undefined, {

@@ -47,6 +47,8 @@ interface Basis {
   categoryId: string | undefined;
 }
 
+/** Transcription peu sûre (vocal très bruité, audit M5) : elle n'est pas affichée (FR-006), on invite à vérifier. */
+const UNCLEAR_VOICE_HINT = t('Message vocal difficile à comprendre : vérifiez bien les champs proposés, ou réenregistrez dans un endroit plus calme.');
 const VOICE_KEPT = t('Votre message vocal est conservé : remplissez les champs vous-même ou relancez l’analyse.');
 
 /**
@@ -62,7 +64,7 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
   const online = useOnline();
   const [state, setState] = useState<State>({ kind: 'idle' });
   // Transcription liée à l'enregistrement : un nouveau vocal la rend caduque.
-  const [transcript, setTranscript] = useState<{ voice: VoiceRecording; text: string } | null>(null);
+  const [transcript, setTranscript] = useState<{ voice: VoiceRecording; text: string; uncertain: boolean } | null>(null);
   const [basis, setBasis] = useState<Basis | null>(null);
   // Une nouvelle demande de propositions remplace la précédente : la réponse tardive est ignorée.
   const lastCall = useRef(0);
@@ -105,8 +107,11 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
     try {
       if (voice && heard === null && assistTranscription) {
         setState({ kind: 'transcribing' });
+        let uncertain = false;
         try {
-          heard = (await requestTranscription(voice)).text;
+          const transcription = await requestTranscription(voice);
+          heard = transcription.text;
+          uncertain = transcription.uncertain === true;
         } catch (error) {
           if (call !== lastCall.current) return;
           const reason = error instanceof ApiError ? error.message : t('La transcription du message vocal n’a pas abouti.');
@@ -114,7 +119,7 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
           return;
         }
         if (call !== lastCall.current) return;
-        setTranscript({ voice, text: heard });
+        setTranscript({ voice, text: heard, uncertain });
       }
       const text = [description, heard?.trim()].filter(Boolean).join('\n');
       if (!text) {
@@ -191,6 +196,9 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
           : null
       : null;
 
+  // Analyse faite sur un vocal dont la transcription est peu sûre (audit M5) : on le signale.
+  const unclearVoice = Boolean(result && basis?.voice && transcript?.voice === basis.voice && transcript.uncertain);
+
   return {
     form,
     available,
@@ -201,6 +209,7 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
     propose: () => void propose(),
     result,
     manualChoice,
+    unclearVoice,
     letAssistantChoose,
     // Après une analyse, un destinataire encore vide (circuit A) demande une action : à confirmer.
     recipientToConfirm: Boolean(result && form.isCircuitA && !form.recipientId),
@@ -229,7 +238,7 @@ export function AssistNote({ assist }: { assist: Assist }) {
   else if (state.kind === 'analysing') sentence = t('Recherche de propositions…');
   else if (state.kind === 'error') sentence = state.message;
   else if (result && !suggestion) sentence = t('Aucune suggestion fiable : remplissez les champs vous-même.');
-  else if (suggestion && form.suggested.size > 0) sentence = SUGGESTED_HINT;
+  else if (suggestion && form.suggested.size > 0) sentence = assist.unclearVoice ? UNCLEAR_VOICE_HINT : SUGGESTED_HINT;
   // Résumé proposé : information à lire, jamais recopiée dans la description saisie.
   const why = [
     suggestion?.summary && t('Résumé proposé : {summary}', { summary: suggestion.summary }),

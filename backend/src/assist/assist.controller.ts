@@ -39,7 +39,7 @@ export class AssistController {
     @CurrentUser() user: AuthenticatedUser,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Req() req: Request,
-  ): Promise<{ text: string }> {
+  ): Promise<{ text: string; uncertain?: true }> {
     if (!file) {
       throw new AppException('VALIDATION_ERROR', { fields: [{ field: 'file', messages: ['Fichier manquant'] }] });
     }

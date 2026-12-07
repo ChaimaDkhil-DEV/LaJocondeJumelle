@@ -63,10 +63,82 @@ describe('whisperTranscriptionProvider', () => {
     const form = await formOf(request);
     expect(form.get('model')).toBe('Systran/faster-whisper-small');
     expect(form.get('language')).toBe('fr');
-    expect(form.get('response_format')).toBe('json');
+    // Audit M5 : verbose_json, pour la confiance de chaque segment (exception documentée : `json` auparavant).
+    expect(form.get('response_format')).toBe('verbose_json');
     const file = form.get('file') as File;
     expect(file.type).toBe('audio/mp4');
     expect(Buffer.from(await file.arrayBuffer())).toEqual(AUDIO);
+  });
+
+  describe('degré de sûreté de la transcription (audit M5)', () => {
+    // Valeurs mesurées le 2026-12-07 (speaches 0.8.3, faster-whisper-small, processeur, voix de synthèse, vocal converti
+    // en m4a comme en production) : propre −0,22 ; bruit 5 dB −0,36 ; noms propres −0,44 ; bruit 0 dB −0,52.
+    const segment = (text: string, avg_logprob: number, start = 0, end = 5, compression_ratio = 1.2) => ({
+      text,
+      avg_logprob,
+      compression_ratio,
+      no_speech_prob: 0.02,
+      start,
+      end,
+    });
+    const transcribe = (body: unknown) => whisperTranscriptionProvider(config(), reply(200, body)).transcribe(input(), new AbortController().signal);
+
+    it('segments sûrs : le texte des segments, sûr', async () => {
+      const body = { text: 'ignoré', segments: [segment(' La photocopieuse est en panne.', -0.22), segment(' Merci.', -0.22, 5, 7)] };
+      await expect(transcribe(body)).resolves.toEqual({ text: 'La photocopieuse est en panne. Merci.', uncertain: false });
+    });
+
+    it.each([
+      ['bruit 5 dB', -0.36, false],
+      ['noms propres peu courants', -0.44, false],
+      ['bruit 0 dB (« en banque depuis demain matin »)', -0.52, true],
+    ])('%s (%d) : peu sûr = %s', async (_label, score, uncertain) => {
+      await expect(transcribe({ text: 'x', segments: [segment(' Un texte.', score)] })).resolves.toEqual({ text: 'Un texte.', uncertain });
+    });
+
+    it('score moyen pondéré par la durée des segments', async () => {
+      const longSure = segment(' Long et clair.', -0.2, 0, 9);
+      const shortUnsure = segment(' Court.', -1.5, 9, 10);
+      await expect(transcribe({ text: 'x', segments: [longSure, shortUnsure] })).resolves.toMatchObject({ uncertain: false });
+      await expect(transcribe({ text: 'x', segments: [segment(' Court et clair.', -0.2, 0, 1), segment(' Long.', -0.8, 1, 10)] })).resolves.toMatchObject({
+        uncertain: true,
+      });
+    });
+
+    it('texte répétitif (compression_ratio > 2,4) : peu sûr', async () => {
+      await expect(transcribe({ text: 'x', segments: [segment(' merci merci merci merci', -0.2, 0, 5, 3.1)] })).resolves.toEqual({
+        text: 'merci merci merci merci',
+        uncertain: true,
+      });
+    });
+
+    it.each([
+      ' Sous-titres réalisés par la communauté d’Amara.org',
+      ' Sous-titres par la communauté d\'Amara.org',
+      ' Sous-titrage ST\' 501',
+      ' Sous-titrage Société Radio-Canada',
+    ])('générique inventé sur du bruit (%j) : retiré du texte, transcription peu sûre', async (credit) => {
+      const body = { text: 'x', segments: [segment(' La photocopieuse est en panne.', -0.3), segment(credit, -0.3, 5, 9)] };
+      await expect(transcribe(body)).resolves.toEqual({ text: 'La photocopieuse est en panne.', uncertain: true });
+    });
+
+    it('seulement un générique inventé : texte vide (le service répond TRANSCRIPTION_EMPTY)', async () => {
+      await expect(transcribe({ text: 'x', segments: [segment(' Sous-titres réalisés par la communauté d\'Amara.org', -0.4)] })).resolves.toEqual({
+        text: '',
+        uncertain: true,
+      });
+    });
+
+    it('une phrase qui parle de sous-titres n’est pas retirée', async () => {
+      const body = { text: 'x', segments: [segment(' Il manque les sous-titres de la vidéo pour la classe de 4e B.', -0.25)] };
+      await expect(transcribe(body)).resolves.toEqual({ text: 'Il manque les sous-titres de la vidéo pour la classe de 4e B.', uncertain: false });
+    });
+
+    it('serveur sans segments, ou segments illisibles : le texte seul, sans degré de sûreté', async () => {
+      await expect(transcribe({ text: 'Bonjour.' })).resolves.toBe('Bonjour.');
+      await expect(transcribe({ text: 'Bonjour.', segments: [] })).resolves.toBe('Bonjour.');
+      await expect(transcribe({ text: 'Bonjour.', segments: [{ text: ' Bonjour.', avg_logprob: 'haut' }] })).resolves.toBe('Bonjour.');
+    });
   });
 
   it('envoie la langue configurée (arabe) au lieu du français', async () => {

@@ -18,7 +18,9 @@ Adds two booleans, derived from the server configuration:
 - Body: `multipart/form-data`, field `file` (recording from the form).
 - Checks: those of `POST /api/files` for a voice message (size, signature, duration, conversion).
 - Call limit: shared with suggestions (research R7).
-- `200`: `{ "text": "…" }` (at most 4,000 characters).
+- `200`: `{ "text": "…" }` (at most 4,000 characters), or `{ "text": "…", "uncertain": true }` when the
+  provider judges the transcription unreliable (very noisy voice message, QA audit M5). The text is
+  returned either way: the form warns, it never refuses.
 - Errors: `ASSIST_DISABLED` (404) if transcription is disabled; `FILE_TOO_LARGE` (413),
   `FILE_TYPE_NOT_ALLOWED` (415), `VOICE_TOO_SHORT` / `VOICE_TOO_LONG` (existing);
   `TRANSCRIPTION_EMPTY` (422); `ASSIST_RATE_LIMITED` (429); `ASSIST_UNAVAILABLE` (503).
