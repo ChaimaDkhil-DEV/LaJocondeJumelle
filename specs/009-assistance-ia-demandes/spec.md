@@ -377,7 +377,12 @@ respond, create a request by hand.
   - otherwise the recipient chosen by the provider, if it is allowed for the category (relaxation
     introduced by #164);
   - a recipient the message refuses (« pas à X », « je ne veux pas que X… ») MUST never be
-    suggested, neither by the rule nor from the provider's response.
+    suggested, neither by the rule nor from the provider's response;
+  - *(added 2026-12-07, QA audit m17)* a colleague whose declared availability is « Absent » MUST
+    never be suggested: they are not sent to the provider, and when they are the only allowed
+    recipient or the one the message designates, no recipient is suggested (no one else in their
+    place). « Indisponible » concerns coverage only and does not exclude. The user can still choose
+    an absent colleague; the form flags them as absent.
   Category with administrative validation: no recipient suggested. The form MUST neither display nor send anything but a recipient from the
   allowed list; submission keeps its checks (FR-011).
 - **FR-028**: After an analysis, a recipient left empty (direct workflow) MUST be flagged

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { Priority } from '@prisma/client';
+import type { Availability, Priority } from '@prisma/client';
 import { rm } from 'node:fs/promises';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -56,18 +56,30 @@ export interface SuggestionResult {
   similar: SimilarRequest[];
 }
 
+/** Collègue déclaré absent (disponibilité « Absent ») ; « Indisponible » ne concerne que les gardes (couverture). */
+function isAbsent(candidate: { availability?: Availability }): boolean {
+  return candidate.availability === 'ABSENT';
+}
+
 /**
  * Destinataire proposé, seulement parmi ceux que les règles d'affectation autorisent pour cette
  * catégorie et ce demandeur (mêmes règles que le formulaire et que l'envoi) ; circuit B : aucun.
  * La règle du serveur (spec 009, FR-027 : seul destinataire, ou seul destinataire désigné) l'emporte ; à défaut,
  * le destinataire proposé par le fournisseur, déjà contrôlé par sanitizeSuggestion, s'il est dans la liste et si le
- * message ne le refuse pas (« pas à X », audit M1).
+ * message ne le refuse pas (« pas à X », audit M1). Un collègue déclaré absent n'est jamais proposé (audit m17) : seul
+ * destinataire ou désigné par son nom, le champ reste à remplir par l'utilisateur, sans autre personne à sa place.
  */
-function recipientFor(text: string, candidates: readonly RecipientCandidate[], proposed: string | undefined): RecipientSuggestion | null {
+function recipientFor(
+  text: string,
+  candidates: ReadonlyArray<RecipientCandidate & { availability?: Availability }>,
+  proposed: string | undefined,
+): RecipientSuggestion | null {
+  const absent = new Set(candidates.filter(isAbsent).map((c) => c.id));
   const byRule = suggestRecipient(text, candidates);
-  if (byRule) return byRule;
+  if (byRule) return absent.has(byRule.recipientId) ? null : byRule;
   const refused = refusedRecipients(text, candidates);
-  const chosen = proposed && !refused.includes(proposed) ? candidates.find((c) => c.id === proposed) : undefined;
+  const chosen =
+    proposed && !refused.includes(proposed) && !absent.has(proposed) ? candidates.find((c) => c.id === proposed) : undefined;
   return chosen
     ? { recipientId: chosen.id, recipientName: chosen.displayName, recipientReason: 'Proposé par l’analyse parmi les destinataires autorisés de la catégorie.' }
     : null;
@@ -109,10 +121,11 @@ export class AssistService {
     const recipientsOf = new Map(
       await Promise.all(offered.map(async (c) => [c.id, await this.policies.recipients(c, user.id)] as const)),
     );
+    // Un collègue absent n'est pas transmis au fournisseur, qui ne peut donc pas le proposer (audit m17).
     const categories = offered.map((c) => ({
       id: c.id,
       name: c.name,
-      recipients: (recipientsOf.get(c.id) ?? []).map((r) => ({ id: r.id, name: r.displayName })),
+      recipients: (recipientsOf.get(c.id) ?? []).filter((r) => !isAbsent(r)).map((r) => ({ id: r.id, name: r.displayName })),
     }));
 
     const [found, similar] = await Promise.all([
