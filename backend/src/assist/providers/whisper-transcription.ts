@@ -42,11 +42,13 @@ export const nodeTransport: WhisperTransport = ({ url, headers, body, signal, ca
 
 /**
  * Score moyen (avg_logprob, pondéré par la durée) sous lequel la transcription est jugée peu sûre (audit M5). Mesures du
- * 2026-12-07 (speaches 0.8.3, faster-whisper-small sur processeur, voix de synthèse, vocal converti en m4a) : propre
- * −0,12 à −0,23 ; bruit 5 dB −0,36 (fin fausse, non détectée) ; noms propres peu courants −0,44 ; bruit 0 dB −0,52
- * (« en banque depuis demain matin »). Provisoire : à recaler sur des voix réelles et sur le serveur de l'école (GPU).
+ * 2026-12-07 (speaches 0.8.3, faster-whisper-small sur processeur, voix de synthèse, vocal converti en m4a), avec
+ * vocabulaire et vad_filter comme en production (audit m5, m6) : propre −0,18 à −0,23 ; noms propres peu courants
+ * −0,24 ; bruit 5 dB −0,36 (fin fausse, non détectée) ; bruit 0 dB −0,49 (« en banque depuis demain matin »). Le
+ * vocabulaire remonte les scores (sans lui : noms −0,44, bruit 0 dB −0,52), d'où −0,4 au lieu de −0,5.
+ * Provisoire : à recaler sur des voix réelles et sur le serveur de l'école (GPU).
  */
-const LOW_CONFIDENCE = -0.5;
+const LOW_CONFIDENCE = -0.4;
 /** Texte très répétitif : boucle connue de Whisper (même seuil que Whisper lui-même). */
 const REPETITIVE = 2.4;
 /** Génériques de sous-titres que Whisper invente sur du bruit ou du silence : retirés, et la transcription est peu sûre. */
@@ -55,6 +57,31 @@ const INVENTED_CREDITS = [
   /^sous titrage st 501$/,
   /^sous titrage societe radio canada$/,
 ];
+
+/**
+ * Longueur maximale du vocabulaire envoyé (`prompt`, audit m5) : Whisper n'en garde que les 223 derniers jetons ;
+ * 600 caractères restent en dessous, sans que le serveur coupe le début.
+ */
+const PROMPT_LIMIT = 600;
+
+/** Vocabulaire en une phrase, sans doublon (casse ignorée) ni entrée vide, coupé entre deux mots ; vide : null. */
+function promptOf(vocabulary: readonly string[] | undefined): string | null {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  const PREFIX = 'Vocabulaire : ';
+  let length = PREFIX.length + 1;
+  for (const raw of vocabulary ?? []) {
+    const item = raw.replace(/\s+/g, ' ').trim();
+    const key = item.toLocaleLowerCase('fr');
+    if (!item || seen.has(key)) continue;
+    const added = (kept.length > 0 ? 2 : 0) + item.length;
+    if (length + added > PROMPT_LIMIT) break;
+    seen.add(key);
+    kept.push(item);
+    length += added;
+  }
+  return kept.length > 0 ? `${PREFIX}${kept.join(', ')}.` : null;
+}
 
 interface Segment {
   text: string;
@@ -130,6 +157,12 @@ export function whisperTranscriptionProvider(config: WhisperConfig, transport: W
       if (config.language) form.append('language', config.language);
       // verbose_json : texte et segments avec leur score, pour juger la transcription (audit M5).
       form.append('response_format', 'verbose_json');
+      // Détection de la voix demandée explicitement (audit m6) : silence et bruit seul retirés avant le décodage, au
+      // lieu de dépendre d'un réglage par défaut du serveur.
+      form.append('vad_filter', 'true');
+      // Noms et lieux de l'établissement (audit m5) : jamais journalisés.
+      const prompt = promptOf(input.vocabulary);
+      if (prompt) form.append('prompt', prompt);
       const { body, contentType } = await encode(form);
 
       const headers: Record<string, string> = { 'content-type': contentType, 'content-length': String(body.length) };
