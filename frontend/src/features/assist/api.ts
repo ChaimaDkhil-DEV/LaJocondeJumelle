@@ -40,9 +40,16 @@ export interface SimilarRequest {
   status: RequestStatus;
 }
 
-/** `categoryId` : catégorie choisie par l'utilisateur, conservée ; destinataire et priorité en dépendent. */
-export function requestSuggestions(text: string, categoryId?: string): Promise<SuggestionResult> {
-  return apiFetch<SuggestionResult>('/api/assist/suggestions', { method: 'POST', body: categoryId ? { text, categoryId } : { text } });
+/**
+ * `categoryId` : catégorie choisie par l'utilisateur, conservée ; destinataire et priorité en dépendent. `signal` :
+ * annulation ou délai dépassé côté navigateur (audit m13).
+ */
+export function requestSuggestions(text: string, categoryId?: string, signal?: AbortSignal): Promise<SuggestionResult> {
+  return apiFetch<SuggestionResult>('/api/assist/suggestions', {
+    method: 'POST',
+    body: categoryId ? { text, categoryId } : { text },
+    ...(signal ? { signal } : {}),
+  });
 }
 
 /**
@@ -54,8 +61,8 @@ export interface Transcription {
   uncertain?: true;
 }
 
-export function requestTranscription(voice: VoiceRecording): Promise<Transcription> {
+export function requestTranscription(voice: VoiceRecording, signal?: AbortSignal): Promise<Transcription> {
   const form = new FormData();
   form.append('file', voice.blob, `message-vocal.${extensionFor(voice.mimeType)}`);
-  return apiFetch<Transcription>('/api/assist/transcriptions', { method: 'POST', body: form });
+  return apiFetch<Transcription>('/api/assist/transcriptions', { method: 'POST', body: form, ...(signal ? { signal } : {}) });
 }
