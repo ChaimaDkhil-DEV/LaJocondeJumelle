@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { AppException } from '../common/errors';
 import { PrismaService } from '../common/prisma.service';
 import type { AdminContext } from '../users/users.service';
+import { GENERIC_LEXEMES } from './domain/search-relevance';
 import type { CreateGuidelineDto, UpdateGuidelineDto } from './guidelines.dto';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -128,25 +129,33 @@ export class GuidelinesService {
   }
 
   /**
-   * Consignes actives les plus proches du texte, générales ou des catégories autorisées (research R5).
-   * Chaque mot du texte devient un lexème cité (`quote_literal`) : aucun opérateur tsquery n'est
-   * interprété, quel que soit le texte saisi. À pertinence égale, la consigne propre à une
-   * catégorie passe avant les consignes générales.
+   * Consignes actives pertinentes pour le texte, générales ou des catégories autorisées (research R5, FR-017).
+   * Pertinente : au moins deux mots (lexèmes) en commun avec le texte, un seul quand le texte n'en compte qu'un ou
+   * deux, mots courants exclus (domain/search-relevance.ts ; audit M7 : un seul mot commun ne suffit plus). Les
+   * consignes qui partagent le plus de mots passent en premier, puis les plus proches (`ts_rank`) ; à égalité, celle d'une catégorie avant les générales.
+   * Chaque mot du texte devient un lexème cité (`quote_literal`) : aucun opérateur tsquery n'est interprété.
    */
   async search(text: string, allowedCategoryIds: string[]): Promise<FoundGuideline[]> {
     if (!text.trim()) return [];
     const rows = await this.prisma.$queryRaw<Array<{ id: string; title: string; body: string; categoryId: string | null }>>`
       WITH q AS (
-        SELECT to_tsquery('simple', string_agg(quote_literal(lexeme), ' | ')) AS query
+        SELECT to_tsquery('simple', string_agg(quote_literal(lexeme), ' | ')) AS query,
+          array_agg(lexeme) AS lexemes,
+          CASE WHEN count(*) <= 2 THEN 1 ELSE 2 END AS needed
         FROM unnest(to_tsvector('french', ${text}))
+        WHERE length(lexeme) >= 2 AND lexeme <> ALL(${[...GENERIC_LEXEMES]}::text[])
       )
       SELECT g."id", g."title", g."body", g."categoryId"
-      FROM "Guideline" g, q
+      FROM "Guideline" g
+      CROSS JOIN q
+      CROSS JOIN LATERAL (SELECT to_tsvector('french', g."title" || ' ' || g."body") AS doc) d
+      CROSS JOIN LATERAL (SELECT count(*) AS shared FROM unnest(tsvector_to_array(d.doc)) AS l(lexeme) WHERE l.lexeme = ANY(q.lexemes)) s
       WHERE q.query IS NOT NULL
         AND g."active" = true
         AND (g."categoryId" IS NULL OR g."categoryId" = ANY(${allowedCategoryIds}::uuid[]))
-        AND ts_rank(to_tsvector('french', g."title" || ' ' || g."body"), q.query) > 0
-      ORDER BY ts_rank(to_tsvector('french', g."title" || ' ' || g."body"), q.query) DESC,
+        AND s.shared >= q.needed
+      ORDER BY s.shared DESC,
+        ts_rank(d.doc, q.query) DESC,
         (g."categoryId" IS NOT NULL) DESC,
         g."title"
       LIMIT ${SEARCH_LIMIT}

@@ -322,6 +322,10 @@ respond, create a request by hand.
   the user can create, MUST be usable for suggestions and be cited.
 - **FR-017**: The guidelines used MUST be chosen by relevance to the request text
   (at most 5 per suggestion); if none is relevant, the response MUST say so.
+  *(Clarified 2026-12-07, QA audit M7)* A guideline is relevant when it shares at least two words with
+  the text, or one word when the text has only one or two. Common words that say nothing about the
+  subject (articles, polite formulas, « besoin », « depuis », « urgent »…) do not count. The
+  guidelines sharing the most words come first.
 - **FR-018**: Any modification of the guidelines MUST be recorded in the audit log: author,
   date and time, action, title; without the full text.
 
