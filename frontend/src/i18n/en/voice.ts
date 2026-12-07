@@ -2,6 +2,7 @@ export const voice: Record<string, string> = {
   'Le message est trop court (1 seconde minimum). Réessayez.': 'The message is too short (1 second minimum). Try again.',
   'Durée maximale atteinte : enregistrement arrêté (durée {duration}).': 'Maximum length reached: recording stopped (length {duration}).',
   'Enregistrement terminé (durée {duration}). Vous pouvez l’écouter avant l’envoi.': 'Recording finished (length {duration}). You can listen to it before sending.',
+  'Enregistrement interrompu (durée {duration}). Vous pouvez l’écouter ou recommencer.': 'Recording interrupted (length {duration}). You can listen to it or record again.',
   'Enregistrement en cours…': 'Recording…',
   'L’accès au micro a été refusé. Autorisez le micro pour ce site dans les réglages de votre navigateur, ou écrivez votre demande dans la description écrite.': 'Microphone access was denied. Allow the microphone for this site in your browser settings, or write your request in the written description.',
   'Votre navigateur ne permet pas d’enregistrer un message vocal. Écrivez votre demande dans la description.': 'Your browser cannot record a voice message. Write your request in the description.',

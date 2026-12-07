@@ -15,6 +15,8 @@ export type RecorderState = 'idle' | 'requesting' | 'recording' | 'denied' | 'un
 export const MIN_SECONDS = 1;
 const TICK_MS = 200;
 const WARN_RATIO = 0.8;
+/** Délai après lequel un enregistreur arrêté sans événement « stop » est considéré comme terminé. */
+const SILENT_STOP_GRACE_MS = 1000;
 
 interface Options {
   maxSeconds: number;
@@ -51,40 +53,56 @@ export function useVoiceRecorder({ maxSeconds, onRecorded }: Options) {
     streamRef.current = null;
   }, []);
 
-  const stop = useCallback(
-    (reason: 'user' | 'max' = 'user') => {
-      const recorder = recorderRef.current;
-      if (!recorder || recorder.state === 'inactive') return;
-      const durationMs = Math.min(Date.now() - startedAtRef.current, maxSeconds * 1000);
-      const durationSeconds = Math.round(durationMs / 100) / 10;
-      const chunks: Blob[] = [];
+  /** Raison de l'arrêt demandé ; `null` tant que rien n'est demandé (un arrêt sans raison vient du navigateur). */
+  const stopRef = useRef<{ reason: 'user' | 'max'; at: number } | null>(null);
 
-      recorder.ondataavailable = (event: BlobEvent | { data: Blob }) => {
-        if (event.data.size > 0) chunks.push(event.data);
-      };
-      recorder.onstop = () => {
-        releaseMedia();
-        recorderRef.current = null;
-        setState('idle');
-        setElapsedMs(0);
-        if (durationSeconds < MIN_SECONDS) {
-          setError(t('Le message est trop court (1 seconde minimum). Réessayez.'));
-          setNotice('');
-          return;
-        }
-        const mimeType = recorder.mimeType || pickRecorderFormat() || 'audio/webm';
-        const blob = new Blob(chunks, { type: mimeType });
-        setNotice(
-          reason === 'max'
-            ? t('Durée maximale atteinte : enregistrement arrêté (durée {duration}).', { duration: formatDuration(durationSeconds) })
-            : t('Enregistrement terminé (durée {duration}). Vous pouvez l’écouter avant l’envoi.', { duration: formatDuration(durationSeconds) }),
-        );
-        onRecordedRef.current({ blob, url: URL.createObjectURL(blob), mimeType, durationSeconds });
-      };
-      recorder.stop();
+  /**
+   * Fin d'un enregistrement, une seule fois par enregistreur : à l'événement « stop », ou au tic du minuteur si
+   * l'enregistreur s'est arrêté sans le signaler. Le micro est toujours libéré.
+   */
+  const finish = useCallback(
+    (recorder: MediaRecorder, chunks: Blob[]) => {
+      if (recorderRef.current !== recorder) return;
+      recorderRef.current = null;
+      releaseMedia();
+      if (!mountedRef.current) return;
+      const requested = stopRef.current;
+      const durationMs = Math.min((requested?.at ?? Date.now()) - startedAtRef.current, maxSeconds * 1000);
+      const durationSeconds = Math.round(durationMs / 100) / 10;
+      setElapsedMs(0);
+      if (chunks.length === 0) {
+        // Arrêté sans rien remonter (audit m9) : rien à écouter, on le dit.
+        setNotice('');
+        setState('error');
+        return;
+      }
+      setState('idle');
+      if (durationSeconds < MIN_SECONDS) {
+        setError(t('Le message est trop court (1 seconde minimum). Réessayez.'));
+        setNotice('');
+        return;
+      }
+      const mimeType = recorder.mimeType || pickRecorderFormat() || 'audio/webm';
+      const blob = new Blob(chunks, { type: mimeType });
+      const duration = formatDuration(durationSeconds);
+      setNotice(
+        requested?.reason === 'max'
+          ? t('Durée maximale atteinte : enregistrement arrêté (durée {duration}).', { duration })
+          : requested?.reason === 'user'
+            ? t('Enregistrement terminé (durée {duration}). Vous pouvez l’écouter avant l’envoi.', { duration })
+            : t('Enregistrement interrompu (durée {duration}). Vous pouvez l’écouter ou recommencer.', { duration }),
+      );
+      onRecordedRef.current({ blob, url: URL.createObjectURL(blob), mimeType, durationSeconds });
     },
     [maxSeconds, releaseMedia],
   );
+
+  const stop = useCallback((reason: 'user' | 'max' = 'user') => {
+    const recorder = recorderRef.current;
+    if (!recorder || recorder.state === 'inactive') return;
+    stopRef.current = { reason, at: Date.now() };
+    recorder.stop();
+  }, []);
 
   const start = useCallback(async () => {
     const format = pickRecorderFormat();
@@ -109,19 +127,43 @@ export function useVoiceRecorder({ maxSeconds, onRecorded }: Options) {
       return;
     }
     streamRef.current = stream;
-    const recorder = new MediaRecorder(stream, { mimeType: format });
-    recorderRef.current = recorder;
-    startedAtRef.current = Date.now();
+    // Les événements sont branchés dès le départ : un arrêt décidé par le navigateur (micro débranché, autorisation
+    // retirée) termine l'enregistrement comme un arrêt demandé (audit m9).
+    const chunks: Blob[] = [];
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: format });
+      recorder.ondataavailable = (event: BlobEvent | { data: Blob }) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onstop = () => finish(recorder, chunks);
+      recorderRef.current = recorder;
+      stopRef.current = null;
+      startedAtRef.current = Date.now();
+      recorder.start();
+    } catch {
+      // L'enregistreur ne peut pas démarrer (audit m9) : on libère le micro et on le signale.
+      recorderRef.current = null;
+      releaseMedia();
+      setState('error');
+      return;
+    }
     setElapsedMs(0);
     setNotice(t('Enregistrement en cours…'));
     setState('recording');
-    recorder.start();
+    // Un enregistreur arrêté envoie ses données puis « stop » un peu après : on ne conclut à un arrêt silencieux
+    // qu'après un délai de grâce.
+    let inactiveSince: number | null = null;
     timerRef.current = setInterval(() => {
-      const elapsed = Date.now() - startedAtRef.current;
+      const now = Date.now();
+      const elapsed = now - startedAtRef.current;
       setElapsedMs(elapsed);
-      if (elapsed >= maxSeconds * 1000) stop('max');
+      if (recorder.state === 'inactive') {
+        inactiveSince ??= now;
+        if (now - inactiveSince >= SILENT_STOP_GRACE_MS) finish(recorder, chunks);
+      } else if (elapsed >= maxSeconds * 1000) stop('max');
     }, TICK_MS);
-  }, [maxSeconds, stop]);
+  }, [finish, maxSeconds, stop]);
 
   const clearError = useCallback(() => setError(null), []);
 

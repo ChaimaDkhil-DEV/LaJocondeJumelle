@@ -158,6 +158,110 @@ describe('VoiceRecorder', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  /** Micro accordé tout de suite, avec une piste observable (pour vérifier qu'elle est libérée). */
+  function micWithTrack(): { stop: ReturnType<typeof vi.fn> } {
+    const track = { stop: vi.fn() };
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [track] }) as unknown as MediaStream) },
+    });
+    return track;
+  }
+
+  // Audit du 2026-12-04 (m9) : l'enregistreur ne peut pas démarrer après l'autorisation du micro.
+  it('signale l’échec et libère le micro si l’enregistreur ne peut pas démarrer', async () => {
+    installFakeMedia();
+    const track = micWithTrack();
+    class Throwing extends FakeMediaRecorder {
+      constructor(stream: MediaStream, options?: { mimeType?: string }) {
+        super(stream, options);
+        throw new DOMException('Format refusé', 'NotSupportedError');
+      }
+    }
+    vi.stubGlobal('MediaRecorder', Throwing);
+    render(<Harness />);
+
+    await user().click(screen.getByRole('button', { name: 'Enregistrer un message vocal' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Impossible d’accéder au micro/);
+    expect(screen.getByRole('button', { name: 'Enregistrer un message vocal' })).toBeEnabled();
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  // Audit du 2026-12-04 (m9) : le navigateur arrête l'enregistrement de lui-même (micro débranché, autorisation
+  // retirée) : on sort de l'enregistrement, on garde ce qui a été enregistré et on libère le micro.
+  it('garde le vocal et libère le micro si le navigateur arrête l’enregistrement', async () => {
+    installFakeMedia();
+    const track = micWithTrack();
+    render(<Harness />);
+    const u = user();
+
+    await u.click(screen.getByRole('button', { name: 'Enregistrer un message vocal' }));
+    await act(async () => {
+      vi.advanceTimersByTime(3_000);
+    });
+    await act(async () => {
+      FakeMediaRecorder.instances[0].stop(); // arrêt par le navigateur : événements dataavailable puis stop
+    });
+
+    expect(screen.queryByRole('button', { name: 'Arrêter l’enregistrement' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('value')).toHaveTextContent('3s');
+    expect(screen.getByRole('status')).toHaveTextContent(/Enregistrement interrompu/);
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it('sort de l’enregistrement si l’enregistreur s’arrête sans rien remonter', async () => {
+    installFakeMedia();
+    const track = micWithTrack();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+
+    await user().click(screen.getByRole('button', { name: 'Enregistrer un message vocal' }));
+    await act(async () => {
+      vi.advanceTimersByTime(2_000);
+    });
+    FakeMediaRecorder.instances[0].state = 'inactive'; // arrêté sans événement ni donnée
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    // Délai de grâce : les événements d'un arrêt arrivent un peu après le changement d'état.
+    expect(screen.getByRole('button', { name: 'Arrêter l’enregistrement' })).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+
+    expect(screen.queryByRole('button', { name: 'Arrêter l’enregistrement' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Impossible d’accéder au micro/);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it('garde le vocal quand les événements de l’arrêt arrivent après le changement d’état (navigateur réel)', async () => {
+    installFakeMedia();
+    class Delayed extends FakeMediaRecorder {
+      override stop(): void {
+        if (this.state === 'inactive') return;
+        this.state = 'inactive';
+        setTimeout(() => {
+          this.ondataavailable?.({ data: new Blob(['audio'], { type: this.mimeType }) });
+          this.onstop?.();
+        }, 400);
+      }
+    }
+    vi.stubGlobal('MediaRecorder', Delayed);
+    render(<Harness />);
+    const u = user();
+
+    await record(u, 4);
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+
+    expect(screen.getByTestId('value')).toHaveTextContent('4s');
+    expect(screen.getByRole('status')).toHaveTextContent(/Enregistrement terminé/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('signale un navigateur qui ne permet pas d’enregistrer', () => {
     installFakeMedia({ available: false });
     render(<Harness />);
