@@ -146,6 +146,33 @@ describe('POST /api/assist/transcriptions', () => {
     expect(res.body.error.code).toBe('TRANSCRIPTION_EMPTY');
   });
 
+  // Audit QA du 2026-12-04, m11 : la transcription échappait à la limite des envois de fichiers ; Multer écrivait
+  // jusqu'à 25 Mio sur le disque avant tout refus. Compte à part (« autre ») : la limite est commune et en mémoire.
+  it('limite des envois commune avec POST /api/files : refus 429 avant toute écriture, fournisseur non appelé (m11)', async () => {
+    const autre = await loginAs(app, 'autre');
+    for (let i = 0; i < 30; i++) {
+      const res = await request(app.getHttpServer())
+        .post('/api/files')
+        .set('Cookie', autre)
+        .set('Origin', TEST_ORIGIN)
+        .field('kind', 'VOICE')
+        .attach('file', fixture('not-audio.webm'));
+      expect(res.status).toBe(415);
+    }
+    const temp = listing(UPLOAD_TMP_DIR);
+    const res = await request(app.getHttpServer())
+      .post('/api/assist/transcriptions')
+      .set('Cookie', autre)
+      .set('Origin', TEST_ORIGIN)
+      .attach('file', fixture('sample.webm'));
+    expect(res.status).toBe(429);
+    expect(res.body.error).toMatchObject({ code: 'RATE_LIMITED', message: 'Trop d’envois en peu de temps. Patientez une minute avant de réessayer.' });
+    expect(received).toBeNull();
+    expect(listing(UPLOAD_TMP_DIR)).toEqual(temp);
+    // Un autre compte n'est pas touché.
+    expect((await transcribe('sample.webm')).status).toBe(200);
+  });
+
   it('exige un fichier', async () => {
     const res = await request(app.getHttpServer()).post('/api/assist/transcriptions').set('Cookie', enseignante).set('Origin', TEST_ORIGIN);
     expect(res.status).toBe(400);

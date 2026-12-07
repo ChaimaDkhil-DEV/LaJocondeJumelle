@@ -2,7 +2,10 @@ import { Injectable, type CanActivate, type ExecutionContext } from '@nestjs/com
 import type { Request } from 'express';
 import { AppException } from './errors';
 
-/** Envois autorisés par utilisateur et par fenêtre, tous points d'envoi confondus (pièces, vocaux, photos de profil). */
+/**
+ * Envois autorisés par utilisateur et par fenêtre, tous points d'envoi confondus (pièces, vocaux, photos de profil,
+ * vocaux à transcrire pour l'assistance).
+ */
 export const UPLOAD_RATE_LIMIT = 30;
 export const UPLOAD_RATE_WINDOW_MS = 60_000;
 

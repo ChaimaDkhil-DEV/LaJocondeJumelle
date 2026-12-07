@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +8,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AppException } from '../common/errors';
 import { clientIp, requestPath } from '../common/request-info';
+import { UploadRateLimitGuard } from '../common/upload-rate-limit.guard';
 import { MAX_UPLOAD_BYTES, UPLOAD_TMP_DIR } from '../files/files.controller';
 import type { RequestContext } from '../requests/requests.service';
 import { SuggestDto } from './assist.dto';
@@ -26,9 +27,13 @@ export class AssistController {
     return this.assist.suggest(user, dto.text, contextOf(req), dto.categoryId);
   }
 
-  /** Vocal du formulaire (multipart, champ `file`), contrôlé comme POST /api/files puis effacé. */
+  /**
+   * Vocal du formulaire (multipart, champ `file`), contrôlé comme POST /api/files puis effacé. Même limite des envois
+   * que les autres points d'envoi (audit m11), vérifiée avant Multer : un envoi refusé n'écrit rien sur le disque.
+   */
   @Post('transcriptions')
   @HttpCode(200)
+  @UseGuards(UploadRateLimitGuard)
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({ destination: UPLOAD_TMP_DIR, filename: (_req, _file, cb) => cb(null, randomUUID()) }),
