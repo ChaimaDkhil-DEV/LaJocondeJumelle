@@ -65,7 +65,7 @@ function json(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-type Calls = Array<{ url: string; method: string; body: unknown }>;
+type Calls = Array<{ url: string; method: string; body: unknown; signal?: AbortSignal | null }>;
 type SuggestBody = { text: string; categoryId?: string };
 type Suggest = (body: SuggestBody) => Response | Promise<Response>;
 interface Options {
@@ -80,7 +80,7 @@ function setup(onSuggest: Suggest = () => json(200, RESULT), options: Options = 
     vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? 'GET';
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
-      calls.push({ url, method, body });
+      calls.push({ url, method, body, signal: init.signal });
       if (url === '/api/settings/client') return json(200, { ...SETTINGS, ...options.settings });
       if (url === '/api/assist/transcriptions' && method === 'POST')
         return options.onTranscribe ? options.onTranscribe() : json(200, { text: 'Transcription du vocal.' });
@@ -398,11 +398,14 @@ describe('Propositions automatiques', () => {
     expect(screen.queryByText(/À confirmer/)).not.toBeInTheDocument();
   });
 
+  // Audit m13 : le lien est désactivé pendant l'analyse ; on annule pour en relancer une autre (exception documentée :
+  // le test relançait directement pendant le chargement).
   it('ignore la réponse tardive d’une demande de propositions remplacée', async () => {
     const pending: Array<(r: Response) => void> = [];
     setup(() => new Promise<Response>((r) => pending.push(r)));
     await describeNeed();
     await userEvent.click(proposeButton());
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler' }));
     await userEvent.type(screen.getByLabelText('Description (facultative)'), ' Urgent.');
     await userEvent.click(proposeButton());
     await waitFor(() => expect(pending).toHaveLength(2));
@@ -412,6 +415,32 @@ describe('Propositions automatiques', () => {
     pending[0]!(json(200, RESULT));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByLabelText('Titre')).toHaveValue('Deuxième proposition');
+  });
+
+  // Audit QA du 2026-12-04, m13 : un double clic envoyait deux analyses (deux unités du quota), sans annulation possible.
+  it('pendant l’analyse : lien désactivé, un double clic n’envoie qu’une analyse, « Annuler » proposé (m13)', async () => {
+    const calls = setup(() => new Promise<Response>(() => undefined));
+    await describeNeed();
+    await userEvent.dblClick(proposeButton());
+    expect(await screen.findByRole('button', { name: 'Annuler' })).toBeVisible();
+    expect(proposeButton()).toBeDisabled();
+    expect(suggestionCalls(calls)).toHaveLength(1);
+  });
+
+  it('« Annuler » interrompt l’analyse ; sa réponse tardive est ignorée et l’analyse peut être relancée (m13)', async () => {
+    let answer!: (r: Response) => void;
+    const calls = setup(() => new Promise<Response>((r) => (answer = r)));
+    await describeNeed();
+    await userEvent.click(proposeButton());
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler' }));
+
+    expect(suggestionCalls(calls)[0]!.signal?.aborted).toBe(true);
+    expect(screen.queryByText('Recherche de propositions…')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument();
+    expect(proposeButton()).toBeEnabled();
+    answer(json(200, RESULT));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByLabelText('Titre')).toHaveValue('');
   });
 
   it('transmet le jeton du dernier résultat à l’envoi de la demande', async () => {
@@ -603,6 +632,58 @@ describe('Propositions automatiques : vocal, disponibilité et erreurs (T035)', 
     await recordVoice(user);
     expect(await screen.findByText(SUGGESTED_HINT)).toBeVisible();
     expect(screen.queryByText(UNCLEAR_HINT)).not.toBeInTheDocument();
+  });
+
+  // Audit QA du 2026-12-04, m8 : description et transcription réunies dépassaient la limite du serveur (erreur 400).
+  it('description et transcription trop longues : texte analysé de 4 000 caractères au plus, les deux gardés (m8)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const heard = `Transcription ${'mot '.repeat(800)}`.trim();
+    const calls = setup(undefined, { settings: { assistTranscription: true }, onTranscribe: () => json(200, { text: heard }) });
+    await screen.findByRole('heading', { name: 'Nouvelle demande' });
+    // Description plus courte que la moitié de la place : elle reste entière, la transcription est coupée.
+    const description = `Description ${'texte '.repeat(200)}`.trim();
+    await user.click(await openDescription(user));
+    await user.paste(description);
+    await recordVoice(user);
+
+    await waitFor(() => expect(suggestionCalls(calls)).toHaveLength(1));
+    const { text } = suggestionCalls(calls)[0]!.body as SuggestBody;
+    expect(text.length).toBeLessThanOrEqual(4000);
+    expect(text.startsWith(`${description}\n`)).toBe(true);
+    expect(text).toContain('\nTranscription mot mot');
+    expect(await screen.findByText(SUGGESTED_HINT)).toBeVisible();
+  });
+
+  // Audit m13 : une réponse qui n'arrive jamais laissait « Transcription du message vocal… » affiché sans fin.
+  it('transcription sans réponse : interrompue après 6 minutes, vocal conservé (m13)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const calls = setup(undefined, { settings: { assistTranscription: true }, onTranscribe: () => new Promise<Response>(() => undefined) });
+    await screen.findByRole('heading', { name: 'Nouvelle demande' });
+    await recordVoice(user);
+    expect(await screen.findByText('Transcription du message vocal…')).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(359_000);
+    });
+    expect(screen.getByText('Transcription du message vocal…')).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(await screen.findByText(/^L’analyse a pris trop de temps\./)).toHaveTextContent(voiceKept);
+    expect(calls.find((c) => c.url === '/api/assist/transcriptions')!.signal?.aborted).toBe(true);
+    expect(screen.getByRole('button', { name: 'Relancer l’analyse' })).toBeEnabled();
+  });
+
+  it('propositions sans réponse : interrompues après 60 secondes (m13)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    setup(() => new Promise<Response>(() => undefined));
+    await screen.findByRole('heading', { name: 'Nouvelle demande' });
+    await user.type(await openDescription(user), 'La photocopieuse est en panne.');
+    await user.click(screen.getByRole('button', { name: 'Proposer une catégorie et une priorité' }));
+    expect(await screen.findByText('Recherche de propositions…')).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(await screen.findByText('L’analyse a pris trop de temps. Vous pouvez remplir la demande vous-même ou la relancer.')).toBeVisible();
   });
 
   it('TRANSCRIPTION_EMPTY : message, vocal conservé, aucune proposition demandée', async () => {

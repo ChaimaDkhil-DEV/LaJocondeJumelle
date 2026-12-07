@@ -14,6 +14,7 @@ import { visuallyHidden } from '../../components/a11y';
 import { font, tokensOf } from '../../design/tokens';
 import { SUGGESTED_HINT, type FormChange, type RequestFormState, type SuggestedValues } from '../requests/RequestForm';
 import type { VoiceRecording } from '../voice/VoiceRecorder';
+import { analysisText } from './analysisText';
 import { requestSuggestions, requestTranscription, type Suggestion, type SuggestionResult } from './api';
 import { t } from '../../i18n';
 
@@ -50,6 +51,18 @@ interface Basis {
 /** Transcription peu sûre (vocal très bruité, audit M5) : elle n'est pas affichée (FR-006), on invite à vérifier. */
 const UNCLEAR_VOICE_HINT = t('Message vocal difficile à comprendre : vérifiez bien les champs proposés, ou réenregistrez dans un endroit plus calme.');
 const VOICE_KEPT = t('Votre message vocal est conservé : remplissez les champs vous-même ou relancez l’analyse.');
+const TOO_LONG = t('L’analyse a pris trop de temps.');
+const TOO_LONG_TYPED = t('L’analyse a pris trop de temps. Vous pouvez remplir la demande vous-même ou la relancer.');
+
+/**
+ * Délais côté navigateur (audit m13) : une réponse qui n'arrive jamais ne laisse plus l'analyse affichée sans fin. Ils
+ * dépassent les plafonds du serveur : propositions, 20 s par fournisseur et un repli (ASSIST_TIMEOUT_MS) ;
+ * transcription, 300 s au plus (ASSIST_TRANSCRIPTION_TIMEOUT_MS), plus l'envoi et la conversion du vocal.
+ */
+const SUGGESTIONS_TIMEOUT_MS = 60_000;
+const TRANSCRIPTION_TIMEOUT_MS = 360_000;
+/** Raison d'annulation d'une requête dont le délai est dépassé (les autres annulations sont silencieuses). */
+const TIMED_OUT = 'délai dépassé';
 
 /**
  * Propositions automatiques (spec 009, US1, US4) du formulaire « Nouvelle demande ». Dès qu'un vocal
@@ -68,6 +81,9 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
   const [basis, setBasis] = useState<Basis | null>(null);
   // Une nouvelle demande de propositions remplace la précédente : la réponse tardive est ignorée.
   const lastCall = useRef(0);
+  // Requête en cours (audit m13) : interrompue quand elle est remplacée, annulée ou que le formulaire se ferme.
+  const inflight = useRef<AbortController | null>(null);
+  useEffect(() => () => inflight.current?.abort(), []);
   // Formulaire du dernier rendu : une réponse arrive parfois après des saisies de l'utilisateur.
   const formRef = useRef(form);
   useEffect(() => {
@@ -96,6 +112,26 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
   /** `changed` : saisie qui vient d'avoir lieu, pas encore visible dans `form`. */
   async function propose(changed: { voice?: VoiceRecording | null; categoryId?: string; release?: boolean } = {}): Promise<void> {
     const call = ++lastCall.current;
+    inflight.current?.abort();
+    const controller = new AbortController();
+    inflight.current = controller;
+    /**
+     * Requête bornée par son délai : au-delà, elle est interrompue et l'erreur le dit. L'attente cesse dès
+     * l'annulation, même si la requête elle-même ne s'arrête pas.
+     */
+    const timed = async <T,>(ms: number, send: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+      const { signal } = controller;
+      const timer = setTimeout(() => controller.abort(TIMED_OUT), ms);
+      try {
+        return await new Promise<T>((resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          send(signal).then(resolve, reject);
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const timedOut = () => controller.signal.reason === TIMED_OUT;
     const current = formRef.current;
     const voice = 'voice' in changed ? (changed.voice ?? null) : current.voice;
     const description = current.description.trim();
@@ -109,25 +145,30 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
         setState({ kind: 'transcribing' });
         let uncertain = false;
         try {
-          const transcription = await requestTranscription(voice);
+          const transcription = await timed(TRANSCRIPTION_TIMEOUT_MS, (signal) => requestTranscription(voice, signal));
           heard = transcription.text;
           uncertain = transcription.uncertain === true;
         } catch (error) {
           if (call !== lastCall.current) return;
-          const reason = error instanceof ApiError ? error.message : t('La transcription du message vocal n’a pas abouti.');
+          const reason = timedOut()
+            ? TOO_LONG
+            : error instanceof ApiError
+              ? error.message
+              : t('La transcription du message vocal n’a pas abouti.');
           setState({ kind: 'error', message: `${reason} ${VOICE_KEPT}` });
           return;
         }
         if (call !== lastCall.current) return;
         setTranscript({ voice, text: heard, uncertain });
       }
-      const text = [description, heard?.trim()].filter(Boolean).join('\n');
+      // Au plus 4 000 caractères, la limite du serveur (audit m8).
+      const text = analysisText(description, heard);
       if (!text) {
         setState({ kind: 'idle' });
         return;
       }
       setState({ kind: 'analysing' });
-      const result = await requestSuggestions(text, chosenCategory);
+      const result = await timed(SUGGESTIONS_TIMEOUT_MS, (signal) => requestSuggestions(text, chosenCategory, signal));
       if (call !== lastCall.current) return;
       setState({ kind: 'done', result });
       setBasis({ voice, categoryId: result.suggestion?.categoryId ?? chosenCategory });
@@ -135,10 +176,24 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
       applyResult(result.suggestion);
     } catch (error) {
       if (call !== lastCall.current) return;
+      if (timedOut()) {
+        setState({ kind: 'error', message: voice ? `${TOO_LONG} ${VOICE_KEPT}` : TOO_LONG_TYPED });
+        return;
+      }
       const reason = error instanceof ApiError ? error.message : t('Les propositions ne sont pas disponibles pour le moment.');
       setState({ kind: 'error', message: voice ? `${reason} ${VOICE_KEPT}` : reason });
+    } finally {
+      if (inflight.current === controller) inflight.current = null;
     }
   }
+
+  /** « Annuler » (audit m13) : l'analyse en cours est interrompue ; le vocal et les champs restent. */
+  const cancel = () => {
+    lastCall.current++;
+    inflight.current?.abort();
+    inflight.current = null;
+    setState({ kind: 'idle' });
+  };
 
   /**
    * Nouveau vocal (ou vocal supprimé) : les propositions de l'ancien ne valent plus et sont retirées
@@ -148,6 +203,7 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
     const pending = state.kind === 'transcribing' || state.kind === 'analysing';
     if ((basis && basis.voice !== voice) || pending || state.kind === 'error') {
       lastCall.current++;
+      inflight.current?.abort();
       setState({ kind: 'idle' });
       setBasis(null);
       onToken(null);
@@ -207,6 +263,7 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
     canPropose: Boolean(description || spoken?.trim() || mustTranscribe),
     hasBasis: Boolean(basis),
     propose: () => void propose(),
+    cancel,
     result,
     manualChoice,
     unclearVoice,
@@ -272,10 +329,15 @@ export function AssistNote({ assist }: { assist: Assist }) {
             {t('Voir pourquoi')}
           </Button>
         )}
-        {/* Reste actif pendant le chargement : une nouvelle demande remplace la précédente. */}
+        {/* Désactivé pendant l'analyse : un double clic n'en envoie qu'une ; « Annuler » l'interrompt (audit m13). */}
         {assist.canPropose && (
-          <Button size="small" variant="text" onClick={assist.propose} sx={linkSx}>
+          <Button size="small" variant="text" onClick={assist.propose} disabled={busy} sx={linkSx}>
             {action}
+          </Button>
+        )}
+        {busy && (
+          <Button size="small" variant="text" onClick={assist.cancel} sx={linkSx}>
+            {t('Annuler')}
           </Button>
         )}
       </Box>

@@ -1,5 +1,8 @@
 export const assist: Record<string, string> = {
   'Votre message vocal est conservé : remplissez les champs vous-même ou relancez l’analyse.': 'Your voice message is kept: fill in the fields yourself or run the analysis again.',
+  'L’analyse a pris trop de temps.': 'The analysis took too long.',
+  'L’analyse a pris trop de temps. Vous pouvez remplir la demande vous-même ou la relancer.':
+    'The analysis took too long. You can fill in the request yourself or run it again.',
   'Message vocal difficile à comprendre : vérifiez bien les champs proposés, ou réenregistrez dans un endroit plus calme.':
     'Voice message hard to understand: check the suggested fields carefully, or record again somewhere quieter.',
   'La transcription du message vocal n’a pas abouti.': 'The voice message could not be transcribed.',
