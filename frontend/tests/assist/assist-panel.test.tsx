@@ -53,7 +53,7 @@ const PEER_RESULT = {
     priority: 'NORMAL',
     recipientId: 'martin',
     recipientName: 'Paul Martin',
-    recipientReason: '« Paul Martin » est cité et fait partie des destinataires autorisés.',
+    recipientReason: '« Paul Martin » est désigné dans le message et fait partie des destinataires autorisés.',
     missing: [],
   },
   sources: [],
