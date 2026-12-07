@@ -45,9 +45,17 @@ export function requestSuggestions(text: string, categoryId?: string): Promise<S
   return apiFetch<SuggestionResult>('/api/assist/suggestions', { method: 'POST', body: categoryId ? { text, categoryId } : { text } });
 }
 
-/** Transcription du vocal du formulaire (spec 009, US4) : rien n'est conservé côté serveur. */
-export function requestTranscription(voice: VoiceRecording): Promise<{ text: string }> {
+/**
+ * Transcription du vocal du formulaire (spec 009, US4) : rien n'est conservé côté serveur. `uncertain` : texte peu
+ * sûr (vocal très bruité, audit M5), à signaler sans afficher la transcription.
+ */
+export interface Transcription {
+  text: string;
+  uncertain?: true;
+}
+
+export function requestTranscription(voice: VoiceRecording): Promise<Transcription> {
   const form = new FormData();
   form.append('file', voice.blob, `message-vocal.${extensionFor(voice.mimeType)}`);
-  return apiFetch<{ text: string }>('/api/assist/transcriptions', { method: 'POST', body: form });
+  return apiFetch<Transcription>('/api/assist/transcriptions', { method: 'POST', body: form });
 }

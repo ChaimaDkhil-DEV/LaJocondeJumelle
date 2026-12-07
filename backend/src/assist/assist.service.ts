@@ -185,7 +185,7 @@ export class AssistService {
    * Transcription d'un vocal (spec 009, US4) : mêmes contrôles qu'un envoi de vocal, puis appel du
    * fournisseur. Rien n'est conservé : ni ligne File, ni fichier, ni texte.
    */
-  async transcribe(user: AuthenticatedUser, temp: UploadedTempFile, ctx: RequestContext): Promise<{ text: string }> {
+  async transcribe(user: AuthenticatedUser, temp: UploadedTempFile, ctx: RequestContext): Promise<{ text: string; uncertain?: true }> {
     let converted: string | null = null;
     try {
       const provider = this.transcriptions;
@@ -199,10 +199,15 @@ export class AssistService {
       const raw = await this.callProvider('Transcription', provider.name, this.config.assist.transcriptionTimeoutMs, (signal) =>
         provider.transcribe({ path: voice.path, mimeType: voice.mimeType, durationSeconds: voice.durationSeconds }, signal),
       );
-      const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, MAX_TRANSCRIPT).trim() : '';
-      this.logger.log(`Transcription (fournisseur ${provider.name}, ${Date.now() - started} ms, ${text.length} caractère(s))`);
+      // Texte seul, ou texte et degré de sûreté (audit M5 : texte peu sûr signalé au formulaire, jamais refusé).
+      const heard = typeof raw === 'string' ? raw : typeof raw?.text === 'string' ? raw.text : '';
+      const uncertain = typeof raw === 'object' && raw?.uncertain === true;
+      const text = heard.replace(/\s+/g, ' ').trim().slice(0, MAX_TRANSCRIPT).trim();
+      this.logger.log(
+        `Transcription (fournisseur ${provider.name}, ${Date.now() - started} ms, ${text.length} caractère(s)${uncertain ? ', peu sûre' : ''})`,
+      );
       if (!text) throw new AppException('TRANSCRIPTION_EMPTY');
-      return { text };
+      return uncertain ? { text, uncertain: true } : { text };
     } finally {
       await rm(temp.path, { force: true });
       if (converted) await rm(converted, { force: true });

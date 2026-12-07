@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { AssistConfig } from '../../config/config';
-import type { TranscriptionProvider } from './assist-providers';
+import type { Transcript, TranscriptionProvider } from './assist-providers';
 
 type WhisperConfig = NonNullable<AssistConfig['whisper']>;
 
@@ -40,6 +40,61 @@ export const nodeTransport: WhisperTransport = ({ url, headers, body, signal, ca
     req.end(body);
   });
 
+/**
+ * Score moyen (avg_logprob, pondéré par la durée) sous lequel la transcription est jugée peu sûre (audit M5). Mesures du
+ * 2026-12-07 (speaches 0.8.3, faster-whisper-small sur processeur, voix de synthèse, vocal converti en m4a) : propre
+ * −0,12 à −0,23 ; bruit 5 dB −0,36 (fin fausse, non détectée) ; noms propres peu courants −0,44 ; bruit 0 dB −0,52
+ * (« en banque depuis demain matin »). Provisoire : à recaler sur des voix réelles et sur le serveur de l'école (GPU).
+ */
+const LOW_CONFIDENCE = -0.5;
+/** Texte très répétitif : boucle connue de Whisper (même seuil que Whisper lui-même). */
+const REPETITIVE = 2.4;
+/** Génériques de sous-titres que Whisper invente sur du bruit ou du silence : retirés, et la transcription est peu sûre. */
+const INVENTED_CREDITS = [
+  /^sous titres? (realises )?par la communaute d amara org$/,
+  /^sous titrage st 501$/,
+  /^sous titrage societe radio canada$/,
+];
+
+interface Segment {
+  text: string;
+  avgLogprob: number;
+  compressionRatio: number;
+  seconds: number;
+}
+
+/** Segments lisibles de la réponse ; absents, vides ou incomplets : null (le texte seul est alors gardé). */
+function segmentsOf(value: unknown): Segment[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const segments: Segment[] = [];
+  for (const item of value as Array<Record<string, unknown>>) {
+    const { text, avg_logprob, compression_ratio, start, end } = item ?? {};
+    if (typeof text !== 'string' || typeof avg_logprob !== 'number' || !Number.isFinite(avg_logprob)) return null;
+    const seconds = typeof start === 'number' && typeof end === 'number' && end > start ? end - start : 1;
+    segments.push({ text: text.trim(), avgLogprob: avg_logprob, compressionRatio: typeof compression_ratio === 'number' ? compression_ratio : 0, seconds });
+  }
+  return segments;
+}
+
+function isInventedCredit(text: string): boolean {
+  const plain = text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  return INVENTED_CREDITS.some((credit) => credit.test(plain));
+}
+
+/** Texte et degré de sûreté d’après les segments (verbose_json). */
+function transcriptOf(segments: Segment[]): Transcript {
+  const kept = segments.filter((s) => !isInventedCredit(s.text));
+  const seconds = kept.reduce((sum, s) => sum + s.seconds, 0);
+  const score = seconds > 0 ? kept.reduce((sum, s) => sum + s.avgLogprob * s.seconds, 0) / seconds : 0;
+  const uncertain = kept.length < segments.length || score < LOW_CONFIDENCE || kept.some((s) => s.compressionRatio > REPETITIVE);
+  return { text: kept.map((s) => s.text).filter(Boolean).join(' '), uncertain };
+}
+
 /** Encode le formulaire multipart (même encodage que fetch) : corps et en-tête de type. */
 async function encode(form: FormData): Promise<{ body: Buffer; contentType: string }> {
   const encoded = new Request('http://multipart.local', { method: 'POST', body: form });
@@ -73,7 +128,8 @@ export function whisperTranscriptionProvider(config: WhisperConfig, transport: W
       form.append('model', config.model);
       // Langue configurée (ASSIST_WHISPER_LANGUAGE) ; absente (« auto ») : Whisper détecte la langue.
       if (config.language) form.append('language', config.language);
-      form.append('response_format', 'json');
+      // verbose_json : texte et segments avec leur score, pour juger la transcription (audit M5).
+      form.append('response_format', 'verbose_json');
       const { body, contentType } = await encode(form);
 
       const headers: Record<string, string> = { 'content-type': contentType, 'content-length': String(body.length) };
@@ -91,7 +147,9 @@ export function whisperTranscriptionProvider(config: WhisperConfig, transport: W
       }
       const text = (parsed as { text?: unknown } | null)?.text;
       if (typeof text !== 'string') throw new Error('Réponse de transcription sans texte');
-      return text;
+      // Serveur sans segments lisibles : le texte seul, sans degré de sûreté.
+      const segments = segmentsOf((parsed as { segments?: unknown }).segments);
+      return segments ? transcriptOf(segments) : text;
     },
   };
 }

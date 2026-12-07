@@ -25,7 +25,7 @@ describe('POST /api/assist/transcriptions', () => {
   const saved: Record<string, string | undefined> = {};
   let app: INestApplication;
   let enseignante: string;
-  let text = 'La photocopieuse du premier étage est en panne.';
+  let text: string | { text: string; uncertain: boolean } = 'La photocopieuse du premier étage est en panne.';
   let received: TranscriptionInput | null = null;
   const fake = {
     name: 'test',
@@ -119,6 +119,22 @@ describe('POST /api/assist/transcriptions', () => {
       await prisma.setting.update({ where: { key: 'voiceMaxBytes' }, data: { value: 5 * 1024 * 1024 } });
       await freshApp.close();
     }
+  });
+
+  // Audit QA du 2026-12-04, M5 : texte peu sûr (vocal très bruité) signalé au formulaire, jamais refusé.
+  it('transcription peu sûre : le texte, avec uncertain: true ; sûre : le texte seul', async () => {
+    text = { text: '  La photocopieuse est en banque.  ', uncertain: true };
+    const unsure = await transcribe('sample.webm');
+    expect(unsure.status).toBe(200);
+    expect(unsure.body).toEqual({ text: 'La photocopieuse est en banque.', uncertain: true });
+
+    text = { text: 'La photocopieuse est en panne.', uncertain: false };
+    expect((await transcribe('sample.webm')).body).toEqual({ text: 'La photocopieuse est en panne.' });
+  });
+
+  it('transcription peu sûre mais vide : TRANSCRIPTION_EMPTY', async () => {
+    text = { text: ' ', uncertain: true };
+    expect((await transcribe('sample.webm')).body.error.code).toBe('TRANSCRIPTION_EMPTY');
   });
 
   it('signale une transcription vide (TRANSCRIPTION_EMPTY)', async () => {

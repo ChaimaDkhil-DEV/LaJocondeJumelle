@@ -279,7 +279,12 @@ respond, create a request by hand.
 - **FR-006** *(revised 2026-10-29)*: If the request includes a voice message, the suggestions MUST
   rely on its transcription, without asking the user to retype their message. The
   transcription is not displayed; it is reused by « Relancer l'analyse » as long as the
-  voice message does not change.
+  voice message does not change. *(Added 2026-12-07, QA audit M5)* When the transcription provider
+  judges the transcription unreliable (very noisy voice message), the fields are still prefilled,
+  but the sentence under the voice message becomes « Message vocal difficile à comprendre :
+  vérifiez bien les champs proposés, ou réenregistrez dans un endroit plus calme. », including
+  after « Relancer l'analyse ». Subtitle credits that Whisper invents on noise are removed from the
+  transcription.
 - **FR-007** *(revised 2026-10-29)*: The transcription MUST never replace or fill in the
   description, which remains optional and written by the user alone; it never replaces
   the original voice message.

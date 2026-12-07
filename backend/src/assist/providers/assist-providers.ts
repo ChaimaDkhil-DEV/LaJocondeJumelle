@@ -18,9 +18,16 @@ export interface TranscriptionInput {
   durationSeconds: number;
 }
 
+/** Transcription avec son degré de sûreté : `uncertain`, texte probablement faux (vocal très bruité, audit M5). */
+export interface Transcript {
+  text: string;
+  uncertain: boolean;
+}
+
 export interface TranscriptionProvider {
   readonly name: string;
-  transcribe(input: TranscriptionInput, signal: AbortSignal): Promise<string>;
+  /** Texte seul (fournisseur sans mesure de confiance) ou texte avec son degré de sûreté. */
+  transcribe(input: TranscriptionInput, signal: AbortSignal): Promise<string | Transcript>;
 }
 
 export interface SuggestionInput {
