@@ -357,11 +357,19 @@ respond, create a request by hand.
 
 #### Assisted voice creation (revision 2026-10-29)
 
-- **FR-027**: The suggested recipient MUST be computed by the server from the assignment
-  rules of the suggested or chosen category, never from the provider's response nor
-  from a name alone: the only allowed recipient of the category, or the single allowed
-  recipient whose full name appears in the message. Category with administrative validation:
-  no recipient suggested. The form MUST neither display nor send anything but a recipient from the
+- **FR-027** *(revised 2026-12-07, QA audit M1)*: The suggested recipient MUST be one of the allowed
+  recipients of the suggested or chosen category, computed by the server from the assignment
+  rules, never from a name alone:
+  - the only allowed recipient of the category, unless the message refuses them;
+  - otherwise the single allowed recipient that the message **designates** by full name: « à X »,
+    « pour X », « auprès de X », or addressed directly (« Merci X… », « Bonjour X, … », « X,
+    peux-tu… »). A name merely mentioned (« les feuilles que madame X t'a données », « X m'a
+    dit… ») designates no one;
+  - otherwise the recipient chosen by the provider, if it is allowed for the category (relaxation
+    introduced by #164);
+  - a recipient the message refuses (« pas à X », « je ne veux pas que X… ») MUST never be
+    suggested, neither by the rule nor from the provider's response.
+  Category with administrative validation: no recipient suggested. The form MUST neither display nor send anything but a recipient from the
   allowed list; submission keeps its checks (FR-011).
 - **FR-028**: After an analysis, a recipient left empty (direct workflow) MUST be flagged
   « À confirmer » in the field itself (warning outline and background), the only highlight

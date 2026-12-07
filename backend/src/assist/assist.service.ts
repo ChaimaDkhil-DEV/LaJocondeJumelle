@@ -14,7 +14,7 @@ import type { RequestContext } from '../requests/requests.service';
 import { AssistRateLimiter } from './assist-rate-limiter';
 import { sanitizeSuggestion, SUGGESTION_LIMITS, type CleanSuggestion } from './domain/sanitize-suggestion';
 import { STATED_URGENCY_REASON, statesUrgency } from './domain/stated-urgency';
-import { suggestRecipient, type RecipientCandidate, type RecipientSuggestion } from './domain/suggest-recipient';
+import { refusedRecipients, suggestRecipient, type RecipientCandidate, type RecipientSuggestion } from './domain/suggest-recipient';
 import { GuidelinesService } from './guidelines.service';
 import { SimilarRequestsService, type SimilarRequest } from './similar-requests.service';
 import {
@@ -58,13 +58,15 @@ export interface SuggestionResult {
 /**
  * Destinataire proposé, seulement parmi ceux que les règles d'affectation autorisent pour cette
  * catégorie et ce demandeur (mêmes règles que le formulaire et que l'envoi) ; circuit B : aucun.
- * La règle du serveur (spec 009, FR-027 : seul destinataire, ou seul nom cité) l'emporte ; à défaut,
- * le destinataire proposé par le fournisseur, déjà contrôlé par sanitizeSuggestion, s'il est dans la liste.
+ * La règle du serveur (spec 009, FR-027 : seul destinataire, ou seul destinataire désigné) l'emporte ; à défaut,
+ * le destinataire proposé par le fournisseur, déjà contrôlé par sanitizeSuggestion, s'il est dans la liste et si le
+ * message ne le refuse pas (« pas à X », audit M1).
  */
 function recipientFor(text: string, candidates: readonly RecipientCandidate[], proposed: string | undefined): RecipientSuggestion | null {
   const byRule = suggestRecipient(text, candidates);
   if (byRule) return byRule;
-  const chosen = proposed ? candidates.find((c) => c.id === proposed) : undefined;
+  const refused = refusedRecipients(text, candidates);
+  const chosen = proposed && !refused.includes(proposed) ? candidates.find((c) => c.id === proposed) : undefined;
   return chosen
     ? { recipientId: chosen.id, recipientName: chosen.displayName, recipientReason: 'Proposé par l’analyse parmi les destinataires autorisés de la catégorie.' }
     : null;
