@@ -112,6 +112,7 @@ export class RequestPolicyLoader {
       assignmentMode: category.assignmentMode,
       autoAssigneeId: category.assignmentMode === 'AUTO' ? category.autoAssigneeId : null,
       photoRequired: category.photoRequired,
+      ...(category.routingMode === 'BROADCAST' ? { broadcast: true } : {}),
       ...(await this.deadlineDurations(category.id, category.circuit, priority)),
     };
   }

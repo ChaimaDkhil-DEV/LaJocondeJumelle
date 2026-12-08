@@ -275,9 +275,9 @@ describe('applyAction — combinaisons (statut, action) interdites', () => {
     ALL_ACTIONS.filter((action) => !allowedPairs.has(`${status}:${action}`)).map((action) => [status, action] as const),
   );
 
-  it('couvre les 11 statuts et les 13 actions', () => {
+  it('couvre les 11 statuts et les 14 actions', () => {
     expect(ALL_STATUSES).toHaveLength(11);
-    expect(ALL_ACTIONS).toHaveLength(13);
+    expect(ALL_ACTIONS).toHaveLength(14);
   });
 
   it.each(forbiddenPairs)('%s + %s → INVALID_TRANSITION', (status, action) => {

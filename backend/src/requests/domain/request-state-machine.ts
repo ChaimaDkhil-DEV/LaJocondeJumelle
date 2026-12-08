@@ -39,15 +39,17 @@ export const ALL_ACTIONS = [
   'REQUEST_CORRECTION',
   'RESUME',
   'REASSIGN',
+  'TAKE',
 ] as const;
 
 export type RequestAction = (typeof ALL_ACTIONS)[number];
 
 /**
  * Relation de l'utilisateur avec la demande. Le super administrateur agit en tant que MANAGER.
+ * MEMBER est un destinataire d'une demande diffusée (catégorie en mode BROADCAST) qui peut la prendre.
  * SYSTEM désigne les règles automatiques et les jobs planifiés.
  */
-export type Actor = 'REQUESTER' | 'ASSIGNEE' | 'MANAGER' | 'SYSTEM';
+export type Actor = 'REQUESTER' | 'ASSIGNEE' | 'MANAGER' | 'MEMBER' | 'SYSTEM';
 
 /** Copie des règles de la catégorie prise à la création de la demande (FR-022). */
 export interface RulesSnapshot {
@@ -57,6 +59,8 @@ export interface RulesSnapshot {
   finalValidation: boolean;
   assignmentMode: AssignmentMode;
   photoRequired: boolean;
+  /** Diffusion à tous les membres de la catégorie (022) ; clé absente des anciennes demandes = faux. */
+  broadcast?: boolean;
 }
 
 export interface MachineRequest {
@@ -136,6 +140,8 @@ const requiresContent: Guard = (req) => (req.hasVoice || req.hasDescription ? nu
 const requiresAllowedAssignee: Guard = (_req, ctx) =>
   ctx.assigneeId && ctx.assigneeAllowed ? null : 'RECIPIENT_NOT_ALLOWED';
 
+const requiresTakerId: Guard = (_req, ctx) => (ctx.assigneeId ? null : 'ASSIGNEE_REQUIRED');
+
 const requiresApprovalAssignee: Guard = (_req, ctx) => {
   if (!ctx.assigneeId) return 'ASSIGNEE_REQUIRED';
   return ctx.assigneeAllowed ? null : 'RECIPIENT_NOT_ALLOWED';
@@ -175,9 +181,19 @@ const TRANSITIONS: readonly Transition[] = [
     action: 'SUBMIT',
     to: 'SENT',
     actors: only('REQUESTER'),
-    when: (req) => req.rules.circuit === 'A_DIRECT',
+    when: (req) => req.rules.circuit === 'A_DIRECT' && !req.rules.broadcast,
     guards: [requiresContent, requiresAllowedAssignee],
     assigns: true,
+  },
+  {
+    // Diffusion : la demande part sans destinataire, le premier membre qui répond la prend (T19).
+    id: 'T1-B',
+    from: 'DRAFT',
+    action: 'SUBMIT',
+    to: 'SENT',
+    actors: only('REQUESTER'),
+    when: (req) => req.rules.circuit === 'A_DIRECT' && Boolean(req.rules.broadcast),
+    guards: [requiresContent],
   },
   {
     id: 'T2',
@@ -200,6 +216,16 @@ const TRANSITIONS: readonly Transition[] = [
   { id: 'T4', from: 'PENDING_ADMIN_VALIDATION', action: 'REJECT', to: 'REJECTED', actors: only('MANAGER'), guards: [requiresReason] },
   { id: 'T5', from: 'PENDING_ADMIN_VALIDATION', action: 'CANCEL', to: 'CANCELLED', actors: only('REQUESTER') },
   { id: 'T6', from: 'SENT', action: 'ACCEPT', to: 'ACCEPTED', actors: only('ASSIGNEE') },
+  {
+    id: 'T19',
+    from: 'SENT',
+    action: 'TAKE',
+    to: 'ACCEPTED',
+    actors: only('MEMBER'),
+    when: (req) => Boolean(req.rules.broadcast),
+    guards: [requiresTakerId],
+    assigns: true,
+  },
   { id: 'T7', from: 'SENT', action: 'DECLINE', to: 'REJECTED', actors: only('ASSIGNEE'), guards: [requiresReason] },
   { id: 'T8', from: 'SENT', action: 'CANCEL', to: 'CANCELLED', actors: only('REQUESTER') },
   { id: 'T9', from: 'ACCEPTED', action: 'START', to: 'IN_PROGRESS', actors: only('ASSIGNEE') },
