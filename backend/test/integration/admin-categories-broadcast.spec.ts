@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { loginAs, seedDemo, userId } from '../utils/auth-helpers';
 import { createTestApp, TEST_ORIGIN } from '../utils/test-app';
@@ -270,6 +271,24 @@ describe('Catégories diffusées — administration (022)', () => {
       expect((await get(enseignante)).body[1].available).toBe(true);
       await send('patch', `/api/admin/categories/${cat.body.id}`, { active: false }).expect(200);
       expect((await get(enseignante)).body[1]).toEqual({ button: 'SURVEILLANCE', categoryId: cat.body.id, available: false });
+    });
+
+    it('une catégorie dont l’appelant ne peut pas être créateur est indisponible, et la création y est refusée', async () => {
+      const cat = await create({ homeButton: 'ADMINISTRATION', creatorRoles: ['ADMIN'] });
+      expect(cat.status).toBe(201);
+      await setMembers(cat.body.id, [ids.surveillant, ids.surveillant2]);
+      const res = await get(enseignante);
+      expect(res.body[0]).toEqual({ button: 'ADMINISTRATION', categoryId: cat.body.id, available: false });
+      // Un compte à qui la catégorie est ouverte la voit disponible (l'administrateur peut créer partout).
+      expect((await get(superadmin)).body[0]).toEqual({ button: 'ADMINISTRATION', categoryId: cat.body.id, available: true });
+      const refused = await api()
+        .post('/api/requests')
+        .set('Cookie', enseignante)
+        .set('Origin', TEST_ORIGIN)
+        .send({ clientId: randomUUID(), priority: 'NORMAL', categoryId: cat.body.id });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      expect(refused.status).toBeLessThan(500);
+      await expect(prisma.request.count({ where: { categoryId: cat.body.id } })).resolves.toBe(0);
     });
 
     it('une catégorie qui n’est plus diffusée n’est jamais disponible (données antérieures à la règle)', async () => {
