@@ -11,6 +11,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { cardShadow, font, fontSize, homeActions, layout, motion, tokensOf } from '../../design/tokens';
 import { isPlural, t } from '../../i18n';
 import { QrScannerDialog } from '../attendance/QrScannerDialog';
+import { useCurrentUser } from '../auth/useCurrentUser';
 import { OutboxPanel } from '../outbox/OutboxPanel';
 import { useTracking } from '../requests/api';
 import { TRACKING_VIEWS, type TrackingView } from './tracking';
@@ -32,8 +33,12 @@ function focusRing(theme: Theme): CSSObject {
   return { '&.Mui-focusVisible, &:focus-visible': { outline: `3px solid ${color}`, outlineOffset: '3px' } };
 }
 
-/** Action principale : lecteur de QR code existant (caméra ouverte dès le clic), puis page de la classe. */
-function ScanButton() {
+/**
+ * Action principale : lecteur de QR code existant (caméra ouverte dès le clic), puis page de la classe. Enseignant :
+ * son pointage (un enseignant aussi surveillant y trouve le lien vers la page de garde). Surveillant : la page des
+ * surveillants, `as=surveillant` (classe vide à déclarer, ou présence pour sa garde), jamais le pointage.
+ */
+function ScanButton({ asSupervisor }: { asSupervisor: boolean }) {
   const navigate = useNavigate();
   const [scanning, setScanning] = useState(false);
   const labelId = useId();
@@ -69,7 +74,9 @@ function ScanButton() {
           {t('Scanner un QR code')}
         </Typography>
         <Typography id={hintId} component="span" sx={{ fontSize: fontSize.sm, color: homeActions.scan.hint, textAlign: 'center' }}>
-          {t('La caméra s’ouvre : visez le QR code affiché dans la classe.')}
+          {asSupervisor
+            ? t('La caméra s’ouvre : visez le QR code de la classe pour la déclarer vide, ou confirmer votre présence en garde.')
+            : t('La caméra s’ouvre : visez le QR code affiché dans la classe.')}
         </Typography>
       </ButtonBase>
       {scanning && (
@@ -77,7 +84,7 @@ function ScanButton() {
           onClose={() => setScanning(false)}
           onToken={(token) => {
             setScanning(false);
-            navigate(`/gardes/presence?c=${encodeURIComponent(token)}`);
+            navigate(`/gardes/presence?c=${encodeURIComponent(token)}${asSupervisor ? '&as=surveillant' : ''}`);
           }}
         />
       )}
@@ -221,11 +228,14 @@ function TrackingButton({ view, count }: { view: TrackingView; count: number | '
 }
 
 /**
- * Accueil de l'enseignant (016) : scanner le QR code de la classe (action principale), demande
- * urgente ou normale (formulaire vocal existant, priorité préremplie), puis « Suivi de mes demandes ».
- * Les compteurs ne portent que sur les demandes envoyées par l'enseignant connecté (vérifié par l'API).
+ * Accueil de l'enseignant (016) et du surveillant (2026-12-08) : scanner le QR code de la classe (action principale),
+ * demande urgente ou normale (formulaire vocal existant, priorité préremplie), puis « Suivi de mes demandes ».
+ * Les compteurs ne portent que sur les demandes envoyées par la personne connectée (vérifié par l'API).
  */
 export function TeacherHomePage() {
+  const me = useCurrentUser();
+  // Logique du scan : celle de l'enseignant s'il l'est, sinon celle du surveillant.
+  const asSupervisor = !me.data?.isTeacher && Boolean(me.data?.isSupervisor);
   const tracking = useTracking();
   const trackingId = useId();
   const countOf = (view: TrackingView) => (tracking.isPending ? 'loading' : tracking.error ? 'error' : tracking.data[view.group]);
@@ -238,7 +248,7 @@ export function TeacherHomePage() {
       <OutboxPanel />
 
       <Box sx={{ display: 'grid', gap: 2 }}>
-        <ScanButton />
+        <ScanButton asSupervisor={asSupervisor} />
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: { xs: '10px', sm: 2 } }}>
           <NewRequestButton priority="URGENT" label={t('Demande urgente')} icon={Siren} />
           <NewRequestButton priority="NORMAL" label={t('Demande normale')} icon={Mic} />

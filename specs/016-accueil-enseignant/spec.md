@@ -83,6 +83,12 @@ tokens, seeds and demo data. The API rejects `MEDIUM` and `HIGH` (400).
   (`backend/src/requests/domain/tracking.ts`).
 - **D3 — Who gets the teacher home**: `EMPLOYEE` members of the « Enseignants » group. An admin who is also a
   teacher keeps « Mes demandes » (validation tabs); the super administrator keeps the dashboard.
+- **D3a — Supervisors** *(requested by the user, 2026-12-08)*: `EMPLOYEE` members of the « Surveillants »
+  group get the same home page (scan, urgent and normal request, tracking). Their scan follows the
+  supervisors' QR logic, never the teacher's arrival check-in: it opens `/gardes/presence?c=…&as=surveillant`,
+  which declares the class empty, or confirms presence when the supervisor holds a guard for that class (the
+  existing page, unchanged). Its hint says so. A member of both groups keeps the teacher's scan (arrival page,
+  with its link to the guard page). An admin who is also a supervisor keeps « Mes demandes ».
 - **D4 — No automatic focus** on the record button (`jsx-a11y/no-autofocus`): the form opens with the voice
   recorder as its first field.
 - **D5 — Legacy values**: history (`RequestEvent`, append-only) still mentions « Moyenne » / « Haute »; they are

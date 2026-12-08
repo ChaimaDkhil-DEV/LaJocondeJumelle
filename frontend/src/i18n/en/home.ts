@@ -3,6 +3,8 @@ export const home: Record<string, string> = {
   'Vos actions rapides et le suivi de vos demandes.': 'Your quick actions and the follow-up of your requests.',
   'Scanner un QR code': 'Scan a QR code',
   'La caméra s’ouvre : visez le QR code affiché dans la classe.': 'The camera opens: point it at the QR code displayed in the classroom.',
+  'La caméra s’ouvre : visez le QR code de la classe pour la déclarer vide, ou confirmer votre présence en garde.':
+    'The camera opens: point it at the class QR code to report the class empty, or confirm your presence on guard duty.',
   'Demande normale': 'Normal request',
   'Demande urgente': 'Urgent request',
   'Suivi de mes demandes': 'Tracking my requests',

@@ -233,11 +233,56 @@ describe('Accueil de l’enseignant', () => {
   it.each([
     ['admin enseignant', { ...TEACHER, role: 'ADMIN' }],
     ['employé non enseignant', { ...TEACHER, isTeacher: false }],
+    ['admin surveillant', { ...TEACHER, role: 'ADMIN', isTeacher: false, isSupervisor: true }],
   ])('%s : l’accueil reste « Mes demandes », sans appel de suivi', async (_label, me) => {
     const { urls } = renderAt('/', { me });
     expect(await screen.findByRole('heading', { level: 1, name: 'Mes demandes' })).toBeVisible();
     expect(urls).not.toContain('/api/requests/tracking');
     expect(within(mainNav()).queryByRole('link', { name: 'Accueil' })).not.toBeInTheDocument();
+  });
+});
+
+// 2026-12-08 : le surveillant (employé du groupe Surveillants) arrive lui aussi sur l'accueil à trois grands boutons ;
+// son scan suit la logique des surveillants (classe vide, ou présence pour sa garde), jamais le pointage de l'enseignant.
+describe('Accueil du surveillant', () => {
+  const SUPERVISOR = { ...TEACHER, id: 'u2', username: 'surveillant', displayName: 'Surveillant', isTeacher: false, isSupervisor: true };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    outbox.clear();
+    delete (navigator as unknown as Record<string, unknown>).mediaDevices;
+  });
+
+  it('après la connexion : « Accueil » en tête, scanner, demande urgente, demande normale et suivi', async () => {
+    const { urls } = renderAt('/', { me: SUPERVISOR });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Accueil' })).toBeVisible();
+    const links = within(mainNav()).getAllByRole('link');
+    expect(links[0]).toHaveTextContent('Accueil');
+    expect(links[0]).toHaveAttribute('aria-current', 'page');
+    expect(within(mainNav()).getByRole('link', { name: 'Mes demandes' })).toHaveAttribute('href', '/demandes');
+    expect(screen.getByRole('button', { name: 'Scanner un QR code' })).toHaveAccessibleDescription(
+      'La caméra s’ouvre : visez le QR code de la classe pour la déclarer vide, ou confirmer votre présence en garde.',
+    );
+    expect(screen.getByRole('link', { name: 'Demande urgente' })).toHaveAttribute('href', '/demandes/nouvelle?priorite=URGENT');
+    expect(screen.getByRole('link', { name: 'Demande normale' })).toHaveAttribute('href', '/demandes/nouvelle?priorite=NORMAL');
+    expect(tracking()).toBeVisible();
+    expect(urls).toContain('/api/requests/tracking');
+    // Pas d'emploi du temps : réservé aux enseignants.
+    expect(within(mainNav()).queryByRole('link', { name: 'Mon emploi du temps' })).not.toBeInTheDocument();
+  });
+
+  it('scan : la page du QR s’ouvre côté surveillant (classe vide ou garde), jamais le pointage de l’enseignant', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn(() => Promise.reject(new DOMException('refus', 'NotAllowedError'))) },
+    });
+    const { router } = renderAt('/', { me: SUPERVISOR });
+    await userEvent.click(await screen.findByRole('button', { name: 'Scanner un QR code' }));
+    const dialog = screen.getByRole('dialog', { name: 'Scanner le QR code de la classe' });
+    await userEvent.type(await within(dialog).findByLabelText('Lien ou code du QR code'), TOKEN);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continuer' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/gardes/presence'));
+    expect(router.state.location.search).toBe(`?c=${encodeURIComponent(TOKEN)}&as=surveillant`);
   });
 });
 
