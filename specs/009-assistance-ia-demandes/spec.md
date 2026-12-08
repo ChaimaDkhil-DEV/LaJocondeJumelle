@@ -396,10 +396,15 @@ respond, create a request by hand.
   then say that the category (or a recipient chosen by the user, which keeps the category) is the
   user's choice and is not changed by the assistant, and MUST offer « Laisser l'assistant choisir »
   (Let the assistant choose), which removes the chosen category and recipient and runs a new
-  analysis without `categoryId` (QA audit of 2026-12-04, M2).
+  analysis without `categoryId` (QA audit of 2026-12-04, M2). *(Added 2026-12-08, QA audit m14)* A
+  category chosen while the voice message is being transcribed guides the analysis that follows; one
+  chosen while the analysis runs replaces it with an analysis in that category (the transcription is
+  not redone).
 - **FR-030**: A new voice message, or its deletion, MUST remove from the fields the values suggested
   from the old voice message (the user's choices stay) and cancel the suggestions token;
-  a late response concerning the old voice message MUST be ignored.
+  a late response concerning the old voice message MUST be ignored. *(Added 2026-12-08, QA audit
+  m14)* A recipient the user chose keeps the suggested category it was chosen in: that category then
+  counts as the user's choice.
 - **FR-031**: The suggested priority MUST rest on the facts expressed (danger to people,
   near due date, impact on classes or operations) and on the guidelines; dissatisfaction
   alone MUST NOT raise it. A request that states it is urgent ("urgent", "urgente", "en urgence",

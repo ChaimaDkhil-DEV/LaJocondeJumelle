@@ -146,9 +146,13 @@ export function useRequestForm(categories: CategoryOption[], initial: RequestFor
     mark(applied, true);
   }
 
-  /** Retire les valeurs proposées (nouveau vocal) ; les choix de l'utilisateur restent. */
+  /**
+   * Retire les valeurs proposées (nouveau vocal) ; les choix de l'utilisateur restent. Un destinataire choisi à la main
+   * garde la catégorie proposée où il a été choisi (audit m14) : elle devient alors un choix de l'utilisateur.
+   */
   function clearSuggested(): void {
-    if (suggested.has('categoryId')) {
+    const recipientManual = Boolean(chosenRecipientId) && !suggested.has('recipientId');
+    if (suggested.has('categoryId') && !recipientManual) {
       setCategoryIdState('');
       setRecipientId('');
     }
