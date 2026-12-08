@@ -18,6 +18,7 @@
 - Colours: background `#E8F0F8`, text `#14213D`, Administration `#0A12B8`, Surveillance `#A8420C`, Femme de ménage `#862A91`, takeover green `#17653D` (light `#DCEEE2`). Font Inter (already installed). Icon buttons 44 px.
 - Voice cap for this flow: `min(120, voiceMaxSeconds)` seconds, checked server-side with the existing +2 s tolerance.
 - Setting key `teacherVoiceHomeEnabled`, default `false`; affects `EMPLOYEE` + `isTeacher` only.
+  > Superseded by R19 (2026-12-08): default `true`.
 - Copy (French, exact): « Bonjour », « De qui avez-vous besoin ? », « Touchez un bouton pour envoyer un message vocal », « Message vocal pour », « Enregistrement… », « Envoyer », « Annuler », « Réessayer », « Ma demande », « En attente », « Prise en charge », « {agent} s'occupe de votre demande. », « Réponse de {agent} », « Retour à l'accueil », « Nouvelle demande », « En répondant, vous prenez cette demande en charge. », « Répondre en vocal », « Déjà prise en charge », « Prise en charge par {agent} à {heure} », « Aucune action de votre part. », « Demandes vocales », « Pas encore disponible », « Recevoir les demandes sur ce téléphone », « Plus tard ». Every new string through `t()` with an English entry in `frontend/src/i18n/en/`.
 - Existing categories (`DIRECT`, `VIA_ADMIN`, `PEER`, `COVERAGE`) must behave exactly as before; existing tests must stay green unchanged (except the route matrix, which gains rows).
 

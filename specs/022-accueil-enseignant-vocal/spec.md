@@ -26,7 +26,7 @@ reply takes it (server-side atomic); the others see « Déjà prise en charge »
   (`@fontsource/inter`), the atomic conditional-update pattern of 018 (`request-ownership.service.ts`).
 - Constraints from the user: reuse what exists; delete no feature nor data; nothing changes for other roles
   except what is described; existing categories keep their behaviour; supervisor-only accounts keep their home
-  (#188); the new home sits behind a `Setting`, **off by default**.
+  (#188); the new home sits behind a `Setting`, **on by default** since R19 (2026-12-08; it was off by default).
 
 ## Decisions (approved 2026-12-08)
 
@@ -86,7 +86,8 @@ A button whose category is unset or inactive is shown disabled with « Pas encor
 
 ### D4 — Feature flag
 
-`Setting` key `teacherVoiceHomeEnabled` (boolean, default `false`), editable in « Réglages », exposed by
+`Setting` key `teacherVoiceHomeEnabled` (boolean, default `true` since R19, decided by the user on 2026-12-08; it was
+`false`), editable in « Réglages », exposed by
 `GET /api/settings/client`. Applies to `EMPLOYEE` accounts with `isTeacher` only. When on, the teacher home
 hides (does not delete) the two « Nouvelle demande » buttons and « Suivi de mes demandes »; `OutboxPanel` stays
 visible; the scan moves to the header icon with its current logic.
@@ -193,5 +194,7 @@ mode (stated at the top of the file). No `Setting` row is needed (default in cod
 
 VAPID keys (`PUSH_VAPID_*`), valid HTTPS, backup then `prisma migrate deploy` (service `migrate`), on the school
 server merge master into the production branch then `deploy/deploy.sh --no-pull`; create the three categories,
-choose their members (their closure rule has no effect: a voice request is closed at takeover, R18), then enable
-`teacherVoiceHomeEnabled`.
+choose their members (their closure rule has no effect: a voice request is closed at takeover, R18).
+`teacherVoiceHomeEnabled` is on by default (R19): from the deployment on, teachers get the voice home, and a button
+stays « Pas encore disponible » until its category exists and has members. Create the categories and their members
+right after the migration; to postpone the switch, turn the setting off in « Réglages » first.

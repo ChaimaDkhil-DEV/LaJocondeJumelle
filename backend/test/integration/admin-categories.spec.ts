@@ -202,8 +202,8 @@ describe('Administration des catégories et réglages', () => {
         pushWindowEnd: '18:30',
         assistSuggestions: false,
         assistTranscription: false,
-        // 022 (D4) : accueil vocal des enseignants, désactivé par défaut.
-        teacherVoiceHomeEnabled: false,
+        // 022 (D4, R19) : accueil vocal des enseignants, activé par défaut.
+        teacherVoiceHomeEnabled: true,
       });
       await send('put', '/api/admin/settings', { voiceMaxSeconds: 180, draftsEnabled: true }).expect(200);
     });

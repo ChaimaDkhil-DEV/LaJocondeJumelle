@@ -34,6 +34,9 @@ async function main(): Promise<void> {
   const prisma = new PrismaClient({ datasources: { db: { url: db.url } } });
   await runSeed(prisma, { e2ePassword: E2E_PASSWORD, log: () => undefined });
   await seedAssistGuideline(prisma);
+  // Accueil vocal (022) : activé par défaut depuis R19, mais les parcours e2e existants passent par l'accueil
+  // classique des enseignants ; e2e/voice-home.spec.ts l'active lui-même et remet la valeur d'origine.
+  await prisma.setting.update({ where: { key: 'teacherVoiceHomeEnabled' }, data: { value: false } });
   await prisma.$disconnect();
 
   const nestCli = require.resolve('@nestjs/cli/bin/nest.js', { paths: [BACKEND_DIR] });
