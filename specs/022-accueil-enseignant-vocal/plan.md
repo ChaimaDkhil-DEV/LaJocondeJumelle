@@ -237,9 +237,9 @@
 - Create: `e2e/voice-home.spec.ts`
 - Modify: `e2e/playwright.config.ts` only if a 390×844 project is missing (add `mobile-390`), `docs/ARCHITECTURE.md`, `specs/022-accueil-enseignant-vocal/contracts/rest-api.md` (new routes, errors), `specs/022-accueil-enseignant-vocal/tasks.md` (tick)
 
-- [ ] **Step 1: Write the E2E spec:** as super admin, run setup through the API (create BROADCAST « Surveillance » with members surveillant + surveillant2, enable the setting); as enseignante (context A, viewport 360×760 then 390×844): home screenshot assertions (three buttons visible without horizontal scroll: `document.documentElement.scrollWidth <= innerWidth`), record 3 s with the fake recorder, send, lands on « Ma demande » « En attente »; as surveillant (context B) open `/demandes/:id`, reply; context A shows « Prise en charge » within 5 s (realtime); as surveillant2 (context C) the page shows « Prise en charge par … »; axe: no serious/critical violations on the four screens.
-- [ ] **Step 2: Run** `npm run test:e2e -- voice-home --project="Pixel 7" --project="iPhone 13"` → PASS (WebKit uses `e2e/support/fake-media-recorder.ts`).
-- [ ] **Step 3: Update docs**, full local CI (`npm run verify`), commit `test(022): parcours vocal de bout en bout à 360 et 390 px`, **PR 3** « 022 (3/3) écrans ».
+- [x] **Step 1: Write the E2E spec:** as super admin, run setup through the API (create BROADCAST « Surveillance » with members surveillant + surveillant2, enable the setting); as enseignante (context A, viewport 360×760 then 390×844): home screenshot assertions (three buttons visible without horizontal scroll: `document.documentElement.scrollWidth <= innerWidth`), record 3 s with the fake recorder, send, lands on « Ma demande » « En attente »; as surveillant (context B) open `/demandes/:id`, reply; context A shows « Prise en charge » within 5 s (realtime); as surveillant2 (context C) the page shows « Prise en charge par … »; axe: no serious/critical violations on the four screens.
+- [x] **Step 2: Run** `npm run test:e2e -- voice-home --project="Pixel 7" --project="iPhone 13"` → PASS (WebKit uses `e2e/support/fake-media-recorder.ts`).
+- [x] **Step 3: Update docs**, full local CI (`npm run verify`), commit `test(022): parcours vocal de bout en bout à 360 et 390 px`, **PR 3** « 022 (3/3) écrans ».
 
 ## Not covered by automated tests (to report at the end)
 

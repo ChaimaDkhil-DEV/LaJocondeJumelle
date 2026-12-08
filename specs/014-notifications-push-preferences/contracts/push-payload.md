@@ -12,12 +12,30 @@ Chiffré selon le protocole Web Push (RFC 8291), signé par les clés de l'étab
 |---|---|---|
 | `v` | `1` | Version du format |
 | `id` | Identifiant de la notification | Sert de `tag` (remplacement à l'affichage) et au marquage comme lu (FR-008) |
-| `type` | Type de notification autorisé en push | Un des 16 types de la correspondance validée |
+| `type` | Type de notification autorisé en push | Un des 16 types de la correspondance validée (18 avec les deux types de 022, ci-dessous) |
 | `place` | Nom de la classe (garde) ou référence `D-AAAA-NNNNNN` (demande de travail) | Rien d'autre |
 | `url` | `/gardes/<requestId>` ou `/demandes/<requestId>` | Chemin relatif de l'application, jamais une adresse absolue |
 
 **Interdit** (vérifié par test pour chaque type autorisé, SC-006) : titre, description, contenu de message, nom ou
 identifiant d'une personne (enseignant, élève, surveillant, demandeur), priorité, statut, motif, tout autre champ.
+
+**Exception (022, D6)** : les deux types `VOICE_REQUEST_NEW` et `VOICE_REQUEST_TAKEN` (demande vocale diffusée à une
+catégorie) portent, par choix, des champs facultatifs que l'appareil affiche, contrairement à SC-006 (« jamais le nom
+d'une personne ») qui reste vraie pour tous les autres types :
+
+| Champ | Type | Contenu |
+|---|---|---|
+| `category` | `VOICE_REQUEST_NEW` | Nom de la catégorie (« Surveillance ») |
+| `who` | les deux | `VOICE_REQUEST_NEW` : nom de l'enseignant qui a envoyé le message ; `VOICE_REQUEST_TAKEN` : nom de l'agent qui s'occupe de la demande |
+| `seconds` | `VOICE_REQUEST_NEW` | Durée du message vocal, en secondes entières |
+
+Le format reste `v: 1` ; `place` (référence) et `url` (`/demandes/<requestId>`) sont inchangés. Si un des champs nécessaires manque,
+l'appareil se rabat sur le libellé du type (« Nouvelle demande vocale », « Demande prise en charge ») et `place`. Jamais de contenu du message, de transcription ni de description.
+Un test vérifie que ces trois champs ne sortent que pour ces deux types. Texte affiché : « Nouvelle demande :
+Surveillance » / « Mme Dupont a envoyé un message vocal (0:07). Touchez pour écouter. » ; « Demande prise en charge » /
+« M. Martin s'occupe de votre demande. » (en : « New request: … », « Request taken »). Ces deux types relèvent de la
+cinquième catégorie de push `voiceRequests` (« Demandes vocales »), envoyée quelle que soit la priorité, dans la même
+plage horaire que les autres.
 
 **Options d'envoi** : `TTL` 1800 s, `urgency: high`, `topic` = `id` sans tirets ; 10 s au plus par requête.
 
