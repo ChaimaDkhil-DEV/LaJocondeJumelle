@@ -495,19 +495,34 @@ describe('En-tête pendant le chargement des réglages', () => {
     outbox.clear();
   });
 
-  it('un enseignant à l’accueil garde l’en-tête compact (pas d’ancien en-tête) pendant que l’accueil charge', async () => {
+  it('réglages en cours de lecture : l’en-tête habituel (déconnexion visible), jamais le compact', async () => {
     renderApp('/', { settings: () => new Promise<Response>(() => undefined) });
-    await waitFor(() => expect(screen.getAllByRole('banner')[0]).toBeVisible());
-    const bar = within(screen.getAllByRole('banner')[0]);
     await screen.findByRole('button', { name: 'Ouvrir le menu' });
-    expect(bar.queryByRole('button', { name: 'Se déconnecter' })).toBeNull();
-    expect(bar.getByRole('button', { name: /Scanner un QR code/ })).toBeVisible();
+    const bar = within(screen.getAllByRole('banner')[0]);
+    expect(bar.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
+    expect(bar.queryByRole('button', { name: /Scanner un QR code/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'De qui avez-vous besoin ?' })).toBeNull();
   });
 
-  it('un surveillant seul ne passe jamais par l’en-tête compact pendant le chargement', async () => {
-    renderApp('/', { me: SUPERVISOR, settings: () => new Promise<Response>(() => undefined) });
+  it('réglages lus, accueil vocal allumé : l’en-tête compact', async () => {
+    renderApp('/');
+    await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' });
+    const bar = within(screen.getAllByRole('banner')[0]);
+    expect(bar.queryByRole('button', { name: 'Se déconnecter' })).toBeNull();
+    expect(bar.getByRole('button', { name: /Scanner un QR code/ })).toBeVisible();
+  });
+
+  it('réglages lus, accueil vocal éteint : l’en-tête habituel', async () => {
+    renderApp('/', { flag: false });
     await screen.findByRole('region', { name: 'Suivi de mes demandes' });
+    const bar = within(screen.getAllByRole('banner')[0]);
+    expect(bar.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
+    expect(bar.queryByRole('button', { name: /Scanner un QR code/ })).toBeNull();
+  });
+
+  it('un surveillant seul garde l’en-tête habituel pendant le chargement', async () => {
+    renderApp('/', { me: SUPERVISOR, settings: () => new Promise<Response>(() => undefined) });
+    await screen.findByRole('button', { name: 'Ouvrir le menu' });
     const bar = within(screen.getAllByRole('banner')[0]);
     expect(bar.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
     expect(bar.queryByRole('button', { name: /Scanner un QR code/ })).toBeNull();

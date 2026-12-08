@@ -353,11 +353,9 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const { settings, isPending: settingsPending } = useClientSettingsState();
   // Accueil vocal de l'enseignant (022) : en-tête compact et fond bleuté sur `/` seulement ; ailleurs, rien ne change.
-  // `voiceSettled` : réglage lu et allumé. `voiceVariant` : idem, ou réglage pas encore lu pour un enseignant : sur
-  // téléphone il garde l'en-tête compact pendant que l'accueil charge (pas d'aller-retour entre deux en-têtes quand le
-  // réglage est allumé). Fond et icône QR de la barre latérale n'attendent que le réglage lu.
-  const voiceSettled = pathname === '/' && !settingsPending && hasVoiceHome(me.data, settings);
-  const voiceVariant = voiceSettled || (pathname === '/' && settingsPending && me.data?.role === 'EMPLOYEE' && Boolean(me.data.isTeacher));
+  // Réglage lu et allumé seulement : tant qu'il charge (et si l'accueil vocal est éteint), l'en-tête habituel est
+  // affiché, sans aucun changement pour les comptes qui n'ont pas l'accueil vocal.
+  const voiceVariant = pathname === '/' && !settingsPending && hasVoiceHome(me.data, settings);
   // Appareil déjà abonné au push (014) : session et dernière utilisation transmises à chaque ouverture.
   usePushSync();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -369,7 +367,7 @@ export function AppLayout() {
 
   return (
     <SocketProvider>
-      <Box sx={{ minHeight: '100dvh', bgcolor: voiceSettled ? voiceHome.background : 'background.default', overflowX: 'hidden' }}>
+      <Box sx={{ minHeight: '100dvh', bgcolor: voiceVariant ? voiceHome.background : 'background.default', overflowX: 'hidden' }}>
         <SkipLink />
         {desktop ? (
           <Box
@@ -400,7 +398,7 @@ export function AppLayout() {
             >
               <Brand />
               <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                {voiceSettled && <HeaderQrScan />}
+                {voiceVariant && <HeaderQrScan />}
                 <NotificationCenter />
               </Box>
             </Box>
