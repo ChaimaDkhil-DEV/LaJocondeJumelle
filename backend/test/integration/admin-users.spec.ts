@@ -49,6 +49,8 @@ describe('Administration des comptes', () => {
       createdAt: expect.any(String),
       recipientCategories: expect.any(Array),
       floor: null,
+      // Groupes du compte (2026-12-08) : champ ajouté à la réponse (exception documentée, extension du contrat).
+      groups: expect.any(Array),
     });
     expect(JSON.stringify(res.body)).not.toContain('argon2');
   });
@@ -82,6 +84,72 @@ describe('Administration des comptes', () => {
     ['un nom vide', { username: 'valide2', displayName: '  ', role: 'EMPLOYEE' }, 400],
   ])('refuse %s', async (_label, body, status) => {
     expect((await post(superadmin, '/api/admin/users', body)).status).toBe(status);
+  });
+
+  // 2026-12-08 : le formulaire « Nouveau compte » ne permettait pas de choisir les groupes ; un surveillant créé ainsi
+  // n'était pas dans le groupe Surveillants, donc sans la section « Surveillance » (seul l'import CSV le faisait).
+  describe('groupes du compte', () => {
+    const groupId = async (systemKey: 'SUPERVISORS' | 'TEACHERS') =>
+      (await prisma.employeeGroup.findUniqueOrThrow({ where: { systemKey } })).id;
+    const memberships = async (userId: string) =>
+      (await prisma.employeeGroupMember.findMany({ where: { userId }, select: { groupId: true } })).map((m) => m.groupId).sort();
+
+    it('crée un compte dans les groupes choisis : il devient surveillant, audité', async () => {
+      const supervisors = await groupId('SUPERVISORS');
+      const res = await post(superadmin, '/api/admin/users', {
+        username: 'surveillante.nouvelle',
+        displayName: 'Surveillante Nouvelle',
+        jobTitle: 'Surveillante',
+        role: 'EMPLOYEE',
+        groupIds: [supervisors],
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.user.groups).toEqual([{ id: supervisors, name: 'Surveillants' }]);
+      expect(await memberships(res.body.user.id)).toEqual([supervisors]);
+      const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'USER_CREATED', targetId: res.body.user.id } });
+      expect(audit.details).toMatchObject({ after: { groupIds: [supervisors] } });
+
+      const cookie = sessionCookie(
+        (await api().post('/api/auth/login').set('Origin', TEST_ORIGIN).send({ username: 'surveillante.nouvelle', password: res.body.temporaryPassword }))
+          .headers['set-cookie'],
+      );
+      const me = await api().get('/api/auth/me').set('Cookie', cookie);
+      expect(me.body).toMatchObject({ isSupervisor: true, isTeacher: false });
+    });
+
+    it('modifie les groupes : remplace ceux des groupes actifs, garde ceux d’un groupe désactivé, audité', async () => {
+      const [supervisors, teachers] = [await groupId('SUPERVISORS'), await groupId('TEACHERS')];
+      const archived = await prisma.employeeGroup.create({ data: { name: 'Ancien groupe', active: false } });
+      const created = await post(superadmin, '/api/admin/users', {
+        username: 'agent.groupes',
+        displayName: 'Agent Groupes',
+        role: 'EMPLOYEE',
+        groupIds: [supervisors],
+      });
+      const id = created.body.user.id as string;
+      await prisma.employeeGroupMember.create({ data: { groupId: archived.id, userId: id } });
+
+      const res = await patch(superadmin, `/api/admin/users/${id}`, { groupIds: [teachers] });
+      expect(res.status).toBe(200);
+      expect(res.body.groups).toEqual([{ id: teachers, name: 'Enseignants' }]);
+      expect(await memberships(id)).toEqual([archived.id, teachers].sort());
+      const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'USER_UPDATED', targetId: id } });
+      expect(audit.details).toMatchObject({ before: { groupIds: [supervisors] }, after: { groupIds: [teachers] } });
+
+      // Sans `groupIds`, les groupes ne changent pas.
+      expect((await patch(superadmin, `/api/admin/users/${id}`, { displayName: 'Agent Groupes 2' })).status).toBe(200);
+      expect(await memberships(id)).toEqual([archived.id, teachers].sort());
+    });
+
+    it('refuse un groupe inconnu ou désactivé (400, sous le champ), sans rien créer', async () => {
+      const archived = await prisma.employeeGroup.create({ data: { name: 'Groupe fermé', active: false } });
+      for (const groupIds of [['00000000-0000-4000-8000-000000000000'], [archived.id]]) {
+        const res = await post(superadmin, '/api/admin/users', { username: 'agent.refuse', displayName: 'X', role: 'EMPLOYEE', groupIds });
+        expect(res.status).toBe(400);
+        expect(res.body.error.details.fields).toEqual([{ field: 'groupIds', messages: ['Un des groupes choisis est introuvable ou désactivé.'] }]);
+      }
+      expect(await prisma.user.findUnique({ where: { username: 'agent.refuse' } })).toBeNull();
+    });
   });
 
   it('modifie nom, fonction et rôle, avec un audit avant/après', async () => {

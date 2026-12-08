@@ -28,6 +28,8 @@ export interface AdminUser {
   recipientCategories: Array<{ id: string; name: string }>;
   /** Affectations : étage de rattachement d'un surveillant (004). */
   floor: { id: string; name: string } | null;
+  /** Groupes actifs du compte (Surveillants, Enseignants…), triés par nom. */
+  groups: Array<{ id: string; name: string }>;
 }
 
 const ADMIN_USER_SELECT = {
@@ -41,14 +43,16 @@ const ADMIN_USER_SELECT = {
   createdAt: true,
   recipientOf: { select: { category: { select: { id: true, name: true } } } },
   floor: { select: { id: true, name: true } },
+  groupMemberships: { where: { group: { active: true } }, select: { group: { select: { id: true, name: true } } } },
 } satisfies Prisma.UserSelect;
 
 type AdminUserRow = Prisma.UserGetPayload<{ select: typeof ADMIN_USER_SELECT }>;
 
-function toAdminUser({ recipientOf, ...user }: AdminUserRow): AdminUser {
+function toAdminUser({ recipientOf, groupMemberships, ...user }: AdminUserRow): AdminUser {
   return {
     ...user,
     recipientCategories: recipientOf.map((r) => r.category).sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+    groups: groupMemberships.map((m) => m.group).sort((a, b) => a.name.localeCompare(b.name, 'fr')),
   };
 }
 
@@ -182,6 +186,8 @@ export class UsersService {
     }
     const categoryIds = [...(dto.recipientCategoryIds ?? [])].sort();
     await this.checkCategories(categoryIds);
+    const groupIds = [...(dto.groupIds ?? [])].sort();
+    await this.checkGroups(groupIds);
     await this.checkFloor(dto.floorId);
     const password = temporaryPassword();
     let user: AdminUser;
@@ -197,6 +203,7 @@ export class UsersService {
             mustChangePassword: true,
             floorId: dto.floorId ?? null,
             recipientOf: { create: categoryIds.map((categoryId) => ({ categoryId })) },
+            groupMemberships: { create: groupIds.map((groupId) => ({ groupId })) },
           },
           select: ADMIN_USER_SELECT,
         });
@@ -214,6 +221,7 @@ export class UsersService {
                 jobTitle: created.jobTitle,
                 role: created.role,
                 recipientCategoryIds: categoryIds,
+                groupIds,
               },
             },
           },
@@ -260,6 +268,11 @@ export class UsersService {
       before.recipientCategoryIds = categories.before;
       after.recipientCategoryIds = categories.after;
     }
+    const groups = await this.groupChange(current, dto);
+    if (groups) {
+      before.groupIds = groups.before;
+      after.groupIds = groups.after;
+    }
     // Un employé ne peut pas être responsable de catégorie : rétrogradé, il ne garde aucune catégorie.
     if (after.role === 'EMPLOYEE') {
       const managed = await this.prisma.categoryManager.findMany({ where: { userId: id }, select: { categoryId: true } });
@@ -281,6 +294,11 @@ export class UsersService {
           data: categories.after.map((categoryId) => ({ categoryId, userId: id })),
           skipDuplicates: true,
         });
+      }
+      if (groups) {
+        // Seuls les groupes actifs sont remplacés : l'appartenance à un groupe désactivé reste.
+        await tx.employeeGroupMember.deleteMany({ where: { userId: id, group: { active: true }, groupId: { notIn: groups.after } } });
+        await tx.employeeGroupMember.createMany({ data: groups.after.map((groupId) => ({ groupId, userId: id })), skipDuplicates: true });
       }
       if (after.role === 'EMPLOYEE') await tx.categoryManager.deleteMany({ where: { userId: id } });
       if (Object.keys(userData).length > 0) await tx.user.update({ where: { id }, data: userData });
@@ -358,6 +376,26 @@ export class UsersService {
 
   private async get(id: string): Promise<AdminUser> {
     return toAdminUser(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: ADMIN_USER_SELECT }));
+  }
+
+  /** Groupes choisis : doivent exister et être actifs (même liste que le formulaire et l'import). */
+  private async checkGroups(groupIds: string[]): Promise<void> {
+    if (groupIds.length === 0) return;
+    const found = await this.prisma.employeeGroup.count({ where: { id: { in: groupIds }, active: true } });
+    if (found !== groupIds.length) throw invalid('groupIds', 'Un des groupes choisis est introuvable ou désactivé.');
+  }
+
+  /** Groupes actifs du compte avant et après ; null si inchangés ou non transmis. */
+  private async groupChange(user: User, dto: UpdateUserDto): Promise<{ before: string[]; after: string[] } | null> {
+    if (dto.groupIds === undefined) return null;
+    const after = [...dto.groupIds].sort();
+    await this.checkGroups(after);
+    const current = await this.prisma.employeeGroupMember.findMany({
+      where: { userId: user.id, group: { active: true } },
+      select: { groupId: true },
+    });
+    const before = current.map((m) => m.groupId).sort();
+    return sameIds(before, after) ? null : { before, after };
   }
 
   private async checkCategories(categoryIds: string[]): Promise<void> {

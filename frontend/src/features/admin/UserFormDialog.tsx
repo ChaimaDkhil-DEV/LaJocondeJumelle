@@ -13,7 +13,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { ApiError, apiFetch, fieldErrors } from '../../api/client';
 import type { Role } from '../../api/types';
 import { t } from '../../i18n';
-import { useAdminFloors } from '../coverage/adminApi';
+import { coverageAdminKeys, useAdminFloors, useAdminGroups } from '../coverage/adminApi';
 import { adminKeys, useAdminCategories, type AdminUser } from './api';
 import { ROLE_LABELS, STAFF_ROLES } from './labels';
 
@@ -34,6 +34,8 @@ interface Values {
   jobTitle: string;
   role: Role;
   recipientCategories: CategoryOption[];
+  /** Groupes d'employés (Surveillants, Enseignants…). */
+  groups: CategoryOption[];
   /** Étage d'un surveillant ; '' = aucun. */
   floorId: string;
 }
@@ -60,7 +62,7 @@ function validate(values: Values, creating: boolean): Record<string, string> {
   return errors;
 }
 
-/** Création ou modification d'un compte (nom, fonction, rôle, étage d'un surveillant). */
+/** Création ou modification d'un compte (nom, fonction, rôle, catégories, groupes, étage d'un surveillant). */
 export function UserFormDialog({
   open,
   user,
@@ -78,6 +80,7 @@ export function UserFormDialog({
     jobTitle: user?.jobTitle ?? '',
     role: user?.role ?? 'EMPLOYEE',
     recipientCategories: user?.recipientCategories ?? [],
+    groups: user?.groups ?? [],
     floorId: user?.floor?.id ?? '',
   });
   const floors = useAdminFloors();
@@ -86,6 +89,9 @@ export function UserFormDialog({
     id: c.id,
     name: c.name,
   }));
+  // Groupes actifs seulement, comme la colonne `groupes` de l'import.
+  const groups = useAdminGroups();
+  const groupOptions: CategoryOption[] = (groups.data ?? []).filter((g) => g.active).map((g) => ({ id: g.id, name: g.name }));
   const [values, setValues] = useState<Values>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -100,6 +106,7 @@ export function UserFormDialog({
               jobTitle: v.jobTitle.trim() || null,
               role: v.role,
               recipientCategoryIds: v.recipientCategories.map((c) => c.id),
+              groupIds: v.groups.map((g) => g.id),
               ...(v.floorId ? { floorId: v.floorId } : {}),
             },
           })
@@ -110,6 +117,7 @@ export function UserFormDialog({
               jobTitle: v.jobTitle.trim() || null,
               ...(isSelf ? {} : { role: v.role }),
               recipientCategoryIds: v.recipientCategories.map((c) => c.id),
+              groupIds: v.groups.map((g) => g.id),
               floorId: v.floorId || null,
             },
           }),
@@ -120,6 +128,8 @@ export function UserFormDialog({
         queryClient.invalidateQueries({ queryKey: adminKeys.categories }),
         queryClient.invalidateQueries({ queryKey: ['categories'] }),
         queryClient.invalidateQueries({ queryKey: ['requests', 'detail'] }),
+        // Membres des groupes (page « Groupes »).
+        queryClient.invalidateQueries({ queryKey: coverageAdminKeys.groups }),
       ]);
       if (creating) onCreated(result as { user: AdminUser; temporaryPassword: string });
       else onSaved(t('Compte enregistré.'));
@@ -248,6 +258,28 @@ export function UserFormDialog({
                   (values.recipientCategories.length === 0 && values.role === 'EMPLOYEE'
                     ? t('Sans catégorie, ce compte peut créer des demandes mais ne peut ni en recevoir ni être affecté.')
                     : t('Ce compte pourra recevoir les demandes de ces catégories et y être affecté par leurs admins.'))
+                }
+              />
+            )}
+          />
+          <Autocomplete
+            multiple
+            id="compte-groupes"
+            options={groupOptions}
+            value={values.groups}
+            onChange={(_e, groups) => set({ groups })}
+            getOptionLabel={(o) => o.name}
+            isOptionEqualToValue={(a, b) => a.id === b.id}
+            loading={groups.isPending}
+            noOptionsText={t('Aucun groupe')}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label={t('Groupes')}
+                error={Boolean(errors.groupIds)}
+                helperText={
+                  errors.groupIds ??
+                  t('Le groupe Surveillants donne accès à la section « Surveillance » et aux gardes ; le groupe Enseignants, à « Mon assiduité ».')
                 }
               />
             )}
