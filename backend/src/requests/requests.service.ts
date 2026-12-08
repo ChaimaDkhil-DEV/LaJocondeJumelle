@@ -583,8 +583,9 @@ export class RequestsService {
   /**
    * Durée maximale d'un message vocal diffusé (022, D1), mesurée sur le fichier stocké : `min(120, voiceMaxSeconds)`
    * avec la même tolérance de 2 s que le téléversement (arrêt automatique du navigateur légèrement tardif).
+   * Aussi pour la réponse vocale qui prend la demande (D2).
    */
-  private async checkBroadcastVoiceDuration(voice: { durationSeconds: Prisma.Decimal | null }): Promise<void> {
+  async checkBroadcastVoiceDuration(voice: { durationSeconds: Prisma.Decimal | null }): Promise<void> {
     const limit = Math.min(120, await this.settings.get('voiceMaxSeconds')) + 2;
     // Durée inconnue : le plafond ne peut pas être vérifié, le vocal est refusé comme un vocal trop long.
     if (voice.durationSeconds === null || voice.durationSeconds.toNumber() > limit) {

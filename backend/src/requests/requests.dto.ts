@@ -205,3 +205,15 @@ export class ChangePriorityDto {
   @Min(0)
   version!: number;
 }
+
+/**
+ * POST /requests/:id/reply-and-take (022, D2) : réponse vocale d'un membre, qui prend la demande diffusée.
+ * Vocal téléversé avant (POST /api/files) ; `clientId` rend le renvoi idempotent.
+ */
+export class ReplyAndTakeDto {
+  @IsUUID()
+  voiceFileId!: string;
+
+  @IsUUID()
+  clientId!: string;
+}

@@ -92,6 +92,7 @@ const MATRIX: Record<string, Access> = {
   [`PATCH /api/requests/${U}/priority`]: STAFF,
   [`GET /api/requests/${U}/assignees`]: STAFF,
   [`POST /api/requests/${U}/actions`]: STAFF,
+  [`POST /api/requests/${U}/reply-and-take`]: STAFF,
   [`PATCH /api/requests/${U}`]: STAFF,
   [`DELETE /api/requests/${U}`]: STAFF,
   [`GET /api/requests/${U}/messages`]: STAFF,

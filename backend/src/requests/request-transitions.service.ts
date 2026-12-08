@@ -29,7 +29,7 @@ import {
 import { RequestOwnershipService } from './request-ownership.service';
 import type { RequestContext } from './requests.service';
 
-type SuccessfulTransition = Extract<TransitionResult, { ok: true }>;
+export type SuccessfulTransition = Extract<TransitionResult, { ok: true }>;
 
 /** Origine de l'employé affecté à l'approbation, tracée dans l'historique (FR-008). */
 export type AssigneeSource = 'SNAPSHOT' | 'CATEGORY_CURRENT' | 'MANAGER_CHOICE';
@@ -74,7 +74,7 @@ function fieldError(field: string, message: string): AppException {
 }
 
 /** Horodatages et champs à mettre à jour pour chaque étape appliquée (FR-028). */
-function updateFor(result: SuccessfulTransition, now: Date): Prisma.RequestUncheckedUpdateManyInput {
+export function updateFor(result: SuccessfulTransition, now: Date): Prisma.RequestUncheckedUpdateManyInput {
   const data: Prisma.RequestUncheckedUpdateManyInput = {
     status: result.to,
     autoCloseAt: result.autoCloseAt,

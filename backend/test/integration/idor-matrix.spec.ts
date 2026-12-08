@@ -118,6 +118,7 @@ describe('IDOR : ressource d’un autre utilisateur (audit G.2)', () => {
         { verb: 'patch', path: `/api/requests/${id}/priority`, body: { priority: 'URGENT', version: 0 } },
         { verb: 'post', path: `/api/requests/${id}/actions`, body: { action: 'CANCEL', version: 0, reason: 'Intrus' } },
         { verb: 'post', path: `/api/requests/${id}/messages`, body: { clientId: randomUUID(), text: 'Intrus' } },
+        { verb: 'post', path: `/api/requests/${id}/reply-and-take`, body: { voiceFileId: randomUUID(), clientId: randomUUID() } },
       ],
       snapshot: async (id) => {
         const row = await f.prisma.request.findUniqueOrThrow({ where: { id }, include: { _count: { select: { messages: true } } } });
