@@ -224,7 +224,7 @@ export function useMarkRead() {
 // Préférences de notification (spec 014, FR-009) : catégories push et son des urgences, sur le compte.
 // ---------------------------------------------------------------------------
 
-export type PushCategoryName = 'urgent' | 'coverage' | 'unfilled' | 'attendance';
+export type PushCategoryName = 'urgent' | 'coverage' | 'unfilled' | 'attendance' | 'voiceRequests';
 
 export interface NotificationPreferences {
   categories: Record<PushCategoryName, boolean>;

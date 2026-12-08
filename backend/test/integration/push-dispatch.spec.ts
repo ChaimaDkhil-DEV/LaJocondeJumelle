@@ -1,6 +1,7 @@
 import { Logger, type INestApplication } from '@nestjs/common';
 import { PrismaClient, type Notification } from '@prisma/client';
 import { createECDH, randomBytes, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import request from 'supertest';
 import webpush from 'web-push';
 import { loadConfig } from '../../src/config/config';
@@ -19,9 +20,11 @@ import { resetDatabase } from '../utils/test-db';
  * ordonnanceur simulé : le test décide quand la tentative suivante part.
  */
 
+const SAMPLE_VOICE = join(__dirname, '..', 'fixtures', 'audio', 'sample.webm');
+
 interface Sent {
   target: PushTarget;
-  payload: { v: number; id: string; type: string; place: string; url: string };
+  payload: { v: number; id: string; type: string; place: string; url: string; category?: string; who?: string; seconds?: number };
   topic: string;
 }
 
@@ -33,6 +36,8 @@ describe('Envoi des notifications en push (US1)', () => {
   const cookie: Record<string, string> = {};
   const id: Record<string, string> = {};
   let violet: string;
+  let broadcastId: string;
+  const BROADCAST_NAME = 'Surveillance (push diffusé)';
 
   // Envoyeur simulé : réponses programmées, 201 par défaut.
   const sent: Sent[] = [];
@@ -81,6 +86,16 @@ describe('Envoi des notifications en push (US1)', () => {
     return { id: row.id, endpoint };
   }
 
+  /** Corps d'une demande d'abonnement faite par un navigateur (route PUT /api/push/subscriptions). */
+  function browserSubscription() {
+    const ecdh = createECDH('prime256v1');
+    ecdh.generateKeys();
+    return {
+      endpoint: `https://fcm.googleapis.com/fcm/send/browser-${++counter}`,
+      keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url') },
+    };
+  }
+
   const directCoverage = (assignee: string) =>
     post('admin', '/api/coverage', {
       clientId: randomUUID(),
@@ -123,11 +138,24 @@ describe('Envoi des notifications en push (US1)', () => {
       ],
     );
     dispatcher = app.get(PushDispatcher);
-    for (const who of ['enseignante', 'admin', 'superadmin', 'surveillant', 'reprographie']) {
+    for (const who of ['enseignante', 'admin', 'superadmin', 'surveillant', 'surveillant2', 'reprographie']) {
       cookie[who] = await loginAs(app, who);
       id[who] = await userId(prisma, who);
     }
     violet = (await prisma.schoolClass.findUniqueOrThrow({ where: { name: '1ère année Violet' } })).id;
+    // Catégorie diffusée (022) : l'enseignante est membre elle aussi, mais jamais notifiée de sa propre demande.
+    broadcastId = (
+      await prisma.category.create({
+        data: {
+          name: BROADCAST_NAME,
+          circuit: 'A_DIRECT',
+          routingMode: 'BROADCAST',
+          creatorRoles: ['EMPLOYEE'],
+          closureMode: 'REQUESTER',
+          recipients: { create: [{ userId: id.surveillant }, { userId: id.surveillant2 }, { userId: id.enseignante }] },
+        },
+      })
+    ).id;
     // Plage d'envoi ouverte toute la journée, tous les jours : ces tests ne dépendent pas de l'heure (US4).
     // Seule la minute 23:59, exclue, la ferme.
     await openWindow();
@@ -342,6 +370,172 @@ describe('Envoi des notifications en push (US1)', () => {
     } finally {
       await openWindow();
     }
+  });
+
+  describe('demandes vocales diffusées (022, D6)', () => {
+    async function uploadVoice(who: string): Promise<string> {
+      const res = await api().post('/api/files').set('Cookie', cookie[who]).set('Origin', TEST_ORIGIN).field('kind', 'VOICE').attach('file', SAMPLE_VOICE);
+      expect(res.status).toBe(201);
+      return res.body.id as string;
+    }
+
+    /** Demande vocale envoyée à la catégorie diffusée, avec la priorité demandée. */
+    async function broadcast(priority: 'NORMAL' | 'URGENT' = 'NORMAL'): Promise<{ id: string; reference: string }> {
+      const voiceFileId = await uploadVoice('enseignante');
+      const res = await post('enseignante', '/api/requests', { clientId: randomUUID(), priority, categoryId: broadcastId, voiceFileId });
+      expect(res.status).toBe(201);
+      return { id: res.body.id as string, reference: res.body.reference as string };
+    }
+
+    const displayName = async (who: string) => (await prisma.user.findUniqueOrThrow({ where: { id: id[who] } })).displayName;
+
+    const endpointsOf = (type: string) => sent.filter((s) => s.payload.type === type).map((s) => s.target.endpoint).sort();
+
+    /** Ferme la plage d'envoi pour aujourd'hui (jour retiré de la liste). */
+    async function closeWindowToday() {
+      const today = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: loadConfig().schoolTimezone })
+        .format(new Date())
+        .toUpperCase()
+        .slice(0, 3);
+      await setWindow({ pushWindowDays: ALL_DAYS.filter((d) => d !== today) });
+    }
+
+    it('un push par appareil de chaque membre, jamais à l’enseignante ; contenu prévu, priorité NORMAL', async () => {
+      const devices = [await subscribe('surveillant'), await subscribe('surveillant'), await subscribe('surveillant2')];
+      const own = await subscribe('enseignante');
+      const created = await broadcast('NORMAL');
+      await dispatcher.settled();
+
+      expect(endpointsOf('VOICE_REQUEST_NEW')).toEqual(devices.map((d) => d.endpoint).sort());
+      expect(sent.some((s) => s.target.endpoint === own.endpoint)).toBe(false);
+
+      const { voiceFile: file } = await prisma.request.findUniqueOrThrow({ where: { id: created.id }, include: { voiceFile: true } });
+      const expected = {
+        v: 1,
+        type: 'VOICE_REQUEST_NEW',
+        place: created.reference,
+        url: `/demandes/${created.id}`,
+        category: BROADCAST_NAME,
+        who: await displayName('enseignante'),
+        seconds: Math.round(Number(file?.durationSeconds)),
+      };
+      for (const s of sent) {
+        expect(s.payload).toEqual({ ...expected, id: expect.any(String) });
+        expect(Number.isInteger(s.payload.seconds)).toBe(true);
+        const notification = await prisma.notification.findUniqueOrThrow({ where: { id: s.payload.id } });
+        expect(notification.type).toBe('VOICE_REQUEST_NEW');
+        expect(s.topic).toBe(notification.id.replace(/-/g, ''));
+      }
+    });
+
+    it('priorité URGENT : le même push, une seule fois par appareil (aucun doublon avec la catégorie Urgent)', async () => {
+      await subscribe('surveillant');
+      await broadcast('URGENT');
+      await dispatcher.settled();
+      expect(sent.map((s) => s.payload.type)).toEqual(['VOICE_REQUEST_NEW']);
+    });
+
+    it('hors de la plage d’envoi : aucun push, notifications en base, rien de différé', async () => {
+      await subscribe('surveillant');
+      try {
+        await closeWindowToday();
+        const created = await broadcast();
+        await dispatcher.settled();
+        expect(await prisma.notification.count({ where: { requestId: created.id, type: 'VOICE_REQUEST_NEW' } })).toBe(2);
+        expect(sent).toHaveLength(0);
+
+        await openWindow();
+        await dispatcher.settled();
+        expect(sent).toHaveLength(0);
+      } finally {
+        await openWindow();
+      }
+    });
+
+    it('préférence « Demandes vocales » désactivée : aucun push pour ce membre, les autres en reçoivent', async () => {
+      const muted = await subscribe('surveillant');
+      const other = await subscribe('surveillant2');
+      await prisma.notificationPreference.create({ data: { userId: id.surveillant, voiceRequests: false } });
+      const created = await broadcast();
+      await dispatcher.settled();
+      expect(await prisma.notification.count({ where: { userId: id.surveillant, requestId: created.id } })).toBe(1);
+      expect(sent.map((s) => s.target.endpoint)).toEqual([other.endpoint]);
+      expect(sent.some((s) => s.target.endpoint === muted.endpoint)).toBe(false);
+      expect(await prisma.pushSubscription.count({ where: { userId: id.surveillant } })).toBe(1);
+    });
+
+    it('les autres catégories désactivées ne coupent pas les demandes vocales', async () => {
+      await subscribe('surveillant');
+      await prisma.notificationPreference.create({
+        data: { userId: id.surveillant, urgent: false, coverage: false, unfilled: false, attendance: false },
+      });
+      await broadcast();
+      await dispatcher.settled();
+      expect(sent.map((s) => s.payload.type)).toEqual(['VOICE_REQUEST_NEW']);
+    });
+
+    it('prise en charge : un push VOICE_REQUEST_TAKEN à l’enseignante, avec le nom de l’agent', async () => {
+      const teacher = await subscribe('enseignante');
+      await subscribe('surveillant');
+      const created = await broadcast();
+      await dispatcher.settled();
+      sent.length = 0;
+
+      const voiceFileId = await uploadVoice('surveillant');
+      const res = await post('surveillant', `/api/requests/${created.id}/reply-and-take`, { voiceFileId, clientId: randomUUID() });
+      expect(res.status).toBe(201);
+      await dispatcher.settled();
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0].target.endpoint).toBe(teacher.endpoint);
+      expect(sent[0].payload).toEqual({
+        v: 1,
+        id: expect.any(String),
+        type: 'VOICE_REQUEST_TAKEN',
+        place: created.reference,
+        url: `/demandes/${created.id}`,
+        who: await displayName('surveillant'),
+      });
+    });
+
+    it('prise en charge avec « Demandes vocales » désactivée chez l’enseignante : aucun push', async () => {
+      await subscribe('enseignante');
+      const created = await broadcast();
+      await dispatcher.settled();
+      await prisma.notificationPreference.create({ data: { userId: id.enseignante, voiceRequests: false } });
+      sent.length = 0;
+      const voiceFileId = await uploadVoice('surveillant');
+      expect((await post('surveillant', `/api/requests/${created.id}/reply-and-take`, { voiceFileId, clientId: randomUUID() })).status).toBe(201);
+      await dispatcher.settled();
+      expect(sent).toHaveLength(0);
+    });
+
+    it('déconnexion volontaire : l’appareil de la session fermée ne reçoit plus la demande suivante', async () => {
+      const phone = await loginAs(app, 'surveillant');
+      const phoneSubscription = browserSubscription();
+      const registered = await api().put('/api/push/subscriptions').set('Cookie', phone).set('Origin', TEST_ORIGIN).send(phoneSubscription);
+      expect(registered.status).toBe(201);
+      const computer = await subscribe('surveillant');
+
+      await broadcast();
+      await dispatcher.settled();
+      expect(endpointsOf('VOICE_REQUEST_NEW')).toEqual([phoneSubscription.endpoint, computer.endpoint].sort());
+
+      expect((await api().post('/api/auth/logout').set('Cookie', phone).set('Origin', TEST_ORIGIN)).status).toBe(204);
+      sent.length = 0;
+      await broadcast();
+      await dispatcher.settled();
+      expect(sent.map((s) => s.target.endpoint)).toEqual([computer.endpoint]);
+    });
+
+    it('régression : une demande directe non urgente (REQUEST_NEW) ne part toujours pas en push', async () => {
+      await subscribe('reprographie');
+      const res = await workRequest('NORMAL');
+      expect(res.status).toBe(201);
+      await dispatcher.settled();
+      expect(await prisma.notification.count({ where: { userId: id.reprographie, requestId: res.body.id, type: 'REQUEST_NEW' } })).toBe(1);
+      expect(sent).toHaveLength(0);
+    });
   });
 
   describe('tentative en attente (FR-020, NC-8a)', () => {

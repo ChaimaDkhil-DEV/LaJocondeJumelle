@@ -6,7 +6,7 @@ import { NotificationsSection } from '../../src/features/push/NotificationsSecti
 import { installBrowser, resetBrowser, SERVER_KEY, type BrowserOptions } from './push-env';
 
 /**
- * 014, T047 (US3, FR-009, SC-004, contracts/ui.md) : quatre interrupteurs de catégories, enregistrés sur
+ * 014, T047 (US3, FR-009, SC-004, contracts/ui.md) : cinq interrupteurs de catégories (dont « Demandes vocales », 022), enregistrés sur
  * le compte dès le changement ; visibles quel que soit l'état du push sur l'appareil.
  */
 
@@ -15,7 +15,7 @@ function json(status: number, body?: unknown): Response {
 }
 
 const PREFERENCES = {
-  categories: { urgent: true, coverage: true, unfilled: true, attendance: true },
+  categories: { urgent: true, coverage: true, unfilled: true, attendance: true, voiceRequests: true },
   urgentSound: true,
   urgentSoundSet: false,
 };
@@ -58,10 +58,11 @@ const CATEGORIES: Array<[string, string]> = [
   ['Couverture', 'Affectations, classes vides, retards et absences signalés, relèves.'],
   ['Garde non pourvue', 'Gardes restées sans surveillant et alertes non traitées.'],
   ['Pointage', 'Arrivée de l’enseignant sur votre garde et anomalies de pointage.'],
+  ['Demandes vocales', 'Messages vocaux envoyés à vos catégories et prise en charge de vos demandes vocales.'],
 ];
 
 describe('Section « Notifications » — catégories (US3)', () => {
-  it('quatre interrupteurs libellés, avec leur description, tous actifs par défaut', async () => {
+  it('cinq interrupteurs libellés, avec leur description, tous actifs par défaut', async () => {
     setup();
     for (const [label, description] of CATEGORIES) {
       const toggle = await screen.findByLabelText(label);
@@ -80,6 +81,16 @@ describe('Section « Notifications » — catégories (US3)', () => {
     expect(toggle).not.toBeChecked();
     await waitFor(() => expect(patches).toEqual([{ categories: { coverage: false } }]));
     expect(await screen.findByText('Préférence enregistrée.')).toBeVisible();
+  });
+
+  it('désactiver « Demandes vocales » : enregistré aussitôt, seule cette catégorie est envoyée', async () => {
+    const user = userEvent.setup();
+    const { patches } = setup();
+    const toggle = await screen.findByLabelText('Demandes vocales');
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    await waitFor(() => expect(patches).toEqual([{ categories: { voiceRequests: false } }]));
   });
 
   it('échec de l’enregistrement : la valeur revient et un message le dit', async () => {

@@ -33,6 +33,8 @@ const LABELS = {
     COVERAGE_UNFILLED: 'Garde non pourvue',
     COVERAGE_TEACHER_ARRIVED: 'Enseignant arrivé',
     COVERAGE_ATTENDANCE_ANOMALY: 'Absence annoncée mais enseignant présent',
+    VOICE_REQUEST_NEW: 'Nouvelle demande vocale',
+    VOICE_REQUEST_TAKEN: 'Demande prise en charge',
   },
   en: {
     URGENT: 'Urgent request',
@@ -51,6 +53,25 @@ const LABELS = {
     COVERAGE_UNFILLED: 'Coverage unfilled',
     COVERAGE_TEACHER_ARRIVED: 'Teacher arrived',
     COVERAGE_ATTENDANCE_ANOMALY: 'Absence announced but teacher present',
+    VOICE_REQUEST_NEW: 'New voice request',
+    VOICE_REQUEST_TAKEN: 'Request taken',
+  },
+};
+
+/*
+ * Demandes vocales diffusées (022, D6) : champs facultatifs category, who, seconds. Un champ absent ou
+ * invalide ramène au libellé du type seul, avec la référence en corps de message.
+ */
+const VOICE_TEXTS = {
+  fr: {
+    newTitle: (category) => 'Nouvelle demande : ' + category,
+    newBody: (who, duration) => who + ' a envoyé un message vocal (' + duration + '). Touchez pour écouter.',
+    takenBody: (who) => who + ' s’occupe de votre demande.',
+  },
+  en: {
+    newTitle: (category) => 'New request: ' + category,
+    newBody: (who, duration) => who + ' sent a voice message (' + duration + '). Tap to listen.',
+    takenBody: (who) => who + ' is handling your request.',
   },
 };
 const GENERIC = { fr: 'Nouvelle notification', en: 'New notification' };
@@ -78,6 +99,33 @@ function readPayload(event) {
   }
 }
 
+function text(value) {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+/** Durée en secondes entières → m:ss ; null si la valeur n'est pas une durée valide. */
+function formatDuration(seconds) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return null;
+  const total = Math.round(seconds);
+  return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+}
+
+/** Titre et corps du message ; hors demande vocale, ou champs manquants : libellé du type et lieu. */
+function compose(data) {
+  const label = LABELS[LANG][data.type];
+  const texts = VOICE_TEXTS[LANG];
+  if (data.type === 'VOICE_REQUEST_NEW') {
+    const category = text(data.category);
+    const who = text(data.who);
+    const duration = formatDuration(data.seconds);
+    if (category && who && duration) return { title: texts.newTitle(category), body: texts.newBody(who, duration) };
+  } else if (data.type === 'VOICE_REQUEST_TAKEN') {
+    const who = text(data.who);
+    if (who) return { title: label, body: texts.takenBody(who) };
+  }
+  return { title: label, body: data.place };
+}
+
 async function appInForeground() {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   return windows.some((client) => client.visibilityState === 'visible' && client.focused);
@@ -91,8 +139,9 @@ async function onPush(event) {
     return;
   }
   if (!always && (await appInForeground())) return;
-  await self.registration.showNotification(LABELS[LANG][data.type], {
-    body: data.place,
+  const message = compose(data);
+  await self.registration.showNotification(message.title, {
+    body: message.body,
     tag: data.id,
     icon: ICON,
     badge: ICON,

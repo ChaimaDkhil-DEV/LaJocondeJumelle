@@ -1,7 +1,7 @@
 import { Type } from 'class-transformer';
 import { IsBoolean, IsObject, IsOptional, ValidateNested } from 'class-validator';
 
-/** Catégories push : chacune facultative, booléenne (spec 014, D1). */
+/** Catégories push : chacune facultative, booléenne (spec 014, D1 ; 022, D6). */
 export class PushCategoriesDto {
   @IsOptional()
   @IsBoolean()
@@ -18,6 +18,11 @@ export class PushCategoriesDto {
   @IsOptional()
   @IsBoolean()
   attendance?: boolean;
+
+  /** Demandes vocales diffusées (022, D6). */
+  @IsOptional()
+  @IsBoolean()
+  voiceRequests?: boolean;
 }
 
 /**

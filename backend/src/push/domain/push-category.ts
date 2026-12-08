@@ -5,7 +5,7 @@ import type { NotificationType, RequestKind } from '@prisma/client';
  * research R3). La catégorie dépend du type et de la nature de la demande, jamais de la priorité : les
  * notifications de garde sont souvent créées en priorité urgente sans devoir partir en push.
  */
-export type PushCategory = 'urgent' | 'coverage' | 'unfilled' | 'attendance';
+export type PushCategory = 'urgent' | 'coverage' | 'unfilled' | 'attendance' | 'voiceRequests';
 
 type Rule = Record<RequestKind, PushCategory | null>;
 
@@ -75,9 +75,9 @@ const RULES: Record<NotificationType, Rule> = {
   TRANSFER_CANCELLED: NONE,
   TRANSFER_EXPIRED: NONE,
   ADMIN_OWNER_REASSIGNED: NONE,
-  // Demande vocale diffusée (022) : provisoire, la tâche push décide de la catégorie.
-  VOICE_REQUEST_NEW: NONE,
-  VOICE_REQUEST_TAKEN: NONE,
+  // Demande vocale diffusée (022, D6) : push quelle que soit la priorité, catégorie « Demandes vocales ».
+  VOICE_REQUEST_NEW: { WORK: 'voiceRequests', COVERAGE: null },
+  VOICE_REQUEST_TAKEN: { WORK: 'voiceRequests', COVERAGE: null },
 };
 
 /** Catégorie push d'une notification, ou null si elle reste dans l'application. */

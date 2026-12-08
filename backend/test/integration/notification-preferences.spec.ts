@@ -24,7 +24,7 @@ describe('Préférences de notification (US3)', () => {
     api().patch('/api/notifications/preferences').set('Cookie', cookie[who]).set('Origin', TEST_ORIGIN).send(body as object);
 
   const DEFAULTS = {
-    categories: { urgent: true, coverage: true, unfilled: true, attendance: true },
+    categories: { urgent: true, coverage: true, unfilled: true, attendance: true, voiceRequests: true },
     urgentSound: true,
     urgentSoundSet: false,
   };
@@ -65,11 +65,28 @@ describe('Préférences de notification (US3)', () => {
   it('deux appareils du même compte modifient des champs différents : les deux valeurs restent (NC-9)', async () => {
     await patch('surveillant', { categories: { coverage: false } });
     await patch('second', { categories: { attendance: false } });
-    expect((await get('surveillant')).body.categories).toEqual({ urgent: true, coverage: false, unfilled: true, attendance: false });
+    expect((await get('surveillant')).body.categories).toEqual({
+      urgent: true,
+      coverage: false,
+      unfilled: true,
+      attendance: false,
+      voiceRequests: true,
+    });
 
     // Même champ : la dernière valeur enregistrée l'emporte.
     await patch('second', { categories: { coverage: true } });
     expect((await get('surveillant')).body.categories.coverage).toBe(true);
+  });
+
+  it('demandes vocales (022) : active par défaut, modifiable seule, rien d’autre ne bouge', async () => {
+    expect((await get('surveillant')).body.categories.voiceRequests).toBe(true);
+    const res = await patch('surveillant', { categories: { voiceRequests: false } });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ...DEFAULTS, categories: { ...DEFAULTS.categories, voiceRequests: false } });
+    const row = await prisma.notificationPreference.findUniqueOrThrow({ where: { userId: surveillant } });
+    expect(row.voiceRequests).toBe(false);
+    expect(row.urgent && row.coverage && row.unfilled && row.attendance).toBe(true);
+    expect((await patch('surveillant', { categories: { voiceRequests: true } })).body.categories.voiceRequests).toBe(true);
   });
 
   it('son des urgences : réglé sur le compte, indicateur « réglé » (NC-6)', async () => {
@@ -89,6 +106,7 @@ describe('Préférences de notification (US3)', () => {
     ['champ inconnu', { push: true }],
     ['catégorie inconnue', { categories: { messages: false } }],
     ['valeur non booléenne', { categories: { coverage: 'non' } }],
+    ['demandes vocales non booléennes', { categories: { voiceRequests: 'oui' } }],
     ['son non booléen', { urgentSound: 0 }],
     ['identifiant d’un autre utilisateur', { userId: 'x', categories: { coverage: false } }],
   ])('refuse %s (400), rien n’est enregistré', async (_label, body) => {

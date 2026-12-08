@@ -1,6 +1,6 @@
 export const notifications: Record<string, string> = {
   "Nouvelle demande vocale": "New voice request",
-  "Demande prise en charge": "Request taken over",
+  "Demande prise en charge": "Request taken",
   "Nouvelle demande": "New request",
   "Nouveau message": "New message",
   "Demande affectée": "Request assigned",

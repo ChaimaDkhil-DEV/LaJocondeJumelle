@@ -4,8 +4,8 @@ import { AppException } from '../common/errors';
 import { PrismaService } from '../common/prisma.service';
 import type { UpdateNotificationPreferencesDto } from './notification-preferences.dto';
 
-/** Les quatre catégories push (spec 014, D1). */
-export const PUSH_CATEGORIES = ['urgent', 'coverage', 'unfilled', 'attendance'] as const;
+/** Les catégories push (spec 014, D1 ; « Demandes vocales » : 022, D6). */
+export const PUSH_CATEGORIES = ['urgent', 'coverage', 'unfilled', 'attendance', 'voiceRequests'] as const;
 export type PushCategoryName = (typeof PUSH_CATEGORIES)[number];
 
 export interface NotificationPreferencesView {
@@ -55,6 +55,7 @@ export class NotificationPreferencesService {
         coverage: row?.coverage ?? true,
         unfilled: row?.unfilled ?? true,
         attendance: row?.attendance ?? true,
+        voiceRequests: row?.voiceRequests ?? true,
       },
       urgentSound: row?.urgentSound ?? true,
       urgentSoundSet: row?.urgentSound !== null && row?.urgentSound !== undefined,

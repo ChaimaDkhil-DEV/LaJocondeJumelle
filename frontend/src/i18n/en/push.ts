@@ -29,6 +29,9 @@ export const push: Record<string, string> = {
     'Assignments, empty classes, reported delays and absences, handovers.',
   'Gardes restées sans surveillant et alertes non traitées.': 'Coverage left without a supervisor and unhandled alerts.',
   Pointage: 'Attendance',
+  'Demandes vocales': 'Voice requests',
+  'Messages vocaux envoyés à vos catégories et prise en charge de vos demandes vocales.':
+    'Voice messages sent to your categories and takeover of your voice requests.',
   'Arrivée de l’enseignant sur votre garde et anomalies de pointage.': 'Teacher arrival on your coverage and attendance anomalies.',
   'Ces choix s’appliquent à tous vos appareils abonnés.': 'These choices apply to all your subscribed devices.',
   'Son des urgences': 'Urgent sound',

@@ -90,7 +90,18 @@ export class PushDispatcher {
     if (requestIds.length === 0) return;
     const requests = await this.prisma.request.findMany({
       where: { id: { in: requestIds } },
-      select: { id: true, kind: true, reference: true, assigneeId: true, coverage: { select: { class: { select: { name: true } } } } },
+      select: {
+        id: true,
+        kind: true,
+        reference: true,
+        assigneeId: true,
+        coverage: { select: { class: { select: { name: true } } } },
+        // Demande vocale diffusée (022, D6) : seuls champs nominatifs qui sortent dans un push.
+        category: { select: { name: true } },
+        requester: { select: { displayName: true } },
+        assignee: { select: { displayName: true } },
+        voiceFile: { select: { durationSeconds: true } },
+      },
     });
     const requestById = new Map(requests.map((r) => [r.id, r]));
     // Préférences lues directement (pas de NotificationPreferencesService : NotificationsModule importe
@@ -121,6 +132,10 @@ export class PushDispatcher {
           kind: req.kind,
           reference: req.reference,
           className: req.coverage?.class.name ?? null,
+          categoryName: req.category.name,
+          // Nouvelle demande : l'enseignante qui l'a envoyée ; prise en charge : l'agent qui s'en occupe.
+          who: notification.type === 'VOICE_REQUEST_TAKEN' ? (req.assignee?.displayName ?? null) : req.requester.displayName,
+          seconds: req.voiceFile?.durationSeconds != null ? Number(req.voiceFile.durationSeconds) : null,
         }),
       );
       const topic = notification.id.replace(/-/g, '');
