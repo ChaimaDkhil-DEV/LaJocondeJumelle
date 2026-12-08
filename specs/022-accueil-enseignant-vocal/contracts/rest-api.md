@@ -47,11 +47,11 @@ A member answers by voice; if they are the first, the request is theirs. Body `{
 above (`400` on `voiceFileId`).
 
 Decided by one conditional write (`UPDATE … WHERE status = 'SENT' AND assigneeId IS NULL`), in a transaction with the
-reply message and the history events; not keyed on `version`.
+reply message and the history events; not keyed on `version`. The same write closes the request (decision R18, below).
 
 | Status | Body | When |
 |---|---|---|
-| `201` | `RequestDetail` (status `ACCEPTED`, caller as assignee) | the caller took it |
+| `201` | `RequestDetail` (status `CLOSED`, caller as assignee, `allowedActions: []`, `canWriteInThread: false`) | the caller took it |
 | `200` | `RequestDetail` | the caller already took it and resends the same `clientId` (idempotent: still one message) |
 | `409 REQUEST_ALREADY_TAKEN` | `details: { takenBy: { id, displayName }, takenAt }` | another member was first; the loser's file stays provisional (removed by the orphan-files job) |
 | `409 STATE_CHANGED` | — | the request left `SENT` without being taken (cancelled…) |
@@ -60,20 +60,24 @@ reply message and the history events; not keyed on `version`.
 On success the requester receives `VOICE_REQUEST_TAKEN`; the requester and every member receive `request:updated`;
 the requester and the taker receive `message:new`.
 
-## After the takeover — closure (decision R17)
+## The takeover closes the request (decision R18, replaces R17)
 
-The category's closure rule applies from the takeover (broadcast requests only):
+A broadcast request has the simplest lifecycle: `SENT` → `CLOSED` at the takeover.
 
-- `closureMode: 'AUTO'`: the takeover sets `autoCloseAt = acceptedAt + autoCloseAfterMinutes` (returned in
-  `RequestDetail.autoCloseAt`); « Commencer » keeps it. Once it has passed, the auto-close job closes the request from
-  `ACCEPTED` or `IN_PROGRESS` (`CLOSED`, actor system; `CLOSED` notification to the teacher and the taker).
-- `closureMode: 'REQUESTER'`: `CLOSE` is in the teacher's `allowedActions` as soon as the request is `ACCEPTED` or
-  `IN_PROGRESS`; `POST /api/requests/:id/actions { action: 'CLOSE', version }` → `200`, status `CLOSED`. Neither the
-  taker nor an administrator may close it.
-- The taker keeps `START` and `COMPLETE`; a `DONE` request then follows the usual closure path.
+- The conditional write above sets, in one statement: status `CLOSED`, `assigneeId` (the caller), `assignedAt`,
+  `acceptedAt` and `closedAt` (all = the takeover instant), `autoCloseAt: null`, no deadline (`currentStage`,
+  `currentDueAt`, `warnAt`, `overdueStage` cleared), `version + 1`. `doneAt` stays `null`: nothing was « Terminée ».
+- History: `STATUS_CHANGED` `SENT → ACCEPTED` (the taker) then `ACCEPTED → CLOSED` (system), and `ASSIGNED`. The only
+  notification is `VOICE_REQUEST_TAKEN` to the teacher (no `CLOSED` notification).
+- `takenAt` (list item and `409 REQUEST_ALREADY_TAKEN`) is still `acceptedAt`.
+- Afterwards nobody has an action (`allowedActions: []`) and the thread is read-only (`canWriteInThread: false`), for
+  the teacher and the taker alike. « Ma demande » shows « Prise en charge » / « {agent} s'occupe de votre demande. »; the
+  other members' summary and « Demandes vocales » show « Prise en charge par … à … ».
+- For a `BROADCAST` category, `closureMode` and `autoCloseAfterMinutes` are ignored: they are still validated by the
+  admin form (no `MANAGER`), but never applied. The auto-close job only closes `DONE` requests, as before 022.
 - No administrator is a `MANAGER` actor on a broadcast request, even if its category later moves to `VIA_ADMIN`.
-- Every transition sends `request:updated` to the teacher, the taker and every member. A closed request has no deadline
-  and is never overdue.
+- Every transition of a broadcast request (takeover, cancellation…) sends `request:updated` to the teacher, the taker
+  and every member.
 
 ## Reads
 
@@ -127,7 +131,8 @@ and it has at least one active member other than the caller. Otherwise the butto
 
 - `POST` / `PATCH /api/admin/categories`: `routingMode: 'BROADCAST'` forces `circuit: 'A_DIRECT'` and
   `assignmentMode: 'MANUAL'`; `closureMode: 'MANAGER'`, a B circuit, an automatic assignee and a final validation are
-  refused (`400 VALIDATION_ERROR` on the field). New optional field `homeButton: 'ADMINISTRATION' | 'SURVEILLANCE' |
+  refused (`400 VALIDATION_ERROR` on the field). The other closure modes are accepted but have no effect: the takeover
+  closes a broadcast request (R18). New optional field `homeButton: 'ADMINISTRATION' | 'SURVEILLANCE' |
   'CLEANING' | null`, allowed only with `BROADCAST` (field `homeButton`), unique across categories
   (« Ce bouton est déjà relié à la catégorie {nom}. »). `homeButton` is returned by `GET /api/admin/categories`.
   `PUT /api/admin/categories/:id/recipients` chooses the members as for any category.

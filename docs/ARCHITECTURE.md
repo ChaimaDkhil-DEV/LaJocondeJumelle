@@ -1105,6 +1105,7 @@ it. Design documents: `specs/022-accueil-enseignant-vocal/` (contract: `contract
 
 - New value of `Category.routingMode` (next to `DIRECT`, `VIA_ADMIN`, `PEER`). A broadcast category is always circuit A,
   manual assignment, never closed by an administrator (`closureMode` is not `MANAGER`), no final validation. Its
+  `closureMode` and `autoCloseAfterMinutes` are otherwise ignored: the takeover closes the request (R18, below). Its
   recipients (`CategoryRecipient`) are the members.
 - The flag is copied into `Request.rulesSnapshot.broadcast` at creation: a later change of the category does not change
   requests in progress. Everything below reads the snapshot, never the live category.
@@ -1124,30 +1125,32 @@ it. Design documents: `specs/022-accueil-enseignant-vocal/` (contract: `contract
 
 `BroadcastTakeoverService.replyAndTake` (`POST /api/requests/:id/reply-and-take`): inside one transaction, a single
 conditional `UPDATE … WHERE status = 'SENT' AND assigneeId IS NULL` decides the taker (state-machine action `TAKE`:
-`SENT → ACCEPTED`); the voice reply message and the history events are written in the same transaction. Under
+`SENT → ACCEPTED`, then an immediate system `CLOSE`, so the row goes `SENT → CLOSED`, see R18 below); the voice reply
+message and the history events are written in the same transaction. Under
 PostgreSQL READ COMMITTED the second concurrent writer waits for the first commit, re-reads the row and matches 0 rows:
 it gets `409 REQUEST_ALREADY_TAKEN` (taker and time in `details`), or `409 STATE_CHANGED` if the request was cancelled
 instead. A resend of the winner's `clientId` is idempotent (`200`). No `version` condition, so an unrelated change
 (priority…) never rejects the first responder. After commit: `VOICE_REQUEST_TAKEN` to the teacher, `request:updated` to
 the teacher and all members, `message:new` to the teacher and the taker. The loser's uploaded file stays provisional and
-is removed by the orphan-files job. Every later transition of a broadcast request (cancel, close…) also sends
+is removed by the orphan-files job. Every other transition of a broadcast request (cancellation…) also sends
 `request:updated` to all members.
 
-### After the takeover: closure (decision R17)
+### The takeover closes the request (decision R18, replaces R17)
 
-The category's closure rule applies from the takeover, not only from « Terminée » (broadcast requests only; every other
-request is unchanged):
+A broadcast request goes `SENT → CLOSED` at the takeover (every other request is unchanged):
 
-- `AUTO` (recommended, e.g. 24 h): `TAKE` sets `autoCloseAt = acceptedAt + autoCloseAfterMinutes`; « Commencer » keeps
-  it. `AutoCloseJob` closes, with actor `SYSTEM`, the `DONE` requests as before and the broadcast `ACCEPTED` /
-  `IN_PROGRESS` ones whose `autoCloseAt` has passed (state-machine transitions `T20-ACCEPTED`, `T20-IN_PROGRESS`,
-  `when: broadcast`). With a 0-minute delay the next job run closes it.
-- `REQUESTER`: the teacher can « Clôturer » as soon as the request is taken (same `T20` transitions, actor `REQUESTER`).
-- The taker keeps the usual « Commencer » / « Terminer »; « Terminée » then follows the existing path (new `autoCloseAt`
-  from the completion in `AUTO`, teacher closes in `REQUESTER`).
-- Closing clears the deadline (`currentStage`, `currentDueAt`, `overdueStage`): a closed broadcast request is never
-  overdue nor unassigned. « Ma demande » shows « Prise en charge » only while `ACCEPTED` / `IN_PROGRESS`, then the real
-  status.
+- `applyAction(…, 'TAKE')` returns two steps, like the immediate auto-close `T12`: `SENT → ACCEPTED` (`TAKE`, actor
+  `MEMBER`) and `ACCEPTED → CLOSED` (`CLOSE`, actor `SYSTEM`), `to: 'CLOSED'`, `autoCloseAt: null`. `updateFor` thus
+  sets `assignedAt`, `acceptedAt` and `closedAt` to the takeover instant and `nextDeadlineState` clears the deadline, all
+  in the single conditional `UPDATE`. `doneAt` stays `null`: dashboards count `CLOSED` in the « terminées » group by
+  status, compliance uses status and `OVERDUE` events, the takeover time is measured on the `ACCEPTED` event, and the
+  treatment durations and daily « completed » series only use `DONE` events, of which there are none.
+- Notifications are keyed on the first step (`TAKE`): `VOICE_REQUEST_TAKEN` to the teacher only, no `CLOSED`.
+- `closureMode` / `autoCloseAfterMinutes` of a `BROADCAST` category are ignored (the admin validation is unchanged, no
+  schema change). `AutoCloseJob` only closes `DONE` requests, as before 022.
+- Once taken nobody has an action and the thread is read-only. « Ma demande » shows « Prise en charge » for a taken
+  request (`CLOSED` with an assignee; `ACCEPTED` / `IN_PROGRESS` for rows taken before R18), its real status otherwise;
+  the members' summary and « Demandes vocales » show « Prise en charge par … à … ».
 
 ### Notifications and push
 
