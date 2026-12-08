@@ -229,3 +229,35 @@ describe('priorité d’une demande diffusée (D1 : toujours NORMAL)', () => {
     expect(allowedActions(enseignante, legacy, direct)).toContain('CHANGE_PRIORITY');
   });
 });
+
+describe('aucun acteur MANAGER sur une demande diffusée (M7)', () => {
+  it('catégorie repassée en « via l’administration » : ni le super administrateur ni l’admin de la catégorie n’agissent', () => {
+    const viaAdmin: PolicyCategory = { ...surveillance, routingMode: 'VIA_ADMIN' };
+    for (const req of [sentUnassigned, accepted, request('IN_PROGRESS', { assigneeId: 'membre-a' })]) {
+      expect(actorsFor(superadmin, req, viaAdmin)).not.toContain('MANAGER');
+      expect(actorsFor(responsable, req, viaAdmin)).not.toContain('MANAGER');
+      expect(allowedActions(superadmin, req, viaAdmin)).toEqual([]);
+    }
+  });
+
+  it('inchangé pour une demande non diffusée de la même catégorie (régression)', () => {
+    const viaAdmin: PolicyCategory = { ...surveillance, routingMode: 'VIA_ADMIN' };
+    const legacy = request('ACCEPTED', { rules: { ...broadcastRules, broadcast: undefined }, assigneeId: 'membre-a' });
+    expect(actorsFor(superadmin, legacy, viaAdmin)).toContain('MANAGER');
+    expect(allowedActions(superadmin, legacy, viaAdmin)).toContain('REASSIGN');
+  });
+});
+
+describe('clôture par l’enseignante d’une demande diffusée prise (R17)', () => {
+  it('REQUESTER : « Clôturer » dès la prise, en « Acceptée » comme en « En cours »', () => {
+    expect(allowedActions(enseignante, accepted, surveillance)).toEqual(['CLOSE']);
+    expect(allowedActions(enseignante, request('IN_PROGRESS', { assigneeId: 'membre-a' }), surveillance)).toEqual(['CLOSE']);
+    // Le preneur garde ses actions habituelles, sans « Clôturer ».
+    expect(allowedActions(membreA, accepted, surveillance)).toEqual(['START']);
+  });
+
+  it('AUTO : rien à faire pour l’enseignante, le système clôt', () => {
+    const autoAccepted = request('ACCEPTED', { assigneeId: 'membre-a', rules: { ...broadcastRules, closureMode: 'AUTO' } });
+    expect(allowedActions(enseignante, autoAccepted, surveillance)).toEqual([]);
+  });
+});

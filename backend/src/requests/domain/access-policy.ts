@@ -76,7 +76,9 @@ export function actorsFor(user: PolicyUser, req: PolicyRequest, category: Policy
   if (req.requesterId === user.id) actors.push('REQUESTER');
   if (req.assigneeId !== null && req.assigneeId === user.id) actors.push('ASSIGNEE');
   const manages = user.role === 'SUPER_ADMIN' || (isAdministration(user) && category.managerIds.has(user.id));
-  const acts = manages && (administrationActs(category) || req.rules.closureMode === 'MANAGER');
+  // Demande diffusée (022, D5) : l'administration n'y agit jamais, même si sa catégorie est passée depuis en
+  // « via l'administration » (l'instantané décide, pas le mode actuel).
+  const acts = manages && !isBroadcast(req) && (administrationActs(category) || req.rules.closureMode === 'MANAGER');
   if (acts && req.requesterId !== user.id && actsAsAdministration(user, { adminOwnerId: req.adminOwnerId ?? null })) actors.push('MANAGER');
   // Diffusion (022) : tant que la demande attend preneur, chaque membre peut la prendre (T19).
   if (isBroadcastMember(user, req, category) && isOpenBroadcast(req)) actors.push('MEMBER');

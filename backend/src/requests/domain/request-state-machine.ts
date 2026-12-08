@@ -174,6 +174,11 @@ const closingActors = (req: MachineRequest): readonly Actor[] => {
 
 const REASSIGNABLE: readonly RequestStatus[] = ['SENT', 'ACCEPTED', 'IN_PROGRESS', 'TO_CORRECT'];
 
+/** Demande diffusée prise (022, R17) : la règle de clôture de la catégorie s'applique dès la prise. */
+const BROADCAST_CLOSABLE: readonly RequestStatus[] = ['ACCEPTED', 'IN_PROGRESS'];
+
+const isBroadcastRequest = (req: MachineRequest): boolean => Boolean(req.rules.broadcast);
+
 const TRANSITIONS: readonly Transition[] = [
   {
     id: 'T1',
@@ -249,6 +254,19 @@ const TRANSITIONS: readonly Transition[] = [
     guards: [requiresReason],
   },
   { id: 'T17', from: 'TO_CORRECT', action: 'RESUME', to: 'IN_PROGRESS', actors: only('ASSIGNEE') },
+  // Diffusion (022, R17) : clôture d'une demande prise, sans attendre « Terminée » — par le système à l'échéance
+  // fixée à la prise (AUTO) ou par l'enseignante (REQUESTER). MANAGER est refusé aux catégories diffusées.
+  ...BROADCAST_CLOSABLE.map(
+    (from): Transition => ({
+      id: `T20-${from}`,
+      from,
+      action: 'CLOSE',
+      to: 'CLOSED',
+      actors: closingActors,
+      when: isBroadcastRequest,
+      guards: [autoCloseDue],
+    }),
+  ),
   ...REASSIGNABLE.map(
     (from): Transition => ({
       id: `T18-${from}`,
@@ -310,6 +328,11 @@ export function applyAction(req: MachineRequest, action: RequestAction, ctx: Act
     } else {
       autoCloseAt = null;
     }
+  } else if (action === 'TAKE' && req.rules.closureMode === 'AUTO') {
+    // Prise d'une demande diffusée (022, R17) : la clôture automatique court dès la prise.
+    autoCloseAt = new Date(ctx.now.getTime() + req.rules.autoCloseAfterMinutes * MINUTE_MS);
+  } else if (action === 'START' && isBroadcastRequest(req)) {
+    // « Commencer » ne repousse ni n'annule la clôture programmée à la prise.
   } else if (to !== 'DONE') {
     // Quitter « Terminée » (correction, clôture) annule toute clôture automatique programmée.
     autoCloseAt = null;
