@@ -11,6 +11,8 @@ import { buildPushPayload } from '../../src/push/domain/push-payload';
 const COVERAGE_ID = '9b2e0000-0000-4000-8000-000000000001';
 const WORK_ID = '9b2e0000-0000-4000-8000-000000000002';
 
+const VOICE_TYPES: NotificationType[] = ['VOICE_REQUEST_NEW', 'VOICE_REQUEST_TAKEN'];
+
 const PUSH_TYPES = Object.values(NotificationType).filter(
   (t) => pushCategoryOf(t, RequestKind.COVERAGE) !== null || pushCategoryOf(t, RequestKind.WORK) !== null,
 );
@@ -67,5 +69,51 @@ describe('buildPushPayload', () => {
       expect(json).not.toMatch(/priority|status|IN_PROGRESS/i);
       expect(Buffer.byteLength(json)).toBeLessThan(1024);
     }
+  });
+});
+
+/**
+ * 022, D6 : la demande vocale diffusée ajoute, pour ses deux types seulement, des champs facultatifs
+ * (catégorie, enseignant, durée en secondes). Le payload reste en version 1 ; les autres types ne changent pas.
+ */
+describe('buildPushPayload — demande vocale diffusée (022)', () => {
+  const base = { notificationId: 'n', requestId: WORK_ID, kind: RequestKind.WORK, reference: 'D-2026-000123', className: null };
+
+  it('VOICE_REQUEST_NEW : catégorie, nom de l’enseignant et durée arrondie à la seconde', () => {
+    expect(
+      buildPushPayload({ ...base, type: 'VOICE_REQUEST_NEW', categoryName: 'Surveillance', who: 'Mme Dupont', seconds: 7 }),
+    ).toEqual({
+      v: 1,
+      id: 'n',
+      type: 'VOICE_REQUEST_NEW',
+      place: 'D-2026-000123',
+      url: `/demandes/${WORK_ID}`,
+      category: 'Surveillance',
+      who: 'Mme Dupont',
+      seconds: 7,
+    });
+  });
+
+  it('VOICE_REQUEST_TAKEN : nom de l’agent seulement, ni catégorie ni durée', () => {
+    expect(
+      buildPushPayload({ ...base, type: 'VOICE_REQUEST_TAKEN', categoryName: 'Surveillance', who: 'M. Martin', seconds: 7 }),
+    ).toEqual({ v: 1, id: 'n', type: 'VOICE_REQUEST_TAKEN', place: 'D-2026-000123', url: `/demandes/${WORK_ID}`, who: 'M. Martin' });
+  });
+
+  it('champs inconnus : omis, jamais « undefined » ni null dans le JSON', () => {
+    const json = JSON.stringify(buildPushPayload({ ...base, type: 'VOICE_REQUEST_NEW' }));
+    expect(Object.keys(JSON.parse(json)).sort()).toEqual(['id', 'place', 'type', 'url', 'v']);
+  });
+
+  it.each(PUSH_TYPES.filter((t) => !VOICE_TYPES.includes(t)))('%s : les champs vocaux ne sortent jamais', (type) => {
+    const payload = buildPushPayload({ ...base, type, categoryName: 'Surveillance', who: 'Mme Dupont', seconds: 7 });
+    expect(Object.keys(payload).sort()).toEqual(['id', 'place', 'type', 'url', 'v']);
+  });
+
+  it('reste petit (< 1 Ko) avec des noms longs', () => {
+    const json = JSON.stringify(
+      buildPushPayload({ ...base, type: 'VOICE_REQUEST_NEW', categoryName: 'C'.repeat(120), who: 'W'.repeat(120), seconds: 120 }),
+    );
+    expect(Buffer.byteLength(json)).toBeLessThan(1024);
   });
 });

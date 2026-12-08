@@ -25,8 +25,15 @@ const ON_COVERAGE: Partial<Record<NotificationType, PushCategory>> = {
   COVERAGE_ATTENDANCE_ANOMALY: 'attendance',
 };
 
-/** Demandes de travail : seul le type URGENT part en push (NC-1). */
-const ON_WORK: Partial<Record<NotificationType, PushCategory>> = { URGENT: 'urgent' };
+/**
+ * Demandes de travail : URGENT part en push (NC-1) ; les deux types de la demande vocale diffusée (022, D6)
+ * partent quelle que soit la priorité, dans leur propre catégorie.
+ */
+const ON_WORK: Partial<Record<NotificationType, PushCategory>> = {
+  URGENT: 'urgent',
+  VOICE_REQUEST_NEW: 'voiceRequests',
+  VOICE_REQUEST_TAKEN: 'voiceRequests',
+};
 
 const ALL_TYPES = Object.values(NotificationType);
 
@@ -39,11 +46,11 @@ describe('pushCategoryOf', () => {
     expect(pushCategoryOf(type, RequestKind.WORK)).toBe(ON_WORK[type] ?? null);
   });
 
-  it('envoie exactement 16 types en push', () => {
+  it('envoie exactement 18 types en push', () => {
     const pushed = new Set(
       ALL_TYPES.filter((t) => pushCategoryOf(t, RequestKind.COVERAGE) !== null || pushCategoryOf(t, RequestKind.WORK) !== null),
     );
-    expect(pushed.size).toBe(16);
+    expect(pushed.size).toBe(18);
   });
 
   it('ne dépend jamais de la priorité (aucun paramètre de priorité)', () => {

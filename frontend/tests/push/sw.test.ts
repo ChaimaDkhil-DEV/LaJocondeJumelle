@@ -16,7 +16,7 @@ const DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (K
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 
-/** Les 16 types envoyés en push (spec.md, correspondance validée). */
+/** Les 18 types envoyés en push (spec.md, correspondance validée ; 022 : les deux demandes vocales). */
 const PUSH_TYPES: NotificationType[] = [
   'URGENT',
   'ASSIGNED',
@@ -34,6 +34,8 @@ const PUSH_TYPES: NotificationType[] = [
   'COVERAGE_UNFILLED',
   'COVERAGE_TEACHER_ARRIVED',
   'COVERAGE_ATTENDANCE_ANOMALY',
+  'VOICE_REQUEST_NEW',
+  'VOICE_REQUEST_TAKEN',
 ];
 
 interface FakeWindow {
@@ -150,6 +152,86 @@ describe('service worker — push', () => {
     const iphone = loadWorker({ userAgent: IPHONE });
     await iphone.push(data);
     expect(iphone.showNotification).toHaveBeenCalledWith('Nouvelle notification', expect.not.objectContaining({ body: expect.anything() }));
+  });
+});
+
+describe('service worker — demandes vocales diffusées (022, D6)', () => {
+  const NEW = { v: 1, id: 'n-9', type: 'VOICE_REQUEST_NEW', place: 'D-2026-000123', url: '/demandes/d-9' };
+  const TAKEN = { ...NEW, type: 'VOICE_REQUEST_TAKEN', url: '/demandes/d-9' };
+
+  it('nouvelle demande, français : catégorie dans le titre, enseignant et durée dans le corps', async () => {
+    const sw = loadWorker();
+    await sw.push({ ...NEW, category: 'Surveillance', who: 'Mme Dupont', seconds: 7 });
+    expect(sw.showNotification).toHaveBeenCalledWith(
+      'Nouvelle demande : Surveillance',
+      expect.objectContaining({
+        body: 'Mme Dupont a envoyé un message vocal (0:07). Touchez pour écouter.',
+        tag: 'n-9',
+        data: { url: '/demandes/d-9', id: 'n-9' },
+      }),
+    );
+  });
+
+  it('nouvelle demande, anglais', async () => {
+    const sw = loadWorker({ lang: 'en' });
+    await sw.push({ ...NEW, category: 'Surveillance', who: 'Mme Dupont', seconds: 7 });
+    expect(sw.showNotification).toHaveBeenCalledWith(
+      'New request: Surveillance',
+      expect.objectContaining({ body: 'Mme Dupont sent a voice message (0:07). Tap to listen.' }),
+    );
+  });
+
+  it.each([
+    [0, '0:00'],
+    [59, '0:59'],
+    [60, '1:00'],
+    [125, '2:05'],
+    [600, '10:00'],
+  ])('durée de %i s : %s', async (seconds, shown) => {
+    const sw = loadWorker();
+    await sw.push({ ...NEW, category: 'Surveillance', who: 'Mme Dupont', seconds });
+    expect(sw.showNotification).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ body: expect.stringContaining(`(${shown})`) }));
+  });
+
+  it('prise en charge : titre fixe, nom de l’agent dans le corps, en français et en anglais', async () => {
+    const fr = loadWorker();
+    await fr.push({ ...TAKEN, who: 'M. Martin' });
+    expect(fr.showNotification).toHaveBeenCalledWith('Demande prise en charge', expect.objectContaining({ body: 'M. Martin s’occupe de votre demande.' }));
+    const english = loadWorker({ lang: 'en' });
+    await english.push({ ...TAKEN, who: 'M. Martin' });
+    expect(english.showNotification).toHaveBeenCalledWith('Request taken', expect.objectContaining({ body: 'M. Martin is handling your request.' }));
+  });
+
+  it.each([
+    ['catégorie absente', { who: 'Mme Dupont', seconds: 7 }],
+    ['enseignant absent', { category: 'Surveillance', seconds: 7 }],
+    ['durée absente', { category: 'Surveillance', who: 'Mme Dupont' }],
+    ['durée invalide', { category: 'Surveillance', who: 'Mme Dupont', seconds: -3 }],
+    ['durée non numérique', { category: 'Surveillance', who: 'Mme Dupont', seconds: '7' }],
+    ['champs de mauvais type', { category: 42, who: ['x'], seconds: null }],
+    ['aucun champ', {}],
+  ])('nouvelle demande, %s : titre seul, corps = référence', async (_label, extra) => {
+    const sw = loadWorker();
+    await sw.push({ ...NEW, ...extra });
+    expect(sw.showNotification).toHaveBeenCalledWith(NOTIFICATION_LABELS.VOICE_REQUEST_NEW, expect.objectContaining({ body: 'D-2026-000123' }));
+  });
+
+  it('prise en charge sans nom : titre seul, corps = référence', async () => {
+    const sw = loadWorker();
+    await sw.push(TAKEN);
+    expect(sw.showNotification).toHaveBeenCalledWith('Demande prise en charge', expect.objectContaining({ body: 'D-2026-000123' }));
+  });
+
+  it('les champs vocaux sont ignorés pour tout autre type', async () => {
+    const sw = loadWorker();
+    await sw.push({ ...PAYLOAD, category: 'Surveillance', who: 'Mme Dupont', seconds: 7 });
+    expect(sw.showNotification).toHaveBeenCalledWith('Classe vide signalée', expect.objectContaining({ body: 'CE1 Vert' }));
+  });
+
+  it('le clic ouvre la demande avec ?notification=<id>', async () => {
+    const sw = loadWorker();
+    await sw.click({ url: '/demandes/d-9', id: 'n-9' });
+    expect(sw.openWindow).toHaveBeenCalledWith(`${ORIGIN}/demandes/d-9?notification=n-9`);
   });
 });
 

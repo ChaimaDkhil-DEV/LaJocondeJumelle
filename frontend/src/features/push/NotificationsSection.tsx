@@ -146,6 +146,11 @@ const CATEGORY_TEXTS: Array<{ key: PushCategoryName; label: string; description:
   { key: 'coverage', label: t('Couverture'), description: t('Affectations, classes vides, retards et absences signalés, relèves.') },
   { key: 'unfilled', label: t('Garde non pourvue'), description: t('Gardes restées sans surveillant et alertes non traitées.') },
   { key: 'attendance', label: t('Pointage'), description: t('Arrivée de l’enseignant sur votre garde et anomalies de pointage.') },
+  {
+    key: 'voiceRequests',
+    label: t('Demandes vocales'),
+    description: t('Messages vocaux envoyés à vos catégories et prise en charge de vos demandes vocales.'),
+  },
 ];
 
 /** Catégories push et son des urgences, sur le compte (FR-009) : enregistrés dès le changement. */
