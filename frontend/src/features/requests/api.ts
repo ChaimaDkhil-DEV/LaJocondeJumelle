@@ -71,6 +71,14 @@ export function useRequestList(scope: RequestScope, statuses: readonly string[] 
   });
 }
 
+/** Taille de page de « Demandes vocales » : le tri (non prises d'abord) se fait sur les pages chargées. */
+const BROADCAST_PAGE_SIZE = 50;
+
+/** Demandes diffusées visibles de l'utilisateur (022, GET /api/requests?broadcast=true), du plus récent au plus ancien. */
+export function useBroadcastRequestList() {
+  return useRequestList('all', [], '&broadcast=true', BROADCAST_PAGE_SIZE);
+}
+
 /** L'utilisateur a-t-il au moins un brouillon ? (onglet « Brouillons », spec 007) */
 export function useHasDrafts() {
   return useQuery({

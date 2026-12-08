@@ -80,4 +80,16 @@ export const home: Record<string, string> = {
     'Your reply was refused (too long or unreadable). Record it again.',
   'Votre réponse n’a pas pu être envoyée. Touchez « Réessayer » : le message est conservé.':
     'Your reply could not be sent. Tap “Try again”: the message is kept.',
+  // "Demandes vocales" list and push invitation (022, Task 11).
+  'Impossible de charger les demandes vocales.': 'Unable to load voice requests.',
+  'Aucune demande vocale pour le moment.': 'No voice requests for now.',
+  'Écouter et répondre': 'Listen and reply',
+  'Voir plus': 'Show more',
+  'Vous l’avez prise en charge à {time}': 'You took it over at {time}',
+  'Vous l’avez prise en charge': 'You took it over',
+  'Recevoir les demandes sur ce téléphone': 'Receive requests on this phone',
+  'Soyez prévenu dès qu’un message vocal arrive, même quand l’application est fermée.':
+    'Get notified as soon as a voice message arrives, even when the app is closed.',
+  'Activer les notifications': 'Turn on notifications',
+  'Plus tard': 'Later',
 };

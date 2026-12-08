@@ -42,6 +42,9 @@ export function toRequestSummary(request: RequestWithRelations, unreadCount: num
     overdueStage: request.overdueStage,
     hasVoice: request.voiceFileId !== null,
     unreadCount,
+    // Demande diffusée (022) : heure de prise en charge, ce que la liste « Demandes vocales » affiche. Clé absente
+    // pour les autres demandes (FR-009) ; l'heure fait partie du résumé permis aux autres membres (D5).
+    ...(readRulesSnapshot(request).broadcast === true ? { takenAt: request.acceptedAt ?? request.assignedAt } : {}),
   };
 }
 

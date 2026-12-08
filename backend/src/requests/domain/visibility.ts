@@ -2,13 +2,13 @@ import { Prisma, type RoutingMode } from '@prisma/client';
 import type { PolicyUser } from '../../common/authorization';
 
 /** Demande diffusée (022) : décidé par l'instantané des règles, comme isBroadcast (access-policy). */
-const BROADCAST: Prisma.RequestWhereInput = { rulesSnapshot: { path: ['broadcast'], equals: true } };
+export const BROADCAST: Prisma.RequestWhereInput = { rulesSnapshot: { path: ['broadcast'], equals: true } };
 
 /**
  * Demande non diffusée, sûre face à NULL : les anciennes demandes n'ont pas la clé `broadcast`, et le chemin JSON
  * absent vaut NULL en SQL — `NOT (NULL = true)` les écarterait toutes. La clé absente compte donc explicitement.
  */
-const NOT_BROADCAST: Prisma.RequestWhereInput = {
+export const NOT_BROADCAST: Prisma.RequestWhereInput = {
   OR: [{ rulesSnapshot: { path: ['broadcast'], equals: Prisma.AnyNull } }, { NOT: BROADCAST }],
 };
 

@@ -15,6 +15,7 @@ import {
   MessagesSquare,
   LogOut,
   Menu,
+  Mic,
   School,
   Settings,
   SquarePen,
@@ -84,6 +85,7 @@ function requestsItem(isHome: boolean): NavItem {
       current(p) ||
       (p.startsWith('/demandes/') &&
         p !== '/demandes/nouvelle' &&
+        p !== '/demandes/vocales' &&
         !p.startsWith('/demandes/suivi/')),
   };
 }
@@ -97,6 +99,14 @@ export const NAV_ITEMS: NavItem[] = [
     matches: (p) => p === '/demandes/nouvelle',
   },
 ];
+
+/** « Demandes vocales » (022, D7) : membres d'une catégorie diffusée seulement. */
+const VOICE_REQUESTS_ITEM: NavItem = {
+  to: '/demandes/vocales',
+  label: t('Demandes vocales'),
+  icon: Mic,
+  matches: (p) => p === '/demandes/vocales',
+};
 
 /** Section « Surveillance » (ex-« Gardes », 012) : admins, super administrateur, membres des groupes Surveillants ou Enseignants (FR-023b). */
 export function canSeeCoverage(me: Me | undefined): boolean {
@@ -169,6 +179,7 @@ export function navItemsFor(me: Me | undefined): NavItem[] {
     ...(teacherHome ? [TEACHER_HOME_ITEM] : []),
     requestsItem(!superAdmin && !teacherHome),
     ...NAV_ITEMS,
+    ...(me?.voiceRequestMember ? [VOICE_REQUESTS_ITEM] : []),
     ...(hasWorkspace(me) ? [WORKSPACE_ITEM] : []),
     ...(me?.isTeacher ? [TIMETABLE_ITEM] : []),
     ...(canSeeCoverage(me) ? [coverageItem(me)] : []),

@@ -34,4 +34,6 @@ export interface Me {
   /** Affectations (004) : membre des groupes Enseignants et Surveillants. */
   isTeacher?: boolean;
   isSupervisor?: boolean;
+  /** Destinataire actif d'une catégorie de travail en diffusion (022) : entrée « Demandes vocales » du menu. */
+  voiceRequestMember?: boolean;
 }

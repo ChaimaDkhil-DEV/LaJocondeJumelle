@@ -49,6 +49,8 @@ export interface RequestSummary {
   overdueStage: DeadlineStage | null;
   hasVoice: boolean;
   unreadCount: number;
+  /** Demande diffusée (022) seulement : heure de prise en charge (null tant qu'elle n'est pas prise). */
+  takenAt?: string | null;
 }
 
 /**

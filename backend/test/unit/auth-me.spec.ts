@@ -38,6 +38,11 @@ describe('toMeResponse', () => {
       mustChangePassword: false,
       isTeacher: true,
       isSupervisor: false,
+      voiceRequestMember: false,
     });
+  });
+
+  it('renvoie l’appartenance à une catégorie diffusée (022)', () => {
+    expect(toMeResponse(user(), { isTeacher: false, isSupervisor: true }, true).voiceRequestMember).toBe(true);
   });
 });

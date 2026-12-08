@@ -10,7 +10,7 @@ import { CaptchaAction, CaptchaGuard } from './captcha.guard';
 import { CurrentAuth, CurrentUser } from './current-user.decorator';
 import { LoginThrottlerGuard } from './login-throttler.guard';
 import { Public } from './public.decorator';
-import { groupFlagsOf } from '../common/group-flags';
+import { groupFlagsOf, isVoiceRequestMember } from '../common/group-flags';
 import { PrismaService } from '../common/prisma.service';
 import { clientIp } from '../common/request-info';
 import { SESSION_COOKIE } from './session.guard';
@@ -59,7 +59,7 @@ export class AuthController {
   ): Promise<{ user: MeResponse }> {
     const { token, user } = await this.auth.login(dto.username, dto.password, clientIp(req));
     res.cookie(SESSION_COOKIE, token, { ...this.cookieOptions(), maxAge: await this.sessions.cookieMaxAgeMs() });
-    return { user: toMeResponse(user, await groupFlagsOf(this.prisma, user.id)) };
+    return { user: await this.profile(user) };
   }
 
   @Post('logout')
@@ -75,7 +75,13 @@ export class AuthController {
 
   @Get('me')
   async me(@CurrentUser() user: AuthenticatedUser): Promise<MeResponse> {
-    return toMeResponse(user, await groupFlagsOf(this.prisma, user.id));
+    return this.profile(user);
+  }
+
+  /** Profil de la session : groupes à clé système et appartenance à une catégorie diffusée (deux lectures). */
+  private async profile(user: AuthenticatedUser): Promise<MeResponse> {
+    const [flags, voiceRequestMember] = await Promise.all([groupFlagsOf(this.prisma, user.id), isVoiceRequestMember(this.prisma, user.id)]);
+    return toMeResponse(user, flags, voiceRequestMember);
   }
 
   @Post('password')

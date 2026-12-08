@@ -8,6 +8,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { font, fontSize, voiceHome } from '../../design/tokens';
 import { t } from '../../i18n';
 import { OutboxPanel } from '../outbox/OutboxPanel';
+import { PushInviteCard } from '../push/PushInviteCard';
 import { HOME_BUTTONS, useHomeButtons, voiceRecordPath, type HomeButton } from './api';
 import { HOME_BUTTON_FACES } from './buttonLabels';
 
@@ -110,6 +111,11 @@ export function VoiceHome({ me }: { me: Me }) {
       <Typography component="p" sx={{ mt: 3, textAlign: 'center', fontSize: fontSize.sm, color: voiceHome.textSecondary }}>
         {t('Touchez un bouton pour envoyer un message vocal')}
       </Typography>
+
+      {/* L'enseignante reçoit les « prise en charge » : même invitation que les membres. */}
+      <Box sx={{ mt: 3, '&:empty': { display: 'none' } }}>
+        <PushInviteCard />
+      </Box>
     </Box>
   );
 }

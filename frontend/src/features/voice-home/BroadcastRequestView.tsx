@@ -34,7 +34,7 @@ export function broadcastScreen(detail: RequestDetail, me: Me): BroadcastScreen 
 }
 
 /** Statuts après lesquels la demande n'est plus « prise en charge » : elle porte son statut. */
-const ENDED: ReadonlySet<RequestStatus> = new Set(['CANCELLED', 'REJECTED', 'CLOSED']);
+export const ENDED: ReadonlySet<RequestStatus> = new Set(['CANCELLED', 'REJECTED', 'CLOSED']);
 
 const cardSx = { bgcolor: 'background.paper', color: 'text.primary', border: 1, borderColor: 'divider', borderRadius: '20px', p: 2.5, display: 'grid', gap: 1.5 } as const;
 
@@ -75,7 +75,7 @@ function VoiceCard({ fileId, durationSeconds }: { fileId: string; durationSecond
 }
 
 /** Pastille de l'état de la demande : vert une fois prise en charge, neutre sinon. */
-function StatusChip({ tone, children }: { tone: 'taken' | 'neutral'; children: string }) {
+export function StatusChip({ tone, children }: { tone: 'taken' | 'neutral'; children: string }) {
   return (
     <Typography
       component="p"
@@ -97,6 +97,11 @@ function StatusChip({ tone, children }: { tone: 'taken' | 'neutral'; children: s
 
 function takenTime(detail: RequestDetail): string | null {
   return detail.timestamps.acceptedAt ?? detail.timestamps.assignedAt;
+}
+
+/** « Prise en charge par [nom] à [heure] » (maquette 6) ; sans heure connue, le nom seul. */
+export function takenLine(name: string, at: string | null | undefined): string {
+  return at ? t('Prise en charge par {name} à {time}', { name, time: formatTime(at) }) : t('Prise en charge par {name}', { name });
 }
 
 /** Réponses des agents à l'enseignante : vocaux et textes de la discussion, du plus ancien au plus récent. */
@@ -218,7 +223,7 @@ function SummaryScreen({ detail }: { detail: RequestDetail }) {
         <Muted>{t('{category} · {time}', { category: detail.category.name, time: formatTime(detail.createdAt) })}</Muted>
         {agent && !ENDED.has(detail.status) ? (
           <StatusChip tone="taken">
-            {at ? t('Prise en charge par {name} à {time}', { name: agent.displayName, time: formatTime(at) }) : t('Prise en charge par {name}', { name: agent.displayName })}
+            {takenLine(agent.displayName, at)}
           </StatusChip>
         ) : (
           <StatusChip tone="neutral">{detail.status === 'SENT' ? t('En attente') : STATUS_LABELS[detail.status]}</StatusChip>
