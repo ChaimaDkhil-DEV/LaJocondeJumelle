@@ -52,6 +52,8 @@ export const admin: Record<string, string> = {
   "Via l’administration": "Via administration",
   "Direct": "Direct",
   "Entre enseignants": "Between teachers",
+  "À tous les membres": "To all members",
+  "La demande part à tous les membres de la catégorie ; le premier qui répond en vocal la prend en charge.": "The request goes to every member of the category; the first to reply by voice takes it over.",
   "Types de demandes : mode de routage, destinataires, admins de la catégorie et délais.": "Request types: routing mode, recipients, category admins and deadlines.",
   "Nouvelle catégorie": "New category",
   "Chargement des catégories": "Loading categories",

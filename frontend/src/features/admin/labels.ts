@@ -21,6 +21,7 @@ export const ROUTING_LABELS: Record<RoutingMode, string> = {
   VIA_ADMIN: t('Via l’administration (avec approbation)'),
   DIRECT: t('Direct vers le service concerné'),
   PEER: t('Entre enseignants'),
+  BROADCAST: t('À tous les membres'),
 };
 
 /** Ce que chaque mode implique, affiché sous le choix. */
@@ -28,6 +29,7 @@ export const ROUTING_HINTS: Record<RoutingMode, string> = {
   VIA_ADMIN: t('L’administration confirme ou refuse la demande, puis l’affecte. En attendant, seuls le demandeur et l’administration la voient.'),
   DIRECT: t('La demande part directement au service (destinataires). L’administration la consulte sans action à faire.'),
   PEER: t('Un enseignant écrit directement à un collègue choisi parmi les destinataires. L’administration consulte sans action à faire.'),
+  BROADCAST: t('La demande part à tous les membres de la catégorie ; le premier qui répond en vocal la prend en charge.'),
 };
 
 export const CLOSURE_LABELS: Record<ClosureMode, string> = {

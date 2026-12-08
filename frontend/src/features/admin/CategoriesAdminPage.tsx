@@ -90,7 +90,7 @@ function DeadlinesDialog({ category, onClose, onSaved }: { category: AdminCatego
   );
 }
 
-const ROUTING_SHORT: Record<RoutingMode, string> = { VIA_ADMIN: t('Via l’administration'), DIRECT: t('Direct'), PEER: t('Entre enseignants') };
+const ROUTING_SHORT: Record<RoutingMode, string> = { VIA_ADMIN: t('Via l’administration'), DIRECT: t('Direct'), PEER: t('Entre enseignants'), BROADCAST: t('À tous les membres') };
 
 /** Catégories (US8) : mode de routage, clôture, photo, destinataires, admins de la catégorie et délais. */
 export function CategoriesAdminPage() {
