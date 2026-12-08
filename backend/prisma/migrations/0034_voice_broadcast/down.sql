@@ -16,7 +16,8 @@
 --   - ou traiter d'abord ces demandes (clôture, anonymisation ou suppression selon la décision de l'établissement) :
 --       SELECT "id", "status" FROM "Request" WHERE "rulesSnapshot" @> '{"broadcast": true}';
 -- Une demande diffusée prise est déjà « Clôturée » (décision R18 : la prise clôt la demande) : l'application d'avant
--- 022 n'a pas à la clore ; seules les demandes encore « Envoyée » sans preneur restent ouvertes.
+-- 022 n'a pas à la clore. Restent ouvertes les demandes diffusées « Envoyée » sans preneur et, en base de
+-- développement, celles prises avant R18 (« Acceptée » ou « En cours »).
 -- Roll back en dernier : 0034 est la dernière migration.
 --
 -- La migration ajoute BROADCAST à "RoutingMode", VOICE_REQUEST_NEW et VOICE_REQUEST_TAKEN à "NotificationType",

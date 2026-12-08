@@ -420,6 +420,10 @@ export function CategoryFormDialog({ open, category, onClose, onSaved }: Categor
                   slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*' } }}
                 />
               )}
+              {values.routingMode === 'BROADCAST' && (
+                // Diffusion (022, R18) : la prise clôt la demande ; la règle de clôture reste saisie mais ne s'applique pas.
+                <FormHelperText sx={{ mt: -1 }}>{t('Sans effet : une demande vocale est close dès sa prise en charge.')}</FormHelperText>
+              )}
 
               <FormControlLabel
                 control={<Checkbox checked={values.photoRequired} onChange={(e) => set({ photoRequired: e.target.checked })} />}

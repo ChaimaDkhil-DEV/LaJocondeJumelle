@@ -134,7 +134,8 @@ describe('Demande diffusée — close dès sa prise (R18)', () => {
       ['surveillant', 'CLOSE'],
     ] as const) {
       const refused = await act(who, id, { action, version: teacherView.body.version });
-      expect({ who, action, status: refused.status }).not.toEqual({ who, action, status: 200 });
+      // Aucune transition depuis « Clôturée » : 409 INVALID_TRANSITION, pour l'enseignante comme pour le preneur.
+      expect({ who, action, status: refused.status, code: refused.body.error?.code }).toEqual({ who, action, status: 409, code: 'INVALID_TRANSITION' });
     }
     await expect(prisma.request.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({ status: 'CLOSED', version: row.version });
   });

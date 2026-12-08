@@ -105,6 +105,7 @@ export const admin: Record<string, string> = {
   "Clôture": "Closure",
   "Délai avant clôture automatique (minutes)": "Time before automatic closure (minutes)",
   "Le demandeur peut contester pendant {duration}.": "The requester can dispute for {duration}.",
+  "Sans effet : une demande vocale est close dès sa prise en charge.": "No effect: a voice request is closed as soon as it is taken.",
   "Photo de preuve obligatoire": "Proof photo required",
   "Aucun compte": "No accounts",
   "Destinataires": "Recipients",
