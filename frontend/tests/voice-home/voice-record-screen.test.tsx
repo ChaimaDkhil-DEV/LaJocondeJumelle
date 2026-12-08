@@ -436,8 +436,47 @@ describe('Écran d’enregistrement vocal', () => {
       expect(outbox.size).toBe(0);
     });
 
-    it('refus définitif (403) : pas de « Réessayer », rien dans la boîte d’envoi', async () => {
-      await opened('/vocal/surveillance', { requestResponses: [() => apiError(403, 'FORBIDDEN', 'Accès refusé.')] });
+    it.each([
+      [403, 'PASSWORD_CHANGE_REQUIRED', 'Vous devez changer votre mot de passe.'],
+      [404, 'NOT_FOUND', 'Élément introuvable.'],
+      [409, 'STATE_CHANGED', 'La demande a changé.'],
+      [413, 'PAYLOAD_TOO_LARGE', 'Fichier trop volumineux.'],
+    ])('autre erreur %i : le message est gardé (« Réessayer » + boîte d’envoi), jamais perdu', async (status, code, message) => {
+      const { calls, router } = await opened('/vocal/surveillance', {
+        requestResponses: [() => apiError(status, code, message), () => json(201, { id: 'r6' })],
+      });
+      await advance(5_000);
+      const u = user();
+
+      await u.click(screen.getByRole('button', { name: 'Envoyer' }));
+
+      expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeVisible();
+      expect(outbox.size).toBe(1);
+      expect([...outbox.keys()]).toEqual([calls.requests[0].clientId]);
+
+      await u.click(screen.getByRole('button', { name: 'Réessayer' }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/demandes/r6'));
+      expect(calls.requests[1].clientId).toBe(calls.requests[0].clientId);
+      expect(outbox.size).toBe(0);
+    });
+
+    it('réponse illisible du serveur (exception qui n’est pas une ApiError) : le message est gardé', async () => {
+      await opened('/vocal/surveillance', {
+        requestResponses: [() => new Response('<html>pas du JSON</html>', { status: 201 }), () => json(201, { id: 'r7' })],
+      });
+      await advance(5_000);
+
+      await user().click(screen.getByRole('button', { name: 'Envoyer' }));
+
+      expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeVisible();
+      expect(outbox.size).toBe(1);
+    });
+
+    it('autre erreur de validation (400) : définitive, rien dans la boîte d’envoi', async () => {
+      await opened('/vocal/surveillance', {
+        requestResponses: [() => json(400, { error: { code: 'VALIDATION_ERROR', message: 'Certains champs sont invalides.', details: { fields: [{ field: 'categoryId', messages: ['Catégorie introuvable.'] }] } } })],
+      });
       await advance(5_000);
 
       await user().click(screen.getByRole('button', { name: 'Envoyer' }));

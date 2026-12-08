@@ -5,14 +5,14 @@ import { ApiError } from '../../api/client';
 import { t } from '../../i18n';
 import { OUTBOX_KEY } from '../outbox/useOutbox';
 import { removeFromOutbox, saveToOutbox } from '../outbox/outbox';
-import { isRetryableError, requestKeys, submitRequest, type NewRequestInput } from '../requests/api';
+import { requestKeys, submitRequest, type NewRequestInput } from '../requests/api';
 
 export type SendState = 'idle' | 'sending' | 'failed';
 
 /** Pourquoi le dernier envoi a échoué, et ce que l'utilisatrice peut faire. */
 export interface SendFailure {
   message: string;
-  /** Échec passager (réseau, serveur) : « Réessayer » a un sens. Sinon le serveur a refusé : rien à relancer. */
+  /** « Réessayer » a un sens, sauf refus définitif du serveur (catégorie sans agent, validation) : rien à relancer. */
   retryable: boolean;
 }
 
@@ -23,16 +23,19 @@ interface Meta {
 }
 
 /**
- * Un message vocal ne se perd jamais pour une raison passagère (R14). On reprend le classement de la boîte d'envoi
- * (réseau, 5xx : `isRetryableError`) et on y ajoute session expirée (401), délai dépassé (408) et limite de débit
- * (429), qui réussiront après une reconnexion ou un instant. Tout autre refus du serveur est définitif.
+ * Un message vocal ne se perd jamais, sauf refus qui ne pourra jamais aboutir (R14). La liste des refus définitifs est
+ * explicite : 422 NO_CATEGORY_MEMBERS (catégorie sans agent) et 400 VALIDATION_ERROR (vocal trop long, illisible,
+ * catégorie refusée). Tout le reste (réseau, 5xx, 401, 403 comme PASSWORD_CHANGE_REQUIRED, 404, 408, 409, 413, 429,
+ * réponse illisible, erreur locale) garde le message : « Réessayer » et boîte d'envoi.
  */
-function isTransientError(error: unknown): boolean {
-  if (isRetryableError(error)) return true;
-  return error instanceof ApiError && (error.status === 401 || error.status === 408 || error.status === 429);
+function isTerminalRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    ((error.status === 422 && error.code === 'NO_CATEGORY_MEMBERS') || (error.status === 400 && error.code === 'VALIDATION_ERROR'))
+  );
 }
 
-/** Message d'un refus définitif du serveur (4xx), en clair pour la personne qui enregistre. */
+/** Message d'un refus définitif du serveur, en clair pour la personne qui enregistre. */
 function rejectionMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'NO_CATEGORY_MEMBERS') {
@@ -52,8 +55,8 @@ function rejectionMessage(error: unknown): string {
  * donne le titre, la priorité normale et les destinataires), puis ouvre la demande.
  *
  * - Un seul `clientId` par écran : « Réessayer » ne peut pas créer de doublon (envoi idempotent).
- * - Échec passager (réseau, 5xx, 401, 408, 429) : le message est conservé dans la boîte d'envoi de l'accueil, sous ce même `clientId`.
- * - Refus définitif du serveur (ex. 422 catégorie sans agent, 400 de validation) : rien n'est conservé, ça ne pourrait jamais aboutir.
+ * - Tout échec sauf refus définitif : le message est conservé dans la boîte d'envoi de l'accueil, sous ce même `clientId`.
+ * - Refus définitif (422 NO_CATEGORY_MEMBERS, 400 VALIDATION_ERROR) : rien n'est conservé, ça ne pourrait jamais aboutir.
  */
 export function useSendVoiceRequest() {
   const navigate = useNavigate();
@@ -93,7 +96,7 @@ export function useSendVoiceRequest() {
       }
       return { requestId: created.id };
     } catch (error) {
-      const retryable = isTransientError(error);
+      const retryable = !isTerminalRefusal(error);
       let message: string;
       if (retryable) {
         const kept = await saveToOutbox({
@@ -125,6 +128,8 @@ export function useSendVoiceRequest() {
 
   const send = useCallback(
     (blob: Blob, categoryId: string, meta: Meta): Promise<{ requestId: string }> => {
+      // Un envoi en cours garde son message : on n'écrase pas `pending` avant de le savoir.
+      if (inFlight.current) return Promise.reject(new Error('Envoi déjà en cours.'));
       pending.current = {
         categoryName: meta.categoryName,
         input: {
