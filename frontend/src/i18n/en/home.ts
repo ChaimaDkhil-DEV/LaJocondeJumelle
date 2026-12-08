@@ -22,4 +22,10 @@ export const home: Record<string, string> = {
   'Aucune demande archivée pour le moment.': 'No archived requests for now.',
   'Retour à l’accueil': 'Back to home',
   'Priorité :': 'Priority:',
+  // Teacher voice home (022).
+  'Bonjour': 'Hello',
+  'De qui avez-vous besoin ?': 'Who do you need?',
+  'Touchez un bouton pour envoyer un message vocal': 'Tap a button to send a voice message',
+  'Pas encore disponible': 'Not available yet',
+  'Impossible de charger vos boutons.': 'Unable to load your buttons.',
 };

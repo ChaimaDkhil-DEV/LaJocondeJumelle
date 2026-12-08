@@ -31,12 +31,17 @@ export const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
   pushWindowEnd: '18:30',
 };
 
-/** Réglages modifiables par le super administrateur et utiles à l'interface (GET /settings/client). */
-export function useClientSettings(): ClientSettings {
+/** Réglages et état de chargement : `settings` reste aux valeurs par défaut tant que `isPending`. */
+export function useClientSettingsState(): { settings: ClientSettings; isPending: boolean } {
   const query = useQuery({
     queryKey: ['settings', 'client'],
     queryFn: () => apiFetch<ClientSettings>('/api/settings/client'),
     staleTime: 5 * 60_000,
   });
-  return query.data ?? DEFAULT_CLIENT_SETTINGS;
+  return { settings: query.data ?? DEFAULT_CLIENT_SETTINGS, isPending: query.isPending };
+}
+
+/** Réglages modifiables par le super administrateur et utiles à l'interface (GET /settings/client). */
+export function useClientSettings(): ClientSettings {
+  return useClientSettingsState().settings;
 }

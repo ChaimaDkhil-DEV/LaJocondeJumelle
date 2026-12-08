@@ -14,6 +14,7 @@ import { QrScannerDialog } from '../attendance/QrScannerDialog';
 import { useCurrentUser } from '../auth/useCurrentUser';
 import { OutboxPanel } from '../outbox/OutboxPanel';
 import { useTracking } from '../requests/api';
+import { presenceUrl } from './scan';
 import { TRACKING_VIEWS, type TrackingView } from './tracking';
 
 /** Survol, appui et focus clavier communs aux grands boutons de l'accueil. */
@@ -84,7 +85,7 @@ function ScanButton({ asSupervisor }: { asSupervisor: boolean }) {
           onClose={() => setScanning(false)}
           onToken={(token) => {
             setScanning(false);
-            navigate(`/gardes/presence?c=${encodeURIComponent(token)}${asSupervisor ? '&as=surveillant' : ''}`);
+            navigate(presenceUrl(token, asSupervisor));
           }}
         />
       )}
