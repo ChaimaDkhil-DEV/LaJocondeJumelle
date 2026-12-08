@@ -9,7 +9,8 @@
 -- demande diffusée d'une catégorie repassée en DIRECT devient lisible par TOUT compte ADMIN (vocal compris) : la
 -- consultation pré-022 (isObserver) ouvre en lecture les demandes DIRECT et PEER à l'administration et ignore la clé
 -- "broadcast" de l'instantané. Avant de lancer ce script, au choix :
---   - repasser ces catégories en VIA_ADMIN plutôt qu'en DIRECT (seuls leurs admins de catégorie les lisent) :
+--   - repasser ces catégories en VIA_ADMIN plutôt qu'en DIRECT (exposition réduite, pas nulle : leurs admins de
+--     catégorie et le super administrateur les lisent alors en entier, vocal compris, et peuvent y agir) :
 --       UPDATE "Category" SET "routingMode" = 'VIA_ADMIN' WHERE "routingMode"::text = 'BROADCAST';
 --     (à la place du UPDATE … 'DIRECT' ci-dessus) ;
 --   - ou traiter d'abord ces demandes (clôture, anonymisation ou suppression selon la décision de l'établissement) :
