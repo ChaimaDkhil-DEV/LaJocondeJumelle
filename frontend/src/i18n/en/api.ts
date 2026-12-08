@@ -109,6 +109,14 @@ export const api: Record<string, string> = {
     'Without administrative validation, closing is done by the requester or happens automatically.',
   'La validation finale n’existe qu’en circuit B.': 'Final validation only exists in circuit B.',
   'L’affectation automatique n’existe qu’en circuit B.': 'Automatic assignment only exists in circuit B.',
+  'Une catégorie diffusée n’a pas d’affectation automatique : le premier membre qui répond prend la demande.':
+    'A broadcast category has no automatic assignment: the first member who replies takes the request.',
+  'Une catégorie diffusée se clôture par le demandeur ou automatiquement, pas par un administrateur.':
+    'A broadcast category is closed by the requester or automatically, not by an administrator.',
+  'Retirez d’abord le bouton d’accueil.': 'Remove the home button first.',
+  'Un bouton d’accueil n’est possible que pour une catégorie diffusée (« À tous les membres »).':
+    'A home button is only possible for a broadcast category (“To all members”).',
+  'Ce bouton est déjà relié à une autre catégorie.': 'This button is already linked to another category.',
   'Choisissez l’employé qui recevra automatiquement les demandes.':
     'Choose the employee who will automatically receive the requests.',
   'L’employé désigné doit d’abord faire partie des destinataires de la catégorie.':

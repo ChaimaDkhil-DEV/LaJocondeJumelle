@@ -16,7 +16,7 @@
 import { PrismaClient, type Prisma, type Role } from '@prisma/client';
 import { argon2id, hash } from 'argon2';
 import { randomBytes } from 'node:crypto';
-import { DEFAULT_COVERAGE_DEADLINES, PRIORITY_ORDER } from '../src/categories/category-defaults';
+import { DEFAULT_COVERAGE_DEADLINES, DEFAULT_DEADLINES, PRIORITY_ORDER } from '../src/categories/category-defaults';
 import { atLocalTime } from '../src/common/school-time';
 import { schoolTimezoneFromEnv } from '../src/config/config';
 import { ensureFirstClassPeriods } from '../src/students/class-history';
@@ -36,6 +36,7 @@ import {
   fictionalPhone,
   GIRL_NAMES,
   GUIDELINES,
+  HOME_CATEGORIES,
   LAST_NAMES,
   LEVELS,
   STAFF,
@@ -204,6 +205,35 @@ export async function runDemoSeed(prisma: PrismaClient, options: DemoSeedOptions
       seed,
       recipientIds: row.recipients.map((r) => r.userId),
       managerIds: row.managers.map((m) => m.userId),
+    });
+  }
+  // --- Catégories diffusées de l'accueil vocal des enseignants (022) : une par bouton, avec leurs membres.
+  for (const home of HOME_CATEGORIES) {
+    if (await prisma.category.findUnique({ where: { homeButton: home.homeButton } })) continue;
+    await prisma.category.create({
+      data: {
+        id: stableId(`category:home:${home.homeButton}`),
+        name: home.name,
+        kind: 'WORK',
+        circuit: 'A_DIRECT',
+        routingMode: 'BROADCAST',
+        creatorRoles: ['EMPLOYEE'],
+        closureMode: 'AUTO',
+        autoCloseAfterMinutes: 1440,
+        assignmentMode: 'MANUAL',
+        homeButton: home.homeButton,
+        createdAt: rentree,
+        deadlineRules: {
+          create: PRIORITY_ORDER.map((priority) => ({
+            priority,
+            validationMinutes: null,
+            takeoverMinutes: DEFAULT_DEADLINES[priority].takeoverMinutes,
+            completionMinutes: DEFAULT_DEADLINES[priority].completionMinutes,
+          })),
+        },
+        recipients: { create: STAFF.filter((s) => home.recipients.includes(s.kind)).map((s) => ({ userId: userId(s.username) })) },
+        managers: { create: [{ userId: userId(headSupervisor.username) }] },
+      },
     });
   }
   if (!(await prisma.category.findFirst({ where: { kind: 'COVERAGE' } }))) {

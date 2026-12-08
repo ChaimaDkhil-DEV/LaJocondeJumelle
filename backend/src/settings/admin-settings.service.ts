@@ -115,7 +115,7 @@ export class AdminSettingsService {
   async clientSettings(): Promise<
     Pick<
       Settings,
-      'voiceMaxSeconds' | 'attachmentMaxBytes' | 'attachmentMaxPerMessage' | 'draftsEnabled' | 'pushWindowDays' | 'pushWindowStart' | 'pushWindowEnd'
+      'voiceMaxSeconds' | 'attachmentMaxBytes' | 'attachmentMaxPerMessage' | 'draftsEnabled' | 'teacherVoiceHomeEnabled' | 'pushWindowDays' | 'pushWindowStart' | 'pushWindowEnd'
     > & {
       assistSuggestions: boolean;
       assistTranscription: boolean;
@@ -127,6 +127,8 @@ export class AdminSettingsService {
       attachmentMaxBytes: s.attachmentMaxBytes,
       attachmentMaxPerMessage: s.attachmentMaxPerMessage,
       draftsEnabled: s.draftsEnabled,
+      // Accueil vocal des enseignants (022, D4) : la page d'accueil de l'enseignant s'y conforme.
+      teacherVoiceHomeEnabled: s.teacherVoiceHomeEnabled,
       // Plage d'envoi des notifications push (014) : mention dans « Mon profil ».
       pushWindowDays: s.pushWindowDays,
       pushWindowStart: s.pushWindowStart,

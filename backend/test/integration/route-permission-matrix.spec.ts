@@ -83,6 +83,7 @@ const MATRIX: Record<string, Access> = {
   'GET /api/notifications/preferences': STAFF,
   'PATCH /api/notifications/preferences': STAFF,
   'GET /api/categories': STAFF,
+  'GET /api/categories/home-buttons': STAFF,
   [`GET /api/categories/${U}/recipients`]: STAFF,
   'POST /api/requests': STAFF,
   'GET /api/requests': STAFF,

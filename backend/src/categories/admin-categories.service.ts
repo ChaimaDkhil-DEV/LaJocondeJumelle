@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type Category, type Circuit, type Priority, type RoutingMode } from '@prisma/client';
+import { Prisma, type Category, type Circuit, type HomeButton, type Priority, type RoutingMode } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AppException } from '../common/errors';
 import { PrismaService } from '../common/prisma.service';
@@ -35,6 +35,7 @@ export interface AdminCategory
     | 'photoRequired'
     | 'kind'
     | 'proofMode'
+    | 'homeButton'
   > {
   recipients: Array<{ id: string; displayName: string }>;
   managers: Array<{ id: string; displayName: string }>;
@@ -64,6 +65,7 @@ const CATEGORY_FIELDS = [
   'autoAssigneeId',
   'photoRequired',
   'proofMode',
+  'homeButton',
 ] as const;
 type CategoryField = (typeof CATEGORY_FIELDS)[number];
 type CategoryValues = Pick<Category, CategoryField>;
@@ -113,6 +115,7 @@ function toAdminCategory(row: CategoryRow): AdminCategory {
     photoRequired: row.photoRequired,
     kind: row.kind,
     proofMode: row.proofMode,
+    homeButton: row.homeButton,
     recipients: row.recipients.map((r) => r.user).sort(byName),
     managers: row.managers.map((m) => m.user).sort(byName),
     deadlineRules: [...row.deadlineRules]
@@ -156,10 +159,13 @@ export class AdminCategoriesService {
       autoAssigneeId: dto.autoAssigneeId ?? null,
       photoRequired: dto.photoRequired ?? false,
       proofMode: dto.proofMode ?? 'PHOTO',
+      homeButton: dto.homeButton ?? null,
     };
     const kind = dto.kind ?? 'WORK';
+    this.checkHomeButtonRules(values, dto);
     this.checkCircuitRules(values, new Set(), kind);
     await this.checkNameAvailable(values.name);
+    await this.checkHomeButtonAvailable(values.homeButton);
 
     const id = await this.write(async (tx) => {
       const created = await tx.category.create({
@@ -197,8 +203,10 @@ export class AdminCategoriesService {
       if (value !== undefined) (next as Record<CategoryField, unknown>)[field] = value;
     }
     Object.assign(next, routing(dto, current));
+    this.checkHomeButtonRules(next, dto, current);
     this.checkCircuitRules(next, new Set(current.recipients.map((r) => r.user.id)), current.kind);
     if (next.name.toLowerCase() !== current.name.toLowerCase()) await this.checkNameAvailable(next.name);
+    if (next.homeButton !== current.homeButton) await this.checkHomeButtonAvailable(next.homeButton, id);
 
     const changed = CATEGORY_FIELDS.filter((f) => JSON.stringify(next[f]) !== JSON.stringify(current[f]));
     if (changed.length === 0) return toAdminCategory(current);
@@ -316,6 +324,14 @@ export class AdminCategoriesService {
       }
       return;
     }
+    if (values.routingMode === 'BROADCAST') {
+      // Diffusion (022, D1) : circuit direct (dérivé du mode), affectation manuelle (le premier qui répond prend), et
+      // aucune clôture par un administrateur — les admins qui ne sont pas membres ne peuvent pas agir sur ces demandes.
+      if (values.assignmentMode !== 'MANUAL') throw invalid('assignmentMode', 'Une catégorie diffusée n’a pas d’affectation automatique : le premier membre qui répond prend la demande.');
+      if (values.closureMode === 'MANAGER') {
+        throw invalid('closureMode', 'Une catégorie diffusée se clôture par le demandeur ou automatiquement, pas par un administrateur.');
+      }
+    }
     if (values.routingMode !== 'VIA_ADMIN' && values.closureMode === 'MANAGER') {
       throw invalid('closureMode', 'Sans validation par l’administration, la clôture revient au demandeur ou se fait automatiquement.');
     }
@@ -329,6 +345,34 @@ export class AdminCategoriesService {
         throw invalid('autoAssigneeId', 'L’employé désigné doit d’abord faire partie des destinataires de la catégorie.');
       }
     }
+  }
+
+  /**
+   * Bouton de l'accueil enseignant (022, D3) : réservé aux catégories diffusées. Quitter la diffusion exige de
+   * retirer d'abord le bouton, sauf si la même requête le retire.
+   */
+  private checkHomeButtonRules(
+    values: Pick<CategoryValues, 'routingMode' | 'homeButton'>,
+    requested: { homeButton?: HomeButton | null },
+    current?: Pick<Category, 'homeButton' | 'routingMode'>,
+  ): void {
+    if (values.homeButton === null || values.routingMode === 'BROADCAST') return;
+    // Reliquat antérieur à la règle (bouton sur une catégorie non diffusée) : une modification étrangère ne bloque pas.
+    if (current && current.routingMode !== 'BROADCAST' && current.homeButton === values.homeButton) return;
+    if (current?.homeButton && requested.homeButton === undefined) {
+      throw invalid('homeButton', 'Retirez d’abord le bouton d’accueil.');
+    }
+    throw invalid('homeButton', 'Un bouton d’accueil n’est possible que pour une catégorie diffusée (« À tous les membres »).');
+  }
+
+  /** Un bouton ne mène qu'à une seule catégorie. */
+  private async checkHomeButtonAvailable(button: HomeButton | null, exceptId?: string): Promise<void> {
+    if (button === null) return;
+    const holder = await this.prisma.category.findFirst({
+      where: { homeButton: button, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { name: true },
+    });
+    if (holder) throw invalid('homeButton', `Ce bouton est déjà relié à la catégorie ${holder.name}.`);
   }
 
   private async checkNameAvailable(name: string): Promise<void> {
@@ -348,6 +392,10 @@ export class AdminCategoriesService {
       return await this.prisma.$transaction(fn);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        // Deux écritures simultanées vers le même bouton : la contrainte d'unicité tranche.
+        if (String(error.meta?.target ?? '').includes('homeButton')) {
+          throw invalid('homeButton', 'Ce bouton est déjà relié à une autre catégorie.');
+        }
         throw new AppException('CONFLICT', undefined, 'Ce nom de catégorie existe déjà.');
       }
       throw error;

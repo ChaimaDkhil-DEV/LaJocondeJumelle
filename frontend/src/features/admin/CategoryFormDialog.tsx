@@ -29,11 +29,12 @@ import {
   type CategoryKind,
   type Circuit,
   type ClosureMode,
+  type HomeButton,
   type Member,
   type ProofMode,
   type RoutingMode,
 } from './api';
-import { ASSIGNMENT_LABELS, CLOSURE_LABELS, formatMinutes, KIND_LABELS, PROOF_MODE_LABELS, ROLE_LABELS, ROUTING_HINTS, STAFF_ROLES, ROUTING_LABELS } from './labels';
+import { ASSIGNMENT_LABELS, CLOSURE_LABELS, formatMinutes, HOME_BUTTON_LABELS, KIND_LABELS, PROOF_MODE_LABELS, ROLE_LABELS, ROUTING_HINTS, STAFF_ROLES, ROUTING_LABELS } from './labels';
 
 interface Values {
   name: string;
@@ -49,6 +50,8 @@ interface Values {
   assignmentMode: AssignmentMode;
   autoAssigneeId: string;
   photoRequired: boolean;
+  /** Bouton de l'accueil enseignant (022) ; vide = aucun. */
+  homeButton: HomeButton | '';
   recipients: Member[];
   managers: Member[];
 }
@@ -68,6 +71,7 @@ function initialValues(category: AdminCategory | null | undefined): Values {
     assignmentMode: category?.assignmentMode ?? 'MANUAL',
     autoAssigneeId: category?.autoAssigneeId ?? '',
     photoRequired: category?.photoRequired ?? false,
+    homeButton: category?.homeButton ?? '',
     recipients: category?.recipients ?? [],
     managers: category?.managers ?? [],
   };
@@ -108,6 +112,8 @@ async function saveCategory(current: AdminCategory | null, v: Values): Promise<A
     autoCloseAfterMinutes: v.closureMode === 'AUTO' ? Number(v.autoCloseAfterMinutes) : (current?.autoCloseAfterMinutes ?? 1440),
     finalValidation: circuitB && v.finalValidation,
     photoRequired: v.photoRequired,
+    // Réservé aux catégories diffusées : quitter la diffusion retire le bouton dans la même requête.
+    homeButton: v.routingMode === 'BROADCAST' && v.homeButton ? v.homeButton : null,
   };
   const recipientIds = ids(v.recipients);
   const managerIds = ids(v.managers);
@@ -329,6 +335,26 @@ export function CategoryFormDialog({ open, category, onClose, onSaved }: Categor
                 <FormHelperText>{ROUTING_HINTS[values.routingMode]}</FormHelperText>
               </FormControl>
 
+              {values.routingMode === 'BROADCAST' && (
+                <TextField
+                  select
+                  id="categorie-bouton-accueil"
+                  label={t('Bouton de l’accueil enseignant')}
+                  value={values.homeButton}
+                  onChange={(e) => set({ homeButton: e.target.value as HomeButton | '' })}
+                  error={Boolean(errors.homeButton)}
+                  helperText={errors.homeButton ?? t('Le bouton de l’accueil des enseignants qui envoie un vocal à cette catégorie ; un bouton ne mène qu’à une catégorie.')}
+                  slotProps={{ select: { displayEmpty: true } }}
+                >
+                  <MenuItem value="">{t('Aucun')}</MenuItem>
+                  {(Object.keys(HOME_BUTTON_LABELS) as HomeButton[]).map((b) => (
+                    <MenuItem key={b} value={b}>
+                      {HOME_BUTTON_LABELS[b]}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+
               {circuitB && (
                 <>
                   <FormControlLabel
@@ -419,11 +445,16 @@ export function CategoryFormDialog({ open, category, onClose, onSaved }: Categor
                         ? t('Employés qui peuvent réaliser les demandes après approbation.')
                         : values.routingMode === 'PEER'
                           ? t('Enseignants à qui un collègue peut écrire.')
-                          : t('Service qui reçoit les demandes (un seul destinataire : choisi automatiquement).')
+                          : values.routingMode === 'BROADCAST'
+                            ? t('Membres qui reçoivent chaque demande ; le premier qui répond en vocal la prend en charge.')
+                            : t('Service qui reçoit les demandes (un seul destinataire : choisi automatiquement).')
                     }
                   />
                 )}
               />
+              {values.routingMode === 'BROADCAST' && values.recipients.length === 0 && (
+                <Alert severity="warning">{t('Aucun membre : les enseignants ne pourront pas envoyer de demande à cette catégorie.')}</Alert>
+              )}
               {circuitB && values.assignmentMode === 'AUTO' && (
                 <TextField
                   select

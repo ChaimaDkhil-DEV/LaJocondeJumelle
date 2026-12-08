@@ -72,6 +72,22 @@ describe('Seed de démonstration', () => {
     }
   });
 
+  it('accueil vocal (022) : trois catégories diffusées reliées à leurs boutons, avec des membres actifs', async () => {
+    const rows = await prisma.category.findMany({ where: { homeButton: { not: null } }, include: { recipients: { include: { user: true } } } });
+    expect(Object.fromEntries(rows.map((r) => [r.homeButton, r.name]))).toEqual({
+      ADMINISTRATION: 'Administration',
+      SURVEILLANCE: 'Surveillance',
+      CLEANING: 'Femme de ménage',
+    });
+    for (const row of rows) {
+      expect(row).toMatchObject({ routingMode: 'BROADCAST', circuit: 'A_DIRECT', closureMode: 'AUTO', assignmentMode: 'MANUAL', kind: 'WORK', active: true });
+      expect(row.recipients.length).toBeGreaterThan(0);
+      expect(row.recipients.every((r) => r.user.active)).toBe(true);
+    }
+    // Aucune demande de démonstration n'est tombée dans ces catégories : leurs demandes se font à la voix.
+    await expect(prisma.request.count({ where: { category: { homeButton: { not: null } } } })).resolves.toBe(0);
+  });
+
   it('élèves : toutes les classes, un téléphone de parent chacun', async () => {
     const students = await prisma.student.findMany({ include: { class: true } });
     expect(students.length).toBeGreaterThan(32 * 20);

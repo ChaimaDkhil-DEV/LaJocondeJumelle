@@ -1,16 +1,24 @@
 import { Injectable } from '@nestjs/common';
+import type { HomeButton } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { AppException } from '../common/errors';
+import { PrismaService } from '../common/prisma.service';
 import { isCoverageAdmin } from '../coverage/domain/coverage-policy';
 import { canCreateInCategory } from '../requests/domain/access-policy';
 import { RequestPolicyLoader, toPolicyCategory } from '../requests/request-policy.loader';
-import type { CategoryOption, RecipientOption } from './categories.controller';
+import type { CategoryOption, HomeButtonOption, RecipientOption } from './categories.controller';
+
+/** Ordre d'affichage des boutons de l'accueil enseignant. */
+const HOME_BUTTONS: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class CategoriesService {
-  constructor(private readonly policies: RequestPolicyLoader) {}
+  constructor(
+    private readonly policies: RequestPolicyLoader,
+    private readonly prisma: PrismaService,
+  ) {}
 
   /**
    * Catégories actives proposées dans « Nouvelle demande ». Travail : création possible
@@ -34,5 +42,26 @@ export class CategoriesService {
     }
     // Entre enseignants : on n'écrit pas à soi-même (règle portée par le chargeur).
     return this.policies.recipients(category, user.id);
+  }
+
+  /**
+   * Les trois boutons de l'accueil enseignant (022, D3). Un bouton est disponible si sa catégorie existe, est
+   * active, diffusée, et compte au moins un membre actif autre que l'appelant : qui est seul membre ne peut pas
+   * s'écrire à lui-même.
+   */
+  async homeButtons(user: AuthenticatedUser): Promise<HomeButtonOption[]> {
+    const rows = await this.prisma.category.findMany({
+      where: { homeButton: { not: null } },
+      select: { id: true, homeButton: true, active: true, kind: true, routingMode: true },
+    });
+    return Promise.all(
+      HOME_BUTTONS.map(async (button): Promise<HomeButtonOption> => {
+        const row = rows.find((r) => r.homeButton === button);
+        if (!row) return { button, categoryId: null, available: false };
+        const eligible = row.active && row.kind === 'WORK' && row.routingMode === 'BROADCAST';
+        const available = eligible && (await this.policies.broadcastMemberIds(row.id, user.id)).length > 0;
+        return { button, categoryId: row.id, available };
+      }),
+    );
   }
 }

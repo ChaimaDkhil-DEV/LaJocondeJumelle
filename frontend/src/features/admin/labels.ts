@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import type { Role } from '../../api/types';
-import type { AssignmentMode, CategoryKind, Circuit, ClosureMode, ProofMode, RoutingMode } from './api';
+import type { AssignmentMode, CategoryKind, Circuit, ClosureMode, HomeButton, ProofMode, RoutingMode } from './api';
 
 export const ROLE_LABELS: Record<Role, string> = {
   EMPLOYEE: t('Employé'),
@@ -30,6 +30,13 @@ export const ROUTING_HINTS: Record<RoutingMode, string> = {
   DIRECT: t('La demande part directement au service (destinataires). L’administration la consulte sans action à faire.'),
   PEER: t('Un enseignant écrit directement à un collègue choisi parmi les destinataires. L’administration consulte sans action à faire.'),
   BROADCAST: t('La demande part à tous les membres de la catégorie ; le premier qui répond en vocal la prend en charge.'),
+};
+
+/** Boutons de l'accueil enseignant (022, D3), dans l'ordre d'affichage. */
+export const HOME_BUTTON_LABELS: Record<HomeButton, string> = {
+  ADMINISTRATION: t('Administration'),
+  SURVEILLANCE: t('Surveillance'),
+  CLEANING: t('Femme de ménage'),
 };
 
 export const CLOSURE_LABELS: Record<ClosureMode, string> = {

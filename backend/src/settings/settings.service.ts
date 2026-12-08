@@ -14,6 +14,8 @@ export const SETTING_DEFAULTS = {
   allowedPhotoTypes: ['image/jpeg', 'image/png', 'image/webp'],
   allowedDocumentTypes: ['application/pdf'],
   draftsEnabled: true,
+  // Accueil vocal des enseignants (022, D4) : désactivé tant que l'école ne l'a pas décidé.
+  teacherVoiceHomeEnabled: false,
   deadlineWarnPercent: 20,
   sessionIdleMinutes: 60,
   sessionMaxHours: 12,
@@ -65,6 +67,7 @@ export const SETTING_RULES: Record<SettingKey, Rule> = {
   allowedPhotoTypes: { kind: 'subset', allowed: ['image/jpeg', 'image/png', 'image/webp'] },
   allowedDocumentTypes: { kind: 'subset', allowed: ['application/pdf'] },
   draftsEnabled: { kind: 'boolean' },
+  teacherVoiceHomeEnabled: { kind: 'boolean' },
   deadlineWarnPercent: { kind: 'int', min: 1, max: 99, label: 'entre 1 et 99 %' },
   sessionIdleMinutes: { kind: 'int', min: 5, max: 1440, label: 'entre 5 et 1440 minutes' },
   sessionMaxHours: { kind: 'int', min: 1, max: 72, label: 'entre 1 et 72 heures' },

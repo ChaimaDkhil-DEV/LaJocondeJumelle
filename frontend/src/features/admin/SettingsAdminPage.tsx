@@ -29,6 +29,7 @@ type NumberKey = Exclude<
   | 'allowedPhotoTypes'
   | 'allowedDocumentTypes'
   | 'draftsEnabled'
+  | 'teacherVoiceHomeEnabled'
   | 'coverageMorningReminderTime'
   | 'pushWindowDays'
   | 'pushWindowStart'
@@ -97,7 +98,7 @@ type Draft = Record<NumberKey, string> &
     | 'pushWindowDays'
     | 'pushWindowStart'
     | 'pushWindowEnd'
-  > & { schoolName: string };
+  > & { schoolName: string; teacherVoiceHomeEnabled: boolean };
 
 /** Nom de l'établissement : longueur maximale (règle du serveur). */
 const SCHOOL_NAME_MAX = 120;
@@ -111,6 +112,7 @@ function toDraft(s: AdminSettings): Draft {
     allowedPhotoTypes: s.allowedPhotoTypes,
     allowedDocumentTypes: s.allowedDocumentTypes,
     draftsEnabled: s.draftsEnabled,
+    teacherVoiceHomeEnabled: s.teacherVoiceHomeEnabled ?? false,
     coverageMorningReminderTime: s.coverageMorningReminderTime,
     pushWindowDays: s.pushWindowDays,
     pushWindowStart: s.pushWindowStart,
@@ -137,6 +139,10 @@ function changes(draft: Draft, current: AdminSettings): { body: Partial<AdminSet
     if ([...draft[key]].sort().join() !== [...current[key]].sort().join()) body[key] = draft[key];
   }
   if (draft.draftsEnabled !== current.draftsEnabled) body.draftsEnabled = draft.draftsEnabled;
+  // Accueil vocal des enseignants (022) : seulement si le serveur le connaît.
+  if (current.teacherVoiceHomeEnabled !== undefined && draft.teacherVoiceHomeEnabled !== current.teacherVoiceHomeEnabled) {
+    body.teacherVoiceHomeEnabled = draft.teacherVoiceHomeEnabled;
+  }
   // Nom de l'établissement (exports d'emplois du temps) : seulement si le serveur le connaît.
   if (current.schoolName !== undefined) {
     const name = draft.schoolName.trim();
@@ -339,6 +345,15 @@ function SettingsForm({ settings }: { settings: AdminSettings }) {
         control={<Checkbox checked={draft.draftsEnabled} onChange={(e) => set({ draftsEnabled: e.target.checked })} />}
         label={t('Autoriser les brouillons de demande')}
       />
+      {settings.teacherVoiceHomeEnabled !== undefined && (
+        <FormControl component="fieldset">
+          <FormControlLabel
+            control={<Checkbox checked={draft.teacherVoiceHomeEnabled} onChange={(e) => set({ teacherVoiceHomeEnabled: e.target.checked })} />}
+            label={t('Accueil vocal des enseignants')}
+          />
+          <FormHelperText>{t('Remplace les boutons « Nouvelle demande » de l’accueil des enseignants par trois boutons d’envoi d’un message vocal.')}</FormHelperText>
+        </FormControl>
+      )}
       <PushWindowFields draft={draft} errors={errors} set={set} />
       {generalError && (
         <Alert severity="error" role="alert">
