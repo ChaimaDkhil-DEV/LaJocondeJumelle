@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { useClientSettings } from '../api/settings';
+import { useClientSettingsState } from '../api/settings';
 import type { Me } from '../api/types';
 import { AppLogo } from '../components/AppLogo';
 import { IconAction } from '../components/IconAction';
@@ -240,7 +240,7 @@ const VOICE_ICON_SX = {
   borderRadius: '12px',
   color: voiceHome.text,
   bgcolor: voiceHome.background,
-  '&:hover': { bgcolor: '#DCE7F3' },
+  '&:hover': { bgcolor: voiceHome.iconHover },
 } as const;
 
 function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
@@ -351,9 +351,13 @@ export function AppLayout() {
   const me = useCurrentUser();
   const logout = useLogout();
   const { pathname } = useLocation();
-  const settings = useClientSettings();
+  const { settings, isPending: settingsPending } = useClientSettingsState();
   // Accueil vocal de l'enseignant (022) : en-tête compact et fond bleuté sur `/` seulement ; ailleurs, rien ne change.
-  const voiceVariant = pathname === '/' && hasVoiceHome(me.data, settings);
+  // `voiceSettled` : réglage lu et allumé. `voiceVariant` : idem, ou réglage pas encore lu pour un enseignant : sur
+  // téléphone il garde l'en-tête compact pendant que l'accueil charge (pas d'aller-retour entre deux en-têtes quand le
+  // réglage est allumé). Fond et icône QR de la barre latérale n'attendent que le réglage lu.
+  const voiceSettled = pathname === '/' && !settingsPending && hasVoiceHome(me.data, settings);
+  const voiceVariant = voiceSettled || (pathname === '/' && settingsPending && me.data?.role === 'EMPLOYEE' && Boolean(me.data.isTeacher));
   // Appareil déjà abonné au push (014) : session et dernière utilisation transmises à chaque ouverture.
   usePushSync();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -365,7 +369,7 @@ export function AppLayout() {
 
   return (
     <SocketProvider>
-      <Box sx={{ minHeight: '100dvh', bgcolor: voiceVariant ? voiceHome.background : 'background.default', overflowX: 'hidden' }}>
+      <Box sx={{ minHeight: '100dvh', bgcolor: voiceSettled ? voiceHome.background : 'background.default', overflowX: 'hidden' }}>
         <SkipLink />
         {desktop ? (
           <Box
@@ -396,7 +400,7 @@ export function AppLayout() {
             >
               <Brand />
               <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                {voiceVariant && <HeaderQrScan />}
+                {voiceSettled && <HeaderQrScan />}
                 <NotificationCenter />
               </Box>
             </Box>
@@ -436,8 +440,9 @@ export function AppLayout() {
                   gap: 1,
                   minHeight: 72,
                   px: 1,
-                  bgcolor: 'background.paper',
-                  boxShadow: (t) => `0 1px 0 ${tokensOf(t).border}`,
+                  // Couleurs fixes de la maquette : l'en-tête reste clair et lisible même avec un thème sombre.
+                  bgcolor: voiceHome.surface,
+                  boxShadow: `0 1px 0 ${voiceHome.divider}`,
                 }}
               >
                 <IconAction

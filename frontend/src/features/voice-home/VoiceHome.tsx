@@ -42,7 +42,7 @@ function VoiceButton({ button, enabled, unavailable, onOpen }: { button: HomeBut
         gap: 1.5,
         textAlign: 'center',
         bgcolor: voiceHome.buttons[button],
-        color: '#FFFFFF',
+        color: voiceHome.surface,
         transition: 'transform .1s, filter .15s',
         '&:hover': { filter: 'brightness(1.12)' },
         '&:active': { transform: 'scale(0.99)' },
@@ -78,7 +78,7 @@ export function VoiceHome({ me }: { me: Me }) {
   const stateOf = (button: HomeButton) => buttons.data?.find((b) => b.button === button);
   return (
     <Box sx={{ maxWidth: 560, mx: 'auto', color: voiceHome.text }}>
-      <Box sx={{ bgcolor: '#FFFFFF', borderRadius: '24px', px: 2.5, py: 2, mb: 3 }}>
+      <Box sx={{ bgcolor: voiceHome.surface, borderRadius: '24px', px: 2.5, py: 2, mb: 3 }}>
         <Typography component="p" sx={{ fontSize: fontSize.md, color: voiceHome.textSecondary }}>
           {t('Bonjour')}
         </Typography>
@@ -94,7 +94,8 @@ export function VoiceHome({ me }: { me: Me }) {
         {t('De qui avez-vous besoin ?')}
       </Typography>
 
-      <Box component="section" aria-labelledby={headingId} sx={{ display: 'grid', gap: 2 }}>
+      {/* Une seule hauteur de ligne : les trois boutons restent égaux même si l'un porte une ligne de plus. */}
+      <Box component="section" aria-labelledby={headingId} sx={{ display: 'grid', gridAutoRows: '1fr', gap: 2 }}>
         {HOME_BUTTONS.map((button) => {
           const state = stateOf(button);
           return (

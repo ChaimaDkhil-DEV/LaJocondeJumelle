@@ -14,7 +14,7 @@ import { QrScannerDialog } from '../attendance/QrScannerDialog';
 import { useCurrentUser } from '../auth/useCurrentUser';
 import { OutboxPanel } from '../outbox/OutboxPanel';
 import { useTracking } from '../requests/api';
-import { presenceUrl } from './scan';
+import { presenceUrl, scansAsSupervisor } from './scan';
 import { TRACKING_VIEWS, type TrackingView } from './tracking';
 
 /** Survol, appui et focus clavier communs aux grands boutons de l'accueil. */
@@ -236,7 +236,7 @@ function TrackingButton({ view, count }: { view: TrackingView; count: number | '
 export function TeacherHomePage() {
   const me = useCurrentUser();
   // Logique du scan : celle de l'enseignant s'il l'est, sinon celle du surveillant.
-  const asSupervisor = !me.data?.isTeacher && Boolean(me.data?.isSupervisor);
+  const asSupervisor = scansAsSupervisor(me.data);
   const tracking = useTracking();
   const trackingId = useId();
   const countOf = (view: TrackingView) => (tracking.isPending ? 'loading' : tracking.error ? 'error' : tracking.data[view.group]);

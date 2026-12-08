@@ -6,14 +6,16 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { t } from '../../i18n';
 import { QrScannerDialog } from '../attendance/QrScannerDialog';
-import { presenceUrl } from '../home/scan';
+import { useCurrentUser } from '../auth/useCurrentUser';
+import { presenceUrl, scansAsSupervisor } from '../home/scan';
 
 /**
- * Icône de l'en-tête de l'accueil vocal (022, D4) : le scan du QR code de la classe, avec la logique d'enseignant du
+ * Icône de l'en-tête de l'accueil vocal (022, D4) : le scan du QR code de la classe, avec la même règle (`scansAsSupervisor`) que le
  * grand bouton de l'ancien accueil (caméra ouverte dès le clic, puis page de confirmation de présence).
  */
 export function HeaderQrScan({ sx }: { sx?: SxProps<Theme> }) {
   const navigate = useNavigate();
+  const asSupervisor = scansAsSupervisor(useCurrentUser().data);
   const [scanning, setScanning] = useState(false);
   return (
     <>
@@ -27,7 +29,7 @@ export function HeaderQrScan({ sx }: { sx?: SxProps<Theme> }) {
           onClose={() => setScanning(false)}
           onToken={(token) => {
             setScanning(false);
-            navigate(presenceUrl(token, false));
+            navigate(presenceUrl(token, asSupervisor));
           }}
         />
       )}

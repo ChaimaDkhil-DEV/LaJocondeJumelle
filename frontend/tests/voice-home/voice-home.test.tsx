@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ThemeProvider } from '@mui/material/styles';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -6,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CLIENT_SETTINGS } from '../../src/api/settings';
 import type { Me } from '../../src/api/types';
 import { routes } from '../../src/app/routes';
+import { createAppTheme } from '../../src/app/theme';
 import { voiceHome } from '../../src/design/tokens';
 import { hasVoiceHome } from '../../src/features/home/access';
 import { VoiceHome } from '../../src/features/voice-home/VoiceHome';
@@ -72,6 +74,14 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/** « rgb(r, g, b) » calculé par le navigateur, en #RRGGBB. */
+function toHex(rgb: string): string {
+  const [r, g, b] = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(rgb)!.slice(1).map(Number);
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+const bg = (el: Element) => toHex(getComputedStyle(el).backgroundColor);
+const fg = (el: Element) => toHex(getComputedStyle(el).color);
+
 function stubMedia(desktop: boolean): void {
   vi.stubGlobal(
     'matchMedia',
@@ -93,16 +103,19 @@ interface Setup {
   flag?: boolean;
   desktop?: boolean;
   buttons?: () => Response | Promise<Response>;
+  /** Lecture des réglages : par défaut réussie ; une promesse jamais résolue simule le chargement. */
+  settings?: () => Response | Promise<Response>;
+  dark?: boolean;
 }
 
-function stubFetch({ me = TEACHER, flag = true, buttons = () => json(200, ALL_AVAILABLE) }: Setup): string[] {
+function stubFetch({ me = TEACHER, flag = true, buttons = () => json(200, ALL_AVAILABLE), settings }: Setup): string[] {
   const urls: string[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
       urls.push(url);
       if (url === '/api/auth/me') return json(200, me);
-      if (url === '/api/settings/client') return json(200, { ...DEFAULT_CLIENT_SETTINGS, teacherVoiceHomeEnabled: flag });
+      if (url === '/api/settings/client') return settings ? settings() : json(200, { ...DEFAULT_CLIENT_SETTINGS, teacherVoiceHomeEnabled: flag });
       if (url === '/api/categories/home-buttons') return buttons();
       if (url.includes('/api/notifications')) return json(200, { items: [], nextCursor: null, unreadTotal: 0 });
       if (url === '/api/requests/tracking') return json(200, { pending: 3, handled: 1, archived: 12 });
@@ -121,7 +134,9 @@ function renderApp(path: string, setup: Setup = {}) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <ThemeProvider theme={createAppTheme(setup.dark ? 'dark' : 'light')}>
+        <RouterProvider router={router} />
+      </ThemeProvider>
     </QueryClientProvider>,
   );
   return { urls, router };
@@ -385,5 +400,148 @@ describe('Accueil vocal sur ordinateur', () => {
     const side = within(screen.getByRole('complementary'));
     expect(side.getByRole('button', { name: /Scanner un QR code/ })).toBeVisible();
     expect(side.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
+  });
+});
+
+
+describe('Mode sombre : l’en-tête compact reste lisible', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    outbox.clear();
+  });
+
+  it('fond clair fixe, menu, nom, QR et cloche ≥ 4,5:1 même avec le thème sombre', async () => {
+    renderApp('/', { dark: true });
+    await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' });
+    const header = screen.getAllByRole('banner')[0];
+    const background = bg(header);
+    expect(background).toBe(voiceHome.surface);
+    const elements = [
+      within(header).getByRole('button', { name: 'Ouvrir le menu' }),
+      within(header).getByText('La Joconde Jumelle'),
+      within(header).getByRole('button', { name: /Scanner un QR code/ }),
+      within(header).getByRole('button', { name: /Notifications/ }),
+    ];
+    for (const el of elements) expect(contrast(fg(el), background)).toBeGreaterThanOrEqual(4.5);
+    // Les icônes sont posées sur leur propre tuile : lisibles sur celle-ci.
+    for (const el of elements.slice(2)) expect(contrast(fg(el), bg(el))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('le corps de l’accueil garde ses couleurs de la maquette (texte foncé sur fond clair)', async () => {
+    renderApp('/', { dark: true });
+    const heading = await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' });
+    expect(fg(heading)).toBe(voiceHome.text);
+  });
+});
+
+describe('Mode sombre : la boîte d’envoi reste lisible sur le fond clair de l’accueil', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    outbox.clear();
+  });
+
+  it('texte de la demande hors ligne ≥ 4,5:1 sur le fond de la carte, thème sombre', async () => {
+    outbox.set('o1', {
+      id: 'o1',
+      type: 'request',
+      savedAt: '2026-11-10T08:00:00.000Z',
+      lastError: 'Envoi impossible.',
+      categoryName: 'Photocopies',
+      payload: { clientId: 'o1', title: 'Affiches A3 hors ligne', categoryId: 'cat-a', priority: 'NORMAL' },
+    });
+    renderApp('/', { dark: true });
+    const title = await screen.findByText('Affiches A3 hors ligne');
+    // Fond effectif : premier ancêtre au fond non transparent, sinon le fond de page de la maquette.
+    let node: Element | null = title;
+    let background: string = voiceHome.background;
+    while (node) {
+      const value = getComputedStyle(node).backgroundColor;
+      if (value && value !== 'transparent' && !/rgba\(0, 0, 0, 0\)/.test(value)) {
+        background = toHex(value);
+        break;
+      }
+      node = node.parentElement;
+    }
+    expect(contrast(fg(title), background)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('Boutons de même hauteur', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    outbox.clear();
+  });
+
+  it('la grille impose une seule hauteur de ligne (1fr), même si un bouton est plus haut', async () => {
+    renderHome({
+      buttons: () =>
+        json(200, [
+          { button: 'ADMINISTRATION', categoryId: 'c1', available: true },
+          { button: 'SURVEILLANCE', categoryId: null, available: false },
+          { button: 'CLEANING', categoryId: 'c3', available: true },
+        ]),
+    });
+    const grid = (await screen.findByRole('region', { name: 'De qui avez-vous besoin ?' })) as HTMLElement;
+    await waitFor(() => expect(within(grid).getByText('Pas encore disponible')).toBeVisible());
+    const style = getComputedStyle(grid);
+    expect(style.display).toBe('grid');
+    expect(style.getPropertyValue('grid-auto-rows')).toBe('1fr');
+  });
+});
+
+describe('En-tête pendant le chargement des réglages', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    outbox.clear();
+  });
+
+  it('un enseignant à l’accueil garde l’en-tête compact (pas d’ancien en-tête) pendant que l’accueil charge', async () => {
+    renderApp('/', { settings: () => new Promise<Response>(() => undefined) });
+    await waitFor(() => expect(screen.getAllByRole('banner')[0]).toBeVisible());
+    const bar = within(screen.getAllByRole('banner')[0]);
+    await screen.findByRole('button', { name: 'Ouvrir le menu' });
+    expect(bar.queryByRole('button', { name: 'Se déconnecter' })).toBeNull();
+    expect(bar.getByRole('button', { name: /Scanner un QR code/ })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'De qui avez-vous besoin ?' })).toBeNull();
+  });
+
+  it('un surveillant seul ne passe jamais par l’en-tête compact pendant le chargement', async () => {
+    renderApp('/', { me: SUPERVISOR, settings: () => new Promise<Response>(() => undefined) });
+    await screen.findByRole('region', { name: 'Suivi de mes demandes' });
+    const bar = within(screen.getAllByRole('banner')[0]);
+    expect(bar.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
+    expect(bar.queryByRole('button', { name: /Scanner un QR code/ })).toBeNull();
+  });
+});
+
+describe('Icône QR de l’en-tête : même règle que l’ancien bouton', () => {
+  const TOKEN = 'c1.0a1b2c3d-1111-4222-8333-444455556666.1.c2ln';
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    outbox.clear();
+    delete (navigator as unknown as Record<string, unknown>).mediaDevices;
+  });
+
+  async function scanFromHeader(me: Me): Promise<string> {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn(() => Promise.reject(new DOMException('refus', 'NotAllowedError'))) },
+    });
+    const { router } = renderApp('/', { me });
+    await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' });
+    await userEvent.click(within(screen.getAllByRole('banner')[0]).getByRole('button', { name: /Scanner un QR code/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Scanner le QR code de la classe' });
+    await userEvent.type(await within(dialog).findByLabelText('Lien ou code du QR code'), TOKEN);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continuer' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/gardes/presence'));
+    return router.state.location.search;
+  }
+
+  it('enseignant seul : pointage de l’enseignant (sans as=surveillant)', async () => {
+    expect(await scanFromHeader(TEACHER)).toBe(`?c=${encodeURIComponent(TOKEN)}`);
+  });
+
+  it('enseignant aussi surveillant : logique d’enseignant, comme l’ancien accueil (sans as=surveillant)', async () => {
+    expect(await scanFromHeader({ ...TEACHER, isSupervisor: true })).toBe(`?c=${encodeURIComponent(TOKEN)}`);
   });
 });

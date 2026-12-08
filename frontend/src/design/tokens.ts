@@ -160,6 +160,12 @@ export const homeActions = {
 export const voiceHome = {
   background: '#E8F0F8',
   text: '#14213D',
+  /** Cartes et en-tête compact : blanc fixe, y compris avec un thème sombre. */
+  surface: '#FFFFFF',
+  /** Icônes de l'en-tête au survol. */
+  iconHover: '#DCE7F3',
+  /** Filet sous l'en-tête compact. */
+  divider: '#D3DCE8',
   /** Texte secondaire (indication, « Bonjour ») sur le fond de page : ≥ 4,5:1. */
   textSecondary: '#4A5568',
   buttons: { ADMINISTRATION: '#0A12B8', SURVEILLANCE: '#A8420C', CLEANING: '#862A91' },
