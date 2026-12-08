@@ -28,4 +28,31 @@ export const home: Record<string, string> = {
   'Touchez un bouton pour envoyer un message vocal': 'Tap a button to send a voice message',
   'Pas encore disponible': 'Not available yet',
   'Impossible de charger vos boutons.': 'Unable to load your buttons.',
+  // Voice recording screen (022).
+  'Message vocal pour': 'Voice message for',
+  'Message vocal — {category}': 'Voice message — {category}',
+  'Enregistrement… {elapsed}': 'Recording… {elapsed}',
+  'Envoyer': 'Send',
+  'Envoi en cours…': 'Sending…',
+  'Enregistrement interrompu (durée {duration}). Envoyez-le tel quel ou refaites-le avec « Réessayer ».':
+    'Recording interrupted (length {duration}). Send it as it is or redo it with “Try again”.',
+  'Autorisez le micro pour commencer l’enregistrement.': 'Allow the microphone to start recording.',
+  'Le micro est bloqué': 'The microphone is blocked',
+  'Pour envoyer un message vocal, autorisez le micro pour ce site :': 'To send a voice message, allow the microphone for this site:',
+  'iPhone (Safari) : touchez « aA » dans la barre d’adresse, puis « Réglages du site web », « Micro » et « Autoriser ».':
+    'iPhone (Safari): tap “aA” in the address bar, then “Website Settings”, “Microphone” and “Allow”.',
+  'Android (Chrome) : touchez l’icône à gauche de l’adresse, puis « Autorisations », « Micro » et « Autoriser ».':
+    'Android (Chrome): tap the icon to the left of the address, then “Permissions”, “Microphone” and “Allow”.',
+  'Revenez ensuite ici et touchez « Réessayer ».': 'Then come back here and tap “Try again”.',
+  'Votre navigateur ne permet pas d’enregistrer un message vocal. Essayez avec Chrome (Android) ou Safari (iPhone).':
+    'Your browser cannot record a voice message. Try Chrome (Android) or Safari (iPhone).',
+  'Impossible d’accéder au micro. Vérifiez qu’il est branché et disponible, puis touchez « Réessayer ».':
+    'Unable to access the microphone. Check that it is plugged in and available, then tap “Try again”.',
+  'Personne n’est disponible dans cette catégorie pour le moment. Votre message n’a pas été envoyé.':
+    'Nobody is available in this category right now. Your message was not sent.',
+  'Le message vocal a été refusé (trop long ou illisible). Il n’a pas été envoyé.':
+    'The voice message was refused (too long or unreadable). It was not sent.',
+  'Votre message n’a pas pu être envoyé (connexion impossible). Il est conservé dans la boîte d’envoi de l’accueil : vous pourrez le renvoyer plus tard.':
+    'Your message could not be sent (no connection). It is kept in the outbox on the home page: you can send it again later.',
+  'Votre message n’a pas pu être envoyé (connexion impossible). Réessayez.': 'Your message could not be sent (no connection). Try again.',
 };

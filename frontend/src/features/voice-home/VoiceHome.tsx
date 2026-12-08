@@ -1,7 +1,6 @@
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
-import { BriefcaseBusiness, BrushCleaning, Eye, type LucideIcon } from 'lucide-react';
 import { useId } from 'react';
 import { useNavigate } from 'react-router';
 import type { Me } from '../../api/types';
@@ -10,17 +9,11 @@ import { font, fontSize, voiceHome } from '../../design/tokens';
 import { t } from '../../i18n';
 import { OutboxPanel } from '../outbox/OutboxPanel';
 import { HOME_BUTTONS, useHomeButtons, voiceRecordPath, type HomeButton } from './api';
-
-/** Libellé et icône de chaque bouton (les libellés sont des chaînes littérales pour le dictionnaire anglais). */
-const BUTTONS: Record<HomeButton, { label: () => string; icon: LucideIcon }> = {
-  ADMINISTRATION: { label: () => t('Administration'), icon: BriefcaseBusiness },
-  SURVEILLANCE: { label: () => t('Surveillance'), icon: Eye },
-  CLEANING: { label: () => t('Femme de ménage'), icon: BrushCleaning },
-};
+import { HOME_BUTTON_FACES } from './buttonLabels';
 
 /** Grand bouton plein : icône blanche et libellé ; désactivé (gris) tant que sa catégorie n'est pas disponible. */
 function VoiceButton({ button, enabled, unavailable, onOpen }: { button: HomeButton; enabled: boolean; unavailable: boolean; onOpen: () => void }) {
-  const { icon: Icon, label } = BUTTONS[button];
+  const { icon: Icon, label } = HOME_BUTTON_FACES[button];
   const labelId = useId();
   const hintId = useId();
   return (

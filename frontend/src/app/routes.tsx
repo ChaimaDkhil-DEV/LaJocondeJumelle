@@ -26,12 +26,22 @@ import {
   ValidationLegacyRedirect,
 } from '../features/parent-communications/LegacyRedirects';
 import { ParentMessagesPage } from '../features/parent-communications/ParentMessagesPage';
+import { VoiceRecordScreen } from '../features/voice-home/VoiceRecordScreen';
 import { MyTimetablePage } from '../features/timetable/MyTimetablePage';
 import { AppLayout } from './AppLayout';
 
 export const routes: RouteObject[] = [
   { path: '/connexion', element: <LoginPage /> },
   { path: '/mot-de-passe', element: <ChangePasswordPage /> },
+  // Enregistrement vocal de l'accueil enseignant (022) : plein écran, hors de la mise en page de l'application.
+  {
+    path: '/vocal/:button',
+    element: (
+      <RequireAuth>
+        <VoiceRecordScreen />
+      </RequireAuth>
+    ),
+  },
   {
     path: '/',
     element: (
