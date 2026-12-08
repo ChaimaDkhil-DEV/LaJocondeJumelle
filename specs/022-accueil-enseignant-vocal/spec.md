@@ -1,0 +1,192 @@
+# Feature Specification: Teacher voice home — one-tap voice requests to a team, first reply takes it (Accueil vocal de l'enseignant)
+
+**Feature Branch**: `022-accueil-enseignant-vocal`
+
+**Created**: 2026-12-08
+
+**Status**: Approved (design) — implementation not started
+
+**Input**: User description (summary): simplify the teacher interface on phones. Home: JG logo + « La Joconde
+Jumelle », two 44 px icons (existing attendance QR scan, notifications), « Bonjour » card with the teacher's
+name, « De qui avez-vous besoin ? », three large stacked buttons — Administration `#0A12B8`, Surveillance
+`#A8420C`, Femme de ménage `#862A91` — and « Touchez un bouton pour envoyer un message vocal ». Background
+`#E8F0F8`, text `#14213D`, Inter. A tap opens a voice recorder in the category colour (max 120 s). The request
+goes to every member of the category; a member may listen without taking it; the first member who sends a voice
+reply takes it (server-side atomic); the others see « Déjà prise en charge » / « Prise en charge par [nom] à
+[heure] » in real time. Push notifications app closed / screen locked (PWA + Web Push). Mock-ups:
+`docs/maquette/` (6 screens + `logo-jg.png`).
+
+## Context
+
+- Today a work request always targets **one** person chosen at submission (`requiresAllowedAssignee`,
+  `request-state-machine.ts` T1). No way to broadcast to a category nor for a member to take it.
+- Existing pieces reused: robust recorder (`useVoiceRecorder`), server transcoding to AAC/M4A with Range
+  (`files/voice-processing.ts`), `VoicePlayer`, IndexedDB outbox (`OutboxPanel`), Web Push 014 (`push/`,
+  `public/sw.js`), Socket.IO realtime, typed `Setting` table, design tokens (`design/tokens.ts`), Inter
+  (`@fontsource/inter`), the atomic conditional-update pattern of 018 (`request-ownership.service.ts`).
+- Constraints from the user: reuse what exists; delete no feature nor data; nothing changes for other roles
+  except what is described; existing categories keep their behaviour; supervisor-only accounts keep their home
+  (#188); the new home sits behind a `Setting`, **off by default**.
+
+## Decisions (approved 2026-12-08)
+
+### D1 — Broadcast categories: new routing mode `BROADCAST`
+
+`RoutingMode` gains `BROADCAST` (« À tous les membres »), circuit `A_DIRECT`. Members = the category's existing
+recipients (`CategoryRecipient`). Existing categories keep `DIRECT` / `VIA_ADMIN` / `PEER` and are unaffected.
+
+*Approaches considered*: (A, chosen) a routing-mode value — one place decides routing, invalid combinations are
+impossible; (B) a separate `broadcast` boolean beside the routing mode — fewer enum changes but nonsensical
+combinations (VIA_ADMIN + broadcast) to forbid one by one.
+
+- Submission of a `BROADCAST` request goes `DRAFT → SENT` with **no assignee** (new transition, no
+  `requiresAllowedAssignee`), title generated server-side (« Message vocal — <catégorie> »), priority `NORMAL`,
+  voice required, duration ≤ `min(120, voiceMaxSeconds)` measured server-side on the stored file.
+- A category with no active member refuses the submission (`422 NO_CATEGORY_MEMBERS`, « Aucun agent dans cette
+  catégorie »); the admin form warns.
+
+### D2 — Atomic takeover by the first voice reply
+
+`POST /api/requests/:id/reply-and-take` `{ voiceFileId, clientId }` (voice uploaded beforehand via `POST
+/api/files`). In one transaction:
+
+1. `UPDATE "Request" SET status='ACCEPTED', "assigneeId"=$me, "assignedAt"=now, "acceptedAt"=now,
+   version=version+1 … WHERE id=$id AND kind='WORK' AND status='SENT' AND "assigneeId" IS NULL` (category is
+   `BROADCAST`, caller is an active member and not the requester — checked before);
+2. if 1 row: create the VOICE `Message` (same `clientId`), events, notification to the teacher; commit → `201`;
+3. if 0 rows: roll back; if the winner is the caller **and** a message with this `clientId` exists → `200` with
+   that result (idempotent retry); else `409 REQUEST_ALREADY_TAKEN` with `{ takenBy: { displayName }, takenAt }`.
+
+Not keyed on a client-sent `version` (an unrelated bump would reject the first responder). The loser's file
+stays provisional and is removed by the orphan-files job (24 h). Under PostgreSQL READ COMMITTED the second
+concurrent `UPDATE` waits for the first commit, re-evaluates the `WHERE` and matches 0 rows.
+
+After takeover the request follows the category's existing closure rule (recommended configuration: `AUTO`,
+e.g. 24 h). With no answer, the teacher can cancel (existing `SENT → CANCELLED`); the existing takeover
+deadline / super-admin « sans employé affecté » alert and dashboard counter apply (intended).
+
+« Agent non disponible » needs nothing: every member is notified; one who does not answer does nothing.
+
+### D3 — Linking home buttons to categories
+
+`Category.homeButton` (`HomeButton` enum: `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`), nullable, **unique**,
+editable in the existing admin « Catégories » form only for `BROADCAST` categories (« Bouton de l'accueil
+enseignant »). Members chosen with the existing recipients picker. A command `npm run -w backend
+categories:accueil-vocal` creates the three categories if missing (no members, idempotent); the demo seed
+includes them.
+
+*Approaches considered*: (A, chosen) admin screen + stable link column; (B) SQL data migration — name
+collisions in production, business data in a migration, members not choosable in SQL.
+
+A button whose category is unset or inactive is shown disabled with « Pas encore disponible ».
+
+### D4 — Feature flag
+
+`Setting` key `teacherVoiceHomeEnabled` (boolean, default `false`), editable in « Réglages », exposed by
+`GET /api/settings/client`. Applies to `EMPLOYEE` accounts with `isTeacher` only. When on, the teacher home
+hides (does not delete) the two « Nouvelle demande » buttons and « Suivi de mes demandes »; `OutboxPanel` stays
+visible; the scan moves to the header icon with its current logic.
+
+### D5 — Who can read what (server-side)
+
+| Who | Before takeover | After takeover |
+|---|---|---|
+| Teacher (requester) | all | all |
+| Member who took it | all (as member) | all |
+| Other members | read + listen + reply | summary only (teacher, category, time, « Prise en charge par … à … »), **no audio**, no thread |
+| Super admin | request metadata, **no audio** | same |
+| Admin not member, other users | nothing | nothing |
+
+The ADMIN read-only consultation of `DIRECT`/`PEER` categories does **not** extend to `BROADCAST`. Audio
+(`GET /api/files/:id`) gets its own check instead of following `canReadRequest`.
+
+### D6 — Notifications
+
+- New `NotificationType`s: `VOICE_REQUEST_NEW` (each member) and `VOICE_REQUEST_TAKEN` (teacher). `REQUEST_NEW`
+  is not reused (its push rule would change existing categories).
+- New push category `voiceRequests` (« Demandes vocales »), sent **whatever the priority**, with a
+  `NotificationPreference.voiceRequests` column (default `true`) and a toggle in Profil › Notifications.
+- Payload stays `v: 1`, with optional fields for these types: category name, teacher name, duration in
+  seconds. `sw.js` composes « Nouvelle demande : Surveillance » / « [Nom] a envoyé un message vocal (0:07).
+  Touchez pour écouter. » and « Demande prise en charge » / « [Nom de l'agent] s'occupe de votre demande. ».
+  Click opens `/demandes/:id?notification=<id>`.
+- Push window unchanged (default Mon–Fri 07:30–18:30, school time zone): outside it nothing is pushed nor
+  deferred; bell and realtime still work.
+- Realtime: `request:updated` emitted to **every member** on creation and takeover (today creation reaches
+  super admins only).
+- Session expiry does not remove push subscriptions (by design, 014); voluntary logout, password change,
+  deactivation, 404/410 and 90 days unused do. After a tap on an expired session, login returns to the request
+  (`RequireAuth` keeps path + query).
+- Invitation: a card « Recevoir les demandes sur ce téléphone » for members of a `BROADCAST` category and for
+  teachers on the new home, reusing `usePushDevice` and the iOS 16.4+ « Sur l'écran d'accueil » help; hidden once
+  active; « Plus tard » hides it 7 days on this device.
+
+### D7 — Screens (mock-ups 1–6)
+
+1. Teacher home (flag on): header = existing menu button (drawer: profile, logout) left of the JG logo +
+   « La Joconde Jumelle », then QR and bell icons (44 px); « Bonjour » card; three buttons; hint text.
+2. Recording: full screen in the category colour; mic, waveform (static if `prefers-reduced-motion`), timer,
+   « Envoyer », « Annuler »; mic refused → explanation and steps (iPhone / Android); send failure → « Réessayer »
+   with the audio kept in memory, and network/5xx failures go to the existing outbox (same `clientId`); auto-stop
+   at the cap.
+3. « Ma demande » (teacher): status card (« En attente » / « Prise en charge » + agent name), own voice, reply.
+   No teacher reply button in v1. « Retour à l'accueil ».
+5. « Nouvelle demande » (member): teacher, category · time, player, « En répondant, vous prenez cette demande en
+   charge. », « Répondre en vocal » (recorder in green); on 409 → « Déjà prise en charge par … à … ».
+6. « Demandes vocales » (members): list; taken items show « Prise en charge par [nom] à [heure] » and « Aucune
+   action de votre part. », updated in real time. Nav entry only for members of a `BROADCAST` category.
+
+Screens 3, 5 and 6-detail render inside `/demandes/:id` when the category is `BROADCAST` (push links unchanged).
+
+## Data model — migration `0034_voice_broadcast`
+
+- `ALTER TYPE "RoutingMode" ADD VALUE 'BROADCAST'`;
+- `ALTER TYPE "NotificationType" ADD VALUE 'VOICE_REQUEST_NEW'`, `'VOICE_REQUEST_TAKEN'`;
+- `CREATE TYPE "HomeButton"`; `Category."homeButton"` nullable + unique index;
+- `NotificationPreference."voiceRequests" BOOLEAN NOT NULL DEFAULT true`.
+
+New enum values are not used inside the migration. `down.sql` recreates the two altered enums without the new
+values after the operator has deleted notifications of the new types and moved `BROADCAST` categories to another
+mode (stated at the top of the file). No `Setting` row is needed (default in code).
+
+## Requirements
+
+- **FR-001** With the flag off, every screen and API behaves as before 022.
+- **FR-002** With the flag on, `isTeacher` employees see the voice home; supervisor-only accounts and other roles
+  see their current home.
+- **FR-003** A `BROADCAST` request reaches every active member (bell, realtime, push within the window).
+- **FR-004** Exactly one member can take a request; concurrent replies yield one `201` and `409`s.
+- **FR-005** Audio access follows D5 on the server.
+- **FR-006** Voice longer than `min(120, voiceMaxSeconds)` is refused by the server.
+- **FR-007** A failed send is never lost (retry button, outbox).
+- **FR-008** After a voluntary logout, the device receives no more push.
+- **FR-009** Existing categories (`DIRECT`, `VIA_ADMIN`, `PEER`, `COVERAGE`) behave exactly as before.
+
+## Verification
+
+- Backend unit: state machine (new transitions), access policy (D5 matrix), push category / payload.
+- Backend integration (embedded PostgreSQL): two members replying concurrently (parallel HTTP calls, repeated
+  20×) → one `201`, one `409`, one reply message, assignee = winner; idempotent retry of the winner; file access
+  per profile; notifications per member; push of new types inside / outside the window; logout stops push;
+  route-permission matrix; regression of existing routing modes.
+- Frontend (Vitest): flag on/off; recorder states (denied, failure + retry, cap); « Déjà prise en charge »;
+  realtime update; push invitation card.
+- E2E (Playwright): teacher → member flow at 360×760 and 390×844 (Pixel 7, iPhone projects, fake recorder on
+  WebKit), axe checks.
+- Not testable here: real phones (Android/iPhone playback and microphone), real push delivery (VAPID keys are
+  empty in E2E), lock screen, iOS home-screen install.
+
+## Risks
+
+1. Phones with an old `sw.js` ignore the new types until the app is opened once — deploy before enabling the flag.
+2. Shared dev database (5433): 0034 will look like drift from checkouts on older branches; never run `migrate dev`
+   there before updating them.
+3. iPhone push on the production public IP address (Let's Encrypt IP certificate) unverified; the LAN address
+   (`tls internal`) cannot work for iPhone push.
+4. Teacher name visible on members' lock screens (as in the mock-up).
+
+## Deployment configuration
+
+VAPID keys (`PUSH_VAPID_*`), valid HTTPS, backup then `prisma migrate deploy` (service `migrate`), on the school
+server merge master into the production branch then `deploy/deploy.sh --no-pull`; create the three categories,
+choose their members, set their closure rule, then enable `teacherVoiceHomeEnabled`.
