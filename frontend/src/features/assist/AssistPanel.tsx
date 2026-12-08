@@ -141,7 +141,7 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
     const voice = 'voice' in changed ? (changed.voice ?? null) : current.voice;
     const description = current.description.trim();
     // Catégorie choisie par l'utilisateur : conservée, elle oriente destinataire et priorité.
-    const chosenCategory = changed.release
+    let chosenCategory = changed.release
       ? undefined
       : (changed.categoryId ?? (current.isManual('categoryId') ? current.categoryId : undefined));
     let heard = transcript && transcript.voice === voice ? transcript.text : null;
@@ -165,6 +165,9 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
         }
         if (call !== lastCall.current) return;
         setTranscript({ voice, text: heard, uncertain });
+        // Catégorie choisie pendant la transcription (audit m14) : l'analyse part de cette catégorie.
+        const latest = formRef.current;
+        if (changed.categoryId === undefined && latest.isManual('categoryId')) chosenCategory = latest.categoryId;
       }
       // Au plus 4 000 caractères, la limite du serveur (audit m8).
       const text = analysisText(description, heard);
@@ -217,9 +220,15 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
     if (voice && available && assistTranscription) void propose({ voice });
   };
 
-  /** Catégorie choisie à la main après une analyse : nouvelle proposition de destinataire. */
+  /**
+   * Catégorie choisie à la main après une analyse : nouvelle proposition de destinataire. Pendant l'analyse (audit
+   * m14), celle-ci est remplacée par une analyse dans cette catégorie ; pendant la transcription, l'analyse qui suit
+   * la prend en compte (voir `propose`).
+   */
   const onCategoryChange = (categoryId: string) => {
-    if (state.kind !== 'done' || !categoryId || categoryId === basis?.categoryId) return;
+    if (!categoryId) return;
+    const analysing = state.kind === 'analysing';
+    if (!analysing && (state.kind !== 'done' || categoryId === basis?.categoryId)) return;
     const chosen = formRef.current.categories.find((c) => c.id === categoryId);
     // Garde : rien n'est créé dans ce formulaire (renvoi vers Gardes), pas de nouvelle analyse.
     if (chosen?.circuit !== 'A_DIRECT' || chosen.kind === 'COVERAGE') return;

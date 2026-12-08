@@ -599,6 +599,64 @@ describe('Propositions automatiques : vocal, disponibilité et erreurs (T035)', 
     expect(calls.find((c) => c.url === '/api/requests')?.body).toMatchObject({ assistToken: 'jeton-2', priority: 'NORMAL' });
   });
 
+  // Audit QA du 2026-12-04, m14 (UX-A7) : « Refaire l'enregistrement » retirait la catégorie proposée, donc aussi le
+  // destinataire choisi à la main dans cette catégorie.
+  it('refaire le vocal garde le destinataire choisi à la main et sa catégorie ; la nouvelle analyse part de cette catégorie (m14)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const calls = setup(() => json(200, PEER_RESULT), { settings: { assistTranscription: true } });
+    await screen.findByRole('heading', { name: 'Nouvelle demande' });
+    await recordVoice(user);
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Enseignant destinataire' })).toHaveTextContent('Paul Martin'));
+    await user.click(screen.getByRole('combobox', { name: 'Enseignant destinataire' }));
+    await user.click(await screen.findByRole('option', { name: 'Léa Durand' }));
+
+    await user.click(screen.getByRole('button', { name: 'Refaire l’enregistrement' }));
+    expect(shown(screen.getByRole('combobox', { name: 'Catégorie' }))).toBe('Entre collègues');
+    expect(screen.getByRole('combobox', { name: 'Enseignant destinataire' })).toHaveTextContent('Léa Durand');
+
+    await recordVoice(user);
+    await waitFor(() => expect(suggestionCalls(calls)).toHaveLength(2));
+    expect(suggestionCalls(calls)[1]!.body).toEqual({ text: 'Transcription du vocal.', categoryId: 'cat-p' });
+    await analysisDone();
+    expect(screen.getByRole('combobox', { name: 'Enseignant destinataire' })).toHaveTextContent('Léa Durand');
+  });
+
+  // m14 (UX-A8) : une catégorie choisie pendant l'analyse était gardée, mais l'analyse en cours l'ignorait.
+  it('catégorie choisie pendant la transcription : l’analyse part de cette catégorie (m14)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let heard!: (r: Response) => void;
+    const calls = setup(() => json(200, PEER_RESULT), {
+      settings: { assistTranscription: true },
+      onTranscribe: () => new Promise<Response>((r) => (heard = r)),
+    });
+    await screen.findByRole('heading', { name: 'Nouvelle demande' });
+    await recordVoice(user);
+    expect(await screen.findByText('Transcription du message vocal…')).toBeInTheDocument();
+    await chooseCategory('Entre collègues', user);
+
+    heard(json(200, { text: 'Copies du contrôle pour Paul Martin.' }));
+    await waitFor(() => expect(suggestionCalls(calls)).toHaveLength(1));
+    expect(suggestionCalls(calls)[0]!.body).toEqual({ text: 'Copies du contrôle pour Paul Martin.', categoryId: 'cat-p' });
+    expect(calls.filter((c) => c.url === '/api/assist/transcriptions')).toHaveLength(1);
+  });
+
+  it('catégorie choisie pendant l’analyse : l’analyse en cours est remplacée par une analyse dans cette catégorie (m14)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const pending: Array<(r: Response) => void> = [];
+    const calls = setup(() => new Promise<Response>((r) => pending.push(r)), { settings: { assistTranscription: true } });
+    await screen.findByRole('heading', { name: 'Nouvelle demande' });
+    await recordVoice(user);
+    expect(await screen.findByText('Recherche de propositions…')).toBeInTheDocument();
+    await chooseCategory('Entre collègues', user);
+
+    await waitFor(() => expect(suggestionCalls(calls)).toHaveLength(2));
+    expect(suggestionCalls(calls)[0]!.signal?.aborted).toBe(true);
+    expect(suggestionCalls(calls)[1]!.body).toEqual({ text: 'Transcription du vocal.', categoryId: 'cat-p' });
+    expect(calls.filter((c) => c.url === '/api/assist/transcriptions')).toHaveLength(1);
+    pending[1]!(json(200, PEER_RESULT));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Enseignant destinataire' })).toHaveTextContent('Paul Martin'));
+  });
+
   it('la réponse tardive de l’ancien vocal est ignorée', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const pending: Array<(r: Response) => void> = [];
