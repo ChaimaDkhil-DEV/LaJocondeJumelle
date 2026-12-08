@@ -410,6 +410,43 @@ describe('Écran d’enregistrement vocal', () => {
       expect(outbox.size).toBe(0);
     });
 
+    it.each([
+      [429, 'RATE_LIMITED', 'Trop de demandes. Réessayez dans un instant.'],
+      [401, 'UNAUTHENTICATED', 'Session expirée.'],
+      [408, 'REQUEST_TIMEOUT', 'Délai dépassé.'],
+    ])('erreur passagère %i : « Réessayer » visible, message gardé dans la boîte d’envoi (même clientId)', async (status, code, message) => {
+      const { calls, router } = await opened('/vocal/surveillance', {
+        requestResponses: [() => apiError(status, code, message), () => json(201, { id: 'r5' })],
+      });
+      await advance(5_000);
+      const u = user();
+
+      await u.click(screen.getByRole('button', { name: 'Envoyer' }));
+
+      expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeVisible();
+      expect(screen.getByRole('alert')).toHaveTextContent(/boîte d’envoi/);
+      expect(outbox.size).toBe(1);
+      const [clientId] = [...outbox.keys()];
+      expect(clientId).toBe(calls.requests[0].clientId);
+
+      await u.click(screen.getByRole('button', { name: 'Réessayer' }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/demandes/r5'));
+      expect(calls.requests[1].clientId).toBe(clientId);
+      expect(outbox.size).toBe(0);
+    });
+
+    it('refus définitif (403) : pas de « Réessayer », rien dans la boîte d’envoi', async () => {
+      await opened('/vocal/surveillance', { requestResponses: [() => apiError(403, 'FORBIDDEN', 'Accès refusé.')] });
+      await advance(5_000);
+
+      await user().click(screen.getByRole('button', { name: 'Envoyer' }));
+
+      expect(await screen.findByRole('alert')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull();
+      expect(outbox.size).toBe(0);
+    });
+
     it('aucun agent dans la catégorie (422) : message clair, pas de « Réessayer », rien dans la boîte d’envoi', async () => {
       const { calls } = await opened('/vocal/surveillance', {
         requestResponses: [() => apiError(422, 'NO_CATEGORY_MEMBERS', 'Aucun agent dans cette catégorie.')],

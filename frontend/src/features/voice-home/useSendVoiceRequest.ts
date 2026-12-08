@@ -22,6 +22,16 @@ interface Meta {
   durationSeconds: number;
 }
 
+/**
+ * Un message vocal ne se perd jamais pour une raison passagère (R14). On reprend le classement de la boîte d'envoi
+ * (réseau, 5xx : `isRetryableError`) et on y ajoute session expirée (401), délai dépassé (408) et limite de débit
+ * (429), qui réussiront après une reconnexion ou un instant. Tout autre refus du serveur est définitif.
+ */
+function isTransientError(error: unknown): boolean {
+  if (isRetryableError(error)) return true;
+  return error instanceof ApiError && (error.status === 401 || error.status === 408 || error.status === 429);
+}
+
 /** Message d'un refus définitif du serveur (4xx), en clair pour la personne qui enregistre. */
 function rejectionMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -42,8 +52,8 @@ function rejectionMessage(error: unknown): string {
  * donne le titre, la priorité normale et les destinataires), puis ouvre la demande.
  *
  * - Un seul `clientId` par écran : « Réessayer » ne peut pas créer de doublon (envoi idempotent).
- * - Échec passager (réseau, 5xx) : le message est conservé dans la boîte d'envoi de l'accueil, sous ce même `clientId`.
- * - Refus du serveur (4xx, ex. catégorie sans agent) : rien n'est conservé, ça ne pourrait jamais aboutir.
+ * - Échec passager (réseau, 5xx, 401, 408, 429) : le message est conservé dans la boîte d'envoi de l'accueil, sous ce même `clientId`.
+ * - Refus définitif du serveur (ex. 422 catégorie sans agent, 400 de validation) : rien n'est conservé, ça ne pourrait jamais aboutir.
  */
 export function useSendVoiceRequest() {
   const navigate = useNavigate();
@@ -83,7 +93,7 @@ export function useSendVoiceRequest() {
       }
       return { requestId: created.id };
     } catch (error) {
-      const retryable = isRetryableError(error);
+      const retryable = isTransientError(error);
       let message: string;
       if (retryable) {
         const kept = await saveToOutbox({
@@ -98,8 +108,8 @@ export function useSendVoiceRequest() {
         );
         await queryClient.invalidateQueries({ queryKey: OUTBOX_KEY });
         message = kept
-          ? t('Votre message n’a pas pu être envoyé (connexion impossible). Il est conservé dans la boîte d’envoi de l’accueil : vous pourrez le renvoyer plus tard.')
-          : t('Votre message n’a pas pu être envoyé (connexion impossible). Réessayez.');
+          ? t('Votre message n’a pas pu être envoyé pour le moment. Il est conservé dans la boîte d’envoi de l’accueil : vous pourrez le renvoyer plus tard.')
+          : t('Votre message n’a pas pu être envoyé pour le moment. Réessayez.');
       } else {
         message = rejectionMessage(error);
       }

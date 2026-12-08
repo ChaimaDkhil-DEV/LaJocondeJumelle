@@ -52,7 +52,7 @@ export const home: Record<string, string> = {
     'Nobody is available in this category right now. Your message was not sent.',
   'Le message vocal a été refusé (trop long ou illisible). Il n’a pas été envoyé.':
     'The voice message was refused (too long or unreadable). It was not sent.',
-  'Votre message n’a pas pu être envoyé (connexion impossible). Il est conservé dans la boîte d’envoi de l’accueil : vous pourrez le renvoyer plus tard.':
-    'Your message could not be sent (no connection). It is kept in the outbox on the home page: you can send it again later.',
-  'Votre message n’a pas pu être envoyé (connexion impossible). Réessayez.': 'Your message could not be sent (no connection). Try again.',
+  'Votre message n’a pas pu être envoyé pour le moment. Il est conservé dans la boîte d’envoi de l’accueil : vous pourrez le renvoyer plus tard.':
+    'Your message could not be sent for now. It is kept in the outbox on the home page: you can send it again later.',
+  'Votre message n’a pas pu être envoyé pour le moment. Réessayez.': 'Your message could not be sent for now. Try again.',
 };
