@@ -245,4 +245,17 @@ describe('Demande diffusée — création (D1, D6)', () => {
       expect(blank.status).toBe(400);
     });
   });
+
+  it('la priorité d’une demande diffusée ne se change pas (D1 : NORMAL) : 403, rien n’est écrit', async () => {
+    const res = await sendVoice();
+    expect(res.status).toBe(201);
+    expect(res.body.allowedActions).not.toContain('CHANGE_PRIORITY');
+    const patch = await api()
+      .patch(`/api/requests/${res.body.id}/priority`)
+      .set('Cookie', cookies.enseignante)
+      .set('Origin', TEST_ORIGIN)
+      .send({ priority: 'URGENT', version: res.body.version });
+    expect(patch.status).toBe(403);
+    await expect(prisma.request.findUniqueOrThrow({ where: { id: res.body.id } })).resolves.toMatchObject({ priority: 'NORMAL', version: res.body.version });
+  });
 });

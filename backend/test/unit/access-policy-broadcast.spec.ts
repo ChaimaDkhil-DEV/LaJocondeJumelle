@@ -210,3 +210,22 @@ describe('visibleRequestsWhere — diffusion', () => {
     expect(where).not.toContain('VIA_ADMIN');
   });
 });
+
+describe('priorité d’une demande diffusée (D1 : toujours NORMAL)', () => {
+  it('l’enseignante ne change pas la priorité de sa demande diffusée envoyée : seule l’annulation reste', () => {
+    expect(allowedActions(enseignante, sentUnassigned, surveillance)).toEqual(['CANCEL']);
+  });
+
+  it('aucun administrateur ne la change, même si la catégorie est passée en « via l’administration »', () => {
+    const viaAdmin: PolicyCategory = { ...surveillance, routingMode: 'VIA_ADMIN' };
+    for (const who of [superadmin, responsable]) {
+      for (const req of [sentUnassigned, accepted]) expect(allowedActions(who, req, viaAdmin)).not.toContain('CHANGE_PRIORITY');
+    }
+  });
+
+  it('inchangé pour une demande non diffusée (régression)', () => {
+    const direct: PolicyCategory = { ...surveillance, routingMode: 'DIRECT' };
+    const legacy = request('SENT', { rules: { ...broadcastRules, broadcast: undefined }, assigneeId: 'membre-a' });
+    expect(allowedActions(enseignante, legacy, direct)).toContain('CHANGE_PRIORITY');
+  });
+});

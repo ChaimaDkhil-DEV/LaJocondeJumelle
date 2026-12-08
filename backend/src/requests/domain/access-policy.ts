@@ -169,16 +169,19 @@ export function allowedActions(user: PolicyUser, req: PolicyRequest, category: P
     (action) => action !== 'REASSIGN' || (user.permissions.has('REQUEST_REASSIGN') && administrationActs(category)),
   );
 
+  // Demande diffusée (022, D1) : priorité toujours NORMAL, personne ne la change (PATCH /priority suit allowedActions).
   const ownPriority =
     actors.includes('REQUESTER') &&
     user.permissions.has('PRIORITY_CHANGE_OWN') &&
-    OWN_PRIORITY_STATUSES.includes(req.status);
+    OWN_PRIORITY_STATUSES.includes(req.status) &&
+    !isBroadcast(req);
   const managedPriority =
     actors.includes('MANAGER') &&
     administrationActs(category) &&
     user.permissions.has('PRIORITY_CHANGE_MANAGED') &&
     !isReadOnlyStatus(req.status) &&
-    req.status !== 'DRAFT';
+    req.status !== 'DRAFT' &&
+    !isBroadcast(req);
   if (ownPriority || managedPriority) actions.push('CHANGE_PRIORITY');
 
   return actions;
