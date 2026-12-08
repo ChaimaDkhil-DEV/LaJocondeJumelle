@@ -357,6 +357,18 @@ describe('En-tête compact de l’accueil vocal (téléphone)', () => {
     expect(logo?.getAttribute('src')).toContain('logo-jg.png');
   });
 
+  it('maquette : QR puis cloche à droite, alignés sur la marge des cartes (16 px), et non collés au bord', async () => {
+    renderApp('/');
+    await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' });
+    const style = getComputedStyle(header());
+    // Même marge que le contenu de la page (px: 2 de AppLayout), comme les cartes et les boutons de la maquette.
+    expect(style.paddingLeft).toBe('16px');
+    expect(style.paddingRight).toBe('16px');
+    const buttons = within(header()).getAllByRole('button');
+    expect(buttons.at(-2)?.getAttribute('aria-label') ?? buttons.at(-2)?.textContent).toMatch(/Scanner un QR code/);
+    expect(buttons.at(-1)?.getAttribute('aria-label') ?? buttons.at(-1)?.textContent).toMatch(/Notifications/);
+  });
+
   it('la déconnexion reste accessible dans le menu', async () => {
     renderApp('/');
     await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' });

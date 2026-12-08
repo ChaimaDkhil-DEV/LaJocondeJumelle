@@ -448,7 +448,8 @@ export function AppLayout() {
                   alignItems: 'center',
                   gap: 1,
                   minHeight: 72,
-                  px: 1,
+                  // Maquette : le QR et la cloche s'alignent sur la marge des cartes de la page (px: 2 du contenu).
+                  px: 2,
                   // Couleurs fixes de la maquette : l'en-tête reste clair et lisible même avec un thème sombre.
                   bgcolor: voiceHome.surface,
                   boxShadow: `0 1px 0 ${voiceHome.divider}`,
