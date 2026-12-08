@@ -31,11 +31,15 @@ export class CreateRequestDto {
   @IsUUID()
   clientId!: string;
 
-  @Transform(trim)
+  /**
+   * Obligatoire hors catégorie diffusée (vérifié par le service, même message) ; une demande diffusée
+   * reçoit toujours un titre générique côté serveur (022, D1).
+   */
+  @IsOptional()
+  @Transform(trimOrUndefined)
   @IsString()
-  @MinLength(1, { message: 'Le titre est obligatoire.' })
   @MaxLength(120, { message: 'Le titre ne doit pas dépasser 120 caractères.' })
-  title!: string;
+  title?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)

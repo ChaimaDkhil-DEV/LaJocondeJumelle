@@ -110,6 +110,23 @@ export class RequestPolicyLoader {
     });
   }
 
+  /**
+   * Membres actifs d'une catégorie diffusée (022, D1), demandeur exclu : ceux qui reçoivent la demande
+   * (notification, temps réel) et qui peuvent la prendre. Jamais le demandeur, même s'il est destinataire.
+   */
+  async broadcastMemberIds(
+    categoryId: string,
+    requesterId: string,
+    client: Pick<Prisma.TransactionClient, 'user'> = this.prisma,
+  ): Promise<string[]> {
+    const members = await client.user.findMany({
+      where: { active: true, id: { not: requesterId }, recipientOf: { some: { categoryId } } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    return members.map((m) => m.id);
+  }
+
   /** Construit l'instantané des règles à partir de la catégorie et de la priorité choisies. */
   async rulesSnapshot(category: Category, priority: Request['priority']): Promise<RequestRulesSnapshot> {
     return {

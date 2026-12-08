@@ -373,7 +373,12 @@ export class RequestTransitionsService {
       });
     }
     // Les lecteurs de la demande rafraîchissent liste et détail (contracts/realtime-events.md).
-    this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...informedManagers(after, category)], {
+    // Envoi d'une demande diffusée : les membres la voient arriver (022, D6).
+    const members =
+      readRulesSnapshot(after).broadcast === true && result.steps[0].action === 'SUBMIT'
+        ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId)
+        : [];
+    this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...informedManagers(after, category), ...members], {
       requestId: after.id,
       status: after.status,
       version: after.version,
@@ -448,7 +453,11 @@ export class RequestTransitionsService {
     // pour une demande diffusée, D5).
     const managers = after.adminOwnerId ? [after.adminOwnerId] : informedManagers(after, category);
     const created: Notification[] = [];
-    for (const { users, type } of transitionNotifications(result, before, after, managers)) {
+    // Demande diffusée envoyée (022, D6) : chaque membre actif de la catégorie, sauf le demandeur.
+    const broadcast = readRulesSnapshot(after).broadcast === true;
+    const members =
+      broadcast && result.steps[0].action === 'SUBMIT' ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId, tx) : [];
+    for (const { users, type } of transitionNotifications(result, before, { ...after, broadcast }, managers, members)) {
       created.push(...(await this.notifications.notifyInTx(tx, users, actorId, { type, requestId: after.id, priority: after.priority })));
     }
     return created;

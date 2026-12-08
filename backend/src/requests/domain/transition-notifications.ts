@@ -14,16 +14,22 @@ export interface NotificationTarget {
 export function transitionNotifications(
   result: Pick<Extract<TransitionResult, { ok: true }>, 'steps' | 'to'>,
   before: Pick<Request, 'assigneeId'>,
-  after: { requesterId: string; assigneeId: string | null; priority: Priority; status?: RequestStatus },
+  after: { requesterId: string; assigneeId: string | null; priority: Priority; status?: RequestStatus; broadcast?: boolean },
   managers: readonly string[],
+  /** Membres actifs d'une catégorie diffusée, demandeur exclu (022, D6). */
+  members: readonly string[] = [],
 ): NotificationTarget[] {
   const urgent = after.priority === 'URGENT';
 
   switch (result.steps[0].action) {
     case 'SUBMIT':
+      // Demande diffusée : chaque membre, quelle que soit la priorité ; aucun administrateur (D5).
+      if (after.broadcast === true) return [{ users: [...members], type: 'VOICE_REQUEST_NEW' }];
       return result.to === 'SENT'
         ? [{ users: [after.assigneeId], type: urgent ? 'URGENT' : 'REQUEST_NEW' }]
         : [{ users: [...managers], type: urgent ? 'URGENT' : 'REQUEST_NEW' }];
+    case 'TAKE':
+      return [{ users: [after.requesterId], type: 'VOICE_REQUEST_TAKEN' }];
     case 'APPROVE':
     case 'REASSIGN':
       return [
