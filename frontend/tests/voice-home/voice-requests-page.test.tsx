@@ -79,16 +79,16 @@ function summary(id: string, over: Partial<RequestSummary> = {}): RequestSummary
   } as RequestSummary;
 }
 
-/** Du plus récent au plus ancien, comme le serveur. */
+/** Du plus récent au plus ancien, comme le serveur. Une demande prise est close dès sa prise (R18). */
 const TAKEN_BY_OTHER = summary('a1', {
-  status: 'ACCEPTED',
+  status: 'CLOSED',
   createdAt: '2026-12-08T09:30:00.000Z',
   assignee: { id: 'u-other', displayName: 'Mme Martin' },
   takenAt: '2026-12-08T09:33:00.000Z',
 } as Partial<RequestSummary>);
 const SENT_OLD = summary('a2', { createdAt: '2026-12-08T09:10:00.000Z' });
 const TAKEN_BY_ME = summary('a3', {
-  status: 'ACCEPTED',
+  status: 'CLOSED',
   createdAt: '2026-12-08T09:05:00.000Z',
   assignee: { id: 'u-me', displayName: 'M. Dubois' },
   takenAt: '2026-12-08T09:06:00.000Z',

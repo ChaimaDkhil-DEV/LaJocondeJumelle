@@ -33,11 +33,16 @@ export function broadcastScreen(detail: RequestDetail, me: Me): BroadcastScreen 
   return null;
 }
 
-/** Statuts après lesquels la demande n'est plus « prise en charge » : elle porte son statut. */
-export const ENDED: ReadonlySet<RequestStatus> = new Set(['CANCELLED', 'REJECTED', 'CLOSED']);
+/**
+ * Statuts d'une demande diffusée « prise en charge » : « Clôturée » (la prise la clôt, R18) et, pour les demandes prises
+ * avant R18, « Acceptée » / « En cours ». Ailleurs (annulée, refusée, terminée, à corriger…), la demande porte son statut.
+ */
+const TAKEN: ReadonlySet<RequestStatus> = new Set(['ACCEPTED', 'IN_PROGRESS', 'CLOSED']);
 
-/** « Ma demande » : « Prise en charge » tant que le preneur la traite ; ensuite (terminée, à corriger, clôturée…), son statut réel. */
-const IN_HANDS: ReadonlySet<RequestStatus> = new Set(['ACCEPTED', 'IN_PROGRESS']);
+/** Un preneur, et la demande est prise en charge : « Prise en charge » plutôt que son statut. */
+export function isTaken(request: { status: RequestStatus; assignee: unknown }): boolean {
+  return request.assignee !== null && TAKEN.has(request.status);
+}
 
 const cardSx = { bgcolor: 'background.paper', color: 'text.primary', border: 1, borderColor: 'divider', borderRadius: '20px', p: 2.5, display: 'grid', gap: 1.5 } as const;
 
@@ -140,11 +145,10 @@ function Replies({ detail, me }: { detail: RequestDetail; me: Me }) {
 function RequesterScreen({ detail, me }: { detail: RequestDetail; me: Me }) {
   const navigate = useNavigate();
   const agent = detail.assignee;
-  const taken = agent !== null && IN_HANDS.has(detail.status);
   return (
     <>
       <Title>{t('Ma demande')}</Title>
-      {taken ? (
+      {agent && isTaken(detail) ? (
         <Box
           component="section"
           aria-label={t('État de la demande')}
@@ -224,7 +228,7 @@ function SummaryScreen({ detail }: { detail: RequestDetail }) {
           {detail.requester.displayName}
         </Typography>
         <Muted>{t('{category} · {time}', { category: detail.category.name, time: formatTime(detail.createdAt) })}</Muted>
-        {agent && !ENDED.has(detail.status) ? (
+        {agent && isTaken(detail) ? (
           <StatusChip tone="taken">
             {takenLine(agent.displayName, at)}
           </StatusChip>

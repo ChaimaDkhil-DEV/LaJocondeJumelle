@@ -248,16 +248,25 @@ describe('aucun acteur MANAGER sur une demande diffusée (M7)', () => {
   });
 });
 
-describe('clôture par l’enseignante d’une demande diffusée prise (R17)', () => {
-  it('REQUESTER : « Clôturer » dès la prise, en « Acceptée » comme en « En cours »', () => {
-    expect(allowedActions(enseignante, accepted, surveillance)).toEqual(['CLOSE']);
-    expect(allowedActions(enseignante, request('IN_PROGRESS', { assigneeId: 'membre-a' }), surveillance)).toEqual(['CLOSE']);
-    // Le preneur garde ses actions habituelles, sans « Clôturer ».
-    expect(allowedActions(membreA, accepted, surveillance)).toEqual(['START']);
+describe('demande diffusée close dès sa prise (R18)', () => {
+  const closed = request('CLOSED', { assigneeId: 'membre-a' });
+
+  it('ni l’enseignante, ni le preneur, ni le super administrateur n’ont d’action ; personne n’écrit dans le fil', () => {
+    for (const who of [enseignante, membreA, membreB, superadmin]) {
+      expect(allowedActions(who, closed, surveillance)).toEqual([]);
+      expect(canWriteInThread(who, closed, surveillance)).toBe(false);
+    }
   });
 
-  it('AUTO : rien à faire pour l’enseignante, le système clôt', () => {
-    const autoAccepted = request('ACCEPTED', { assigneeId: 'membre-a', rules: { ...broadcastRules, closureMode: 'AUTO' } });
-    expect(allowedActions(enseignante, autoAccepted, surveillance)).toEqual([]);
+  it('les vues restent celles d’une demande prise : FULL pour l’enseignante et le preneur, SUMMARY pour les autres membres', () => {
+    expect(broadcastView(enseignante, closed, surveillance)).toBe('FULL');
+    expect(broadcastView(membreA, closed, surveillance)).toBe('FULL');
+    expect(broadcastView(membreB, closed, surveillance)).toBe('SUMMARY');
+    expect(broadcastView(superadmin, closed, surveillance)).toBe('SUMMARY');
+  });
+
+  it('plus de « Clôturer » pour l’enseignante sur une ancienne demande diffusée « Acceptée » (R17 retirée)', () => {
+    expect(allowedActions(enseignante, accepted, surveillance)).toEqual([]);
+    expect(allowedActions(enseignante, request('IN_PROGRESS', { assigneeId: 'membre-a' }), surveillance)).toEqual([]);
   });
 });

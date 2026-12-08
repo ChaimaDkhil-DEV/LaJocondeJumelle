@@ -112,12 +112,12 @@ function detail(over: Partial<RequestDetail> = {}): RequestDetail {
 
 /** Enseignante, demande envoyée, personne ne l'a prise : elle peut l'annuler (priorité figée à NORMAL, D1). */
 const REQUESTER_WAITING = detail({ allowedActions: ['CANCEL'] });
-/** Karim a répondu par vocal à 10:03 ; clôture automatique (AUTO) : rien à faire pour l'enseignante. */
+/** Karim a répondu par vocal à 10:03 : la prise clôt la demande (R18), rien à faire pour l'enseignante. */
 const REQUESTER_TAKEN = detail({
-  status: 'ACCEPTED',
+  status: 'CLOSED',
   assignee: KARIM,
   version: 2,
-  timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN },
+  timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN, closedAt: T_TAKEN },
   allowedActions: [],
 });
 /** Un membre voit la demande libre : il peut la prendre. */
@@ -125,12 +125,12 @@ const MEMBER_OPEN = detail({ allowedActions: ['TAKE'], canWriteInThread: true })
 /** Après la prise : les autres membres ne voient plus qu'un résumé. */
 const SUMMARY_TAKEN = detail({
   broadcastView: 'SUMMARY',
-  status: 'ACCEPTED',
+  status: 'CLOSED',
   assignee: KARIM,
   voice: null,
   hasVoice: false,
   version: 2,
-  timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN },
+  timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN, closedAt: T_TAKEN },
 });
 
 const KARIM_REPLY = {
@@ -286,12 +286,15 @@ describe('« Ma demande » (enseignante)', () => {
     expect(screen.queryByRole('button', { name: 'Annuler la demande' })).toBeNull();
   });
 
-  it('prise en charge : « Karim s’occupe de votre demande. », sa réponse, plus d’annulation', async () => {
+  it('prise en charge (close dès la prise, R18) : « Karim s’occupe de votre demande. », sa réponse, aucune action', async () => {
     setup({ me: TEACHER, details: [REQUESTER_TAKEN], messages: [KARIM_REPLY] });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Ma demande' })).toBeVisible();
     expect(screen.getByText('Prise en charge')).toBeVisible();
     expect(screen.getByText('Karim s’occupe de votre demande.')).toBeVisible();
+    // Le statut « Clôturée » n'est pas affiché : pour l'enseignante, la demande est prise en charge.
+    expect(screen.queryByText('Clôturée')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Annuler|Clôturer|Renvoyer|Valider|Changer|Accepter|Commencer/ })).toBeNull();
     expect(await screen.findByText('Réponse de Karim · 10:03')).toBeVisible();
     expect(screen.getByText('Message vocal · 0:04')).toBeVisible();
     expect(screen.getByText('Vous → Surveillance · 10:02')).toBeVisible();
@@ -320,29 +323,13 @@ describe('« Ma demande » (enseignante)', () => {
     expect(screen.queryByRole('button', { name: 'Changer la priorité' })).toBeNull();
   });
 
-  it('prise en charge, clôture par l’enseignante (R17) : « Clôturer » envoie CLOSE, la demande affiche « Clôturée »', async () => {
-    const closable = detail({ ...REQUESTER_TAKEN, allowedActions: ['CLOSE'] });
-    const closed = detail({ ...REQUESTER_TAKEN, status: 'CLOSED', allowedActions: [], version: 3 });
-    const { calls } = setup({ me: TEACHER, details: [closable, closed], messages: [KARIM_REPLY] });
-
-    expect(await screen.findByText('Karim s’occupe de votre demande.')).toBeVisible();
-    await u().click(await screen.findByRole('button', { name: 'Clôturer' }));
-    await waitFor(() => expect(calls.actions).toEqual([{ action: 'CLOSE', version: 2 }]));
-    expect(await screen.findByText('Clôturée')).toBeVisible();
-    expect(screen.queryByText('Prise en charge')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Clôturer' })).toBeNull();
-  });
-
-  it('« En cours » chez le preneur : toujours « Prise en charge »', async () => {
+  it('ancienne demande « En cours » chez le preneur : toujours « Prise en charge »', async () => {
     setup({ me: TEACHER, details: [detail({ ...REQUESTER_TAKEN, status: 'IN_PROGRESS', allowedActions: [] })], messages: [KARIM_REPLY] });
     expect(await screen.findByText('Karim s’occupe de votre demande.')).toBeVisible();
     expect(screen.getByText('Prise en charge')).toBeVisible();
   });
 
-  it.each([
-    ['CLOSED', 'Clôturée'],
-    ['TO_CORRECT', 'À corriger'],
-  ] as const)('statut réel après la prise (%s → « %s »), jamais « Prise en charge »', async (status, label) => {
+  it.each([['TO_CORRECT', 'À corriger']] as const)('statut réel d’une ancienne demande (%s → « %s »), jamais « Prise en charge »', async (status, label) => {
     setup({ me: TEACHER, details: [detail({ ...REQUESTER_TAKEN, status, allowedActions: [] })], messages: [KARIM_REPLY] });
     expect(await screen.findByText(label)).toBeVisible();
     expect(screen.queryByText('Prise en charge')).toBeNull();
@@ -488,20 +475,25 @@ describe('Répondre en vocal', () => {
     await waitFor(() => expect(FakeMediaRecorder.instances[0].state).toBe('inactive'));
   });
 
-  it('succès : la demande est à moi, la fiche habituelle (fil) remplace « Nouvelle demande »', async () => {
+  it('succès : la demande est à moi et close (R18), la fiche habituelle en consultation remplace « Nouvelle demande »', async () => {
     const mine = detail({
-      status: 'ACCEPTED',
+      status: 'CLOSED',
       assignee: { id: 'u2', displayName: 'Léa' },
-      allowedActions: ['START'],
-      canWriteInThread: true,
+      allowedActions: [],
+      canWriteInThread: false,
       version: 2,
+      timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN, closedAt: T_TAKEN },
     });
     setup({ me: MEMBER, details: [MEMBER_OPEN, mine], replies: [() => json(201, mine)] });
 
     await replyByVoice();
 
-    expect(await screen.findByLabelText('Votre message')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Message vocal — Surveillance' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Nouvelle demande' })).toBeNull();
+    expect(screen.getByText('Demande terminée, consultation uniquement.')).toBeVisible();
+    // Rien que le serveur refuserait : ni action, ni envoi dans le fil.
+    expect(await screen.findByLabelText('Votre message')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Commencer|Terminer|Clôturer|Annuler la demande|Accepter/ })).toBeNull();
   });
 
   it('409 REQUEST_ALREADY_TAKEN : « Déjà prise en charge par Karim à 10:03 », plus de bouton, demande relue', async () => {
@@ -608,7 +600,7 @@ describe('Répondre en vocal', () => {
 
 describe('Choix de la vue', () => {
   it('le membre qui a pris la demande (FULL, sans « TAKE ») garde la fiche habituelle avec son fil', async () => {
-    const mine = detail({ status: 'ACCEPTED', assignee: { id: 'u2', displayName: 'Léa' }, allowedActions: ['START'], canWriteInThread: true });
+    const mine = detail({ status: 'CLOSED', assignee: { id: 'u2', displayName: 'Léa' }, allowedActions: [], canWriteInThread: false });
     setup({ me: MEMBER, details: [mine] });
 
     expect(await screen.findByRole('heading', { name: 'Message vocal — Surveillance' })).toBeVisible();

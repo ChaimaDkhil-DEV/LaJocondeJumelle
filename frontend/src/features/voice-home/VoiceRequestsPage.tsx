@@ -12,7 +12,7 @@ import { useCurrentUser } from '../auth/useCurrentUser';
 import { PushInviteCard } from '../push/PushInviteCard';
 import { useBroadcastRequestList } from '../requests/api';
 import type { RequestSummary } from '../requests/types';
-import { ENDED, StatusChip, takenLine } from './BroadcastRequestView';
+import { isTaken, StatusChip, takenLine } from './BroadcastRequestView';
 
 /**
  * Non prises d'abord (celles qu'un membre peut encore prendre), puis les autres ; chaque groupe garde l'ordre du
@@ -27,7 +27,7 @@ const linkSx = { minHeight: 44, justifySelf: 'start', borderRadius: '14px', text
 
 function RequestCard({ request, meId }: { request: RequestSummary; meId: string | undefined }) {
   const agent = request.assignee;
-  const taken = agent !== null && !ENDED.has(request.status);
+  const taken = agent !== null && isTaken(request);
   const mine = taken && agent.id === meId;
   const open = request.status === 'SENT' && agent === null;
   return (

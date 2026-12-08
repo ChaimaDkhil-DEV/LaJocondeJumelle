@@ -188,14 +188,12 @@ export class RequestTransitionsService {
     await this.commit(request, category, result, user.id, now, input.proofFileIds ?? [], assigneeSource, audited, takes);
   }
 
-  /**
-   * Transition déclenchée par le système (job planifié), à l'instant `now` du passage du job. Renvoie false si elle
-   * n'est pas applicable.
-   */
-  async performSystem(requestId: string, action: RequestAction, now = new Date()): Promise<boolean> {
+  /** Transition déclenchée par le système (job planifié). Renvoie false si elle n'est pas applicable. */
+  async performSystem(requestId: string, action: RequestAction): Promise<boolean> {
     const request = await this.prisma.request.findUnique({ where: { id: requestId } });
     const category = request && (await this.policies.category(request.categoryId));
     if (!request || !category) return false;
+    const now = new Date();
     const result = applyAction(toPolicyRequest(request), action, { actors: ['SYSTEM'], now });
     if (!result.ok) return false;
     try {
@@ -375,7 +373,7 @@ export class RequestTransitionsService {
       });
     }
     // Les lecteurs de la demande rafraîchissent liste et détail (contracts/realtime-events.md).
-    // Demande diffusée : chaque membre la voit arriver (D6), puis changer d'état (annulée, clôturée…).
+    // Demande diffusée : chaque membre la voit arriver (D6), puis changer d'état (annulation…).
     const members =
       readRulesSnapshot(after).broadcast === true ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId) : [];
     this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...informedManagers(after, category), ...members], {

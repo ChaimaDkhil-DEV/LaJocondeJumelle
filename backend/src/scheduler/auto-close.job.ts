@@ -3,14 +3,12 @@ import { Interval } from '@nestjs/schedule';
 import { PrismaService } from '../common/prisma.service';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG } from '../config/config.module';
-import { BROADCAST } from '../requests/domain/visibility';
 import { RequestTransitionsService } from '../requests/request-transitions.service';
 import { JOB_INTERVAL_MS } from './job-interval';
 
 /**
  * Clôture automatique (T13, research R13) : les demandes « Terminée » dont le délai de grâce
- * est expiré passent « Clôturée » avec l'acteur SYSTEM. Demandes diffusées (022, R17, T20) : aussi
- * « Acceptée » et « En cours », l'échéance courant dès la prise. L'état est lu en base à chaque passage :
+ * est expiré passent « Clôturée » avec l'acteur SYSTEM. L'état est lu en base à chaque passage :
  * les échéances manquées pendant un arrêt sont rattrapées au redémarrage.
  */
 @Injectable()
@@ -40,18 +38,14 @@ export class AutoCloseJob {
   /** Un passage complet ; renvoie le nombre de demandes clôturées. */
   async runOnce(now = new Date()): Promise<number> {
     const due = await this.prisma.request.findMany({
-      where: {
-        kind: 'WORK',
-        autoCloseAt: { lte: now },
-        OR: [{ status: 'DONE' }, { status: { in: ['ACCEPTED', 'IN_PROGRESS'] }, ...BROADCAST }],
-      },
+      where: { kind: 'WORK', status: 'DONE', autoCloseAt: { lte: now } },
       select: { id: true },
       orderBy: { autoCloseAt: 'asc' },
       take: 200,
     });
     let closed = 0;
     for (const { id } of due) {
-      if (await this.transitions.performSystem(id, 'CLOSE', now)) closed += 1;
+      if (await this.transitions.performSystem(id, 'CLOSE')) closed += 1;
     }
     return closed;
   }
