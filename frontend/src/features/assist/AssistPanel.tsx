@@ -93,8 +93,13 @@ export function useAssist(form: RequestFormState, onToken: (token: string | null
 
   /** Reprend les propositions dans les champs vides ou déjà proposés ; un choix manuel reste. */
   function applyResult(suggestion: Suggestion | null): void {
-    if (!suggestion) return;
     const current = formRef.current;
+    // Aucune proposition fiable (audit m7) : celles de l'analyse précédente ne valent plus et n'ont plus de jeton ;
+    // elles sont retirées, les choix de l'utilisateur restent.
+    if (!suggestion) {
+      current.clearSuggested();
+      return;
+    }
     const values: SuggestedValues = {};
     // Changer de catégorie effacerait un destinataire choisi à la main : on ne le fait pas.
     const recipientManual = current.isManual('recipientId');

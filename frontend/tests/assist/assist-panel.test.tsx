@@ -387,6 +387,27 @@ describe('Propositions automatiques', () => {
     expect(screen.queryByText('Suggéré')).not.toBeInTheDocument();
   });
 
+  // Audit QA du 2026-12-04, m7 : une 2e analyse sans proposition gardait les valeurs et badges de la 1re, sans jeton
+  // (la demande envoyée n'avait donc pas d'historique pour ces valeurs « suggérées »).
+  it('nouvelle analyse sans proposition : les valeurs proposées avant sont retirées, les choix de l’utilisateur restent (m7)', async () => {
+    let n = 0;
+    setup(() => (++n === 1 ? json(200, RESULT) : json(200, { suggestion: null, sources: [], noGuideline: true, token: null })));
+    await describeNeed();
+    await userEvent.click(proposeButton());
+    await waitFor(() => expect(screen.getByLabelText('Titre')).toHaveValue('Photocopieuse du 1er en panne'));
+    expect(shown(screen.getByRole('combobox', { name: 'Catégorie' }))).toBe('Intervention technique');
+    // Priorité choisie à la main : elle n'est plus une proposition.
+    await userEvent.click(screen.getByRole('radio', { name: 'Normale' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Relancer l’analyse' }));
+    expect(await screen.findByText('Aucune suggestion fiable : remplissez les champs vous-même.')).toBeVisible();
+    expect(screen.getByLabelText('Titre')).toHaveValue('');
+    expect(shown(screen.getByRole('combobox', { name: 'Catégorie' }))).toBe('');
+    expect(screen.getByRole('radio', { name: 'Normale' })).toBeChecked();
+    expect(screen.queryByText('Suggéré')).not.toBeInTheDocument();
+    expect(screen.queryByText(SUGGESTED_HINT)).not.toBeInTheDocument();
+  });
+
   it('catégorie ou priorité non proposées : champs laissés vides, sans mise en évidence', async () => {
     setup(() => json(200, { ...RESULT, suggestion: { title: 'Besoin flou', missing: ['Plusieurs catégories sont possibles : choisissez-la.'] } }));
     await describeNeed('Il faudrait voir ça.');
