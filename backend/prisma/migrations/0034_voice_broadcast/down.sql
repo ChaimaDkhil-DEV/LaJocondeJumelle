@@ -11,7 +11,7 @@
 -- "broadcast" de l'instantané. Avant de lancer ce script, au choix :
 --   - repasser ces catégories en VIA_ADMIN plutôt qu'en DIRECT (exposition réduite, pas nulle : leurs admins de
 --     catégorie et le super administrateur les lisent alors en entier, vocal compris, et peuvent y agir) :
---       UPDATE "Category" SET "routingMode" = 'VIA_ADMIN' WHERE "routingMode"::text = 'BROADCAST';
+--       UPDATE "Category" SET "routingMode" = 'VIA_ADMIN', "circuit" = 'B_ADMIN_VALIDATION' WHERE "routingMode"::text = 'BROADCAST';
 --     (à la place du UPDATE … 'DIRECT' ci-dessus) ;
 --   - ou traiter d'abord ces demandes (clôture, anonymisation ou suppression selon la décision de l'établissement) :
 --       SELECT "id", "status" FROM "Request" WHERE "rulesSnapshot" @> '{"broadcast": true}';
