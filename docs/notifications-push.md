@@ -59,9 +59,10 @@ Replacing the three variables and restarting makes **every existing subscription
 
 ## What is pushed
 
-Only 16 notification types, in four categories each person can turn off: Urgent (urgent work request),
-Coverage, Unfilled coverage, Attendance. "Enseignant arrivé" (teacher arrived) is pushed only to the assigned
-supervisor. The full mapping is in the spec; everything else stays in the bell.
+Only 18 notification types, in five categories each person can turn off: Urgent (urgent work request),
+Coverage, Unfilled coverage, Attendance, and Voice requests (feature 022, see the exception below). "Enseignant
+arrivé" (teacher arrived) is pushed only to the assigned supervisor. The full mapping is in the spec; everything else
+stays in the bell.
 
 The content is limited to the type label and the class name (coverage) or the reference (work request): never a
 title, description, message or person's name.
@@ -77,9 +78,9 @@ register record below before turning the voice home on for teachers.
 
 | Item | Content |
 |---|---|
-| Purpose | Alert staff, on their devices, about the school's urgent events: urgent request, class coverage, unfilled coverage, attendance. |
+| Purpose | Alert staff, on their devices, about the school's urgent events: urgent request, class coverage, unfilled coverage, attendance; and, for the teacher voice home (feature 022), a teacher's voice request to a category and its takeover. |
 | Data subjects | Staff who turned push on for at least one device. |
-| Data | Per device: delivery address assigned by the browser's push service (pseudonymous identifier), subscription keys, linked account, device label (e.g. "iPhone · Safari"), creation, last successful delivery and last use dates. Per account: preferences (four categories, urgent sound). |
+| Data | Per device: delivery address assigned by the browser's push service (pseudonymous identifier), subscription keys, linked account, device label (e.g. "iPhone · Safari"), creation, last successful delivery and last use dates. Per account: preferences (five categories, including "Demandes vocales", urgent sound). |
 | Message content | Notification type and class name or request reference (voice requests, feature 022: also the category name, the display name of the teacher or of the agent, and the duration in seconds); end-to-end encrypted (Web Push protocol). |
 | Recipients | The browser vendors' push services (Google, Apple, Mozilla, Microsoft) receive the encrypted message and the metadata needed for delivery (delivery address, time, size, validity, server address). They cannot read the content. |
 | Retention | Until the device is removed, its session logs out, the password is changed or reset, the account is deactivated, the push service permanently refuses it, or after 90 days without use. Preferences follow the account. An undelivered message is dropped after 30 minutes. |

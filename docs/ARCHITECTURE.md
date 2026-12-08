@@ -1109,13 +1109,16 @@ it. Design documents: `specs/022-accueil-enseignant-vocal/` (contract: `contract
 - The flag is copied into `Request.rulesSnapshot.broadcast` at creation: a later change of the category does not change
   requests in progress. Everything below reads the snapshot, never the live category.
 - Submission (`RequestsService.create`): voice required (cap `min(120, voiceMaxSeconds)` s), no `recipientId`, title and
-  priority set by the server, `422 NO_CATEGORY_MEMBERS` if nobody else is a member. The request is `SENT` with no
-  assignee; each active member except the requester gets `VOICE_REQUEST_NEW`.
+  priority set by the server (`NORMAL`, never changeable afterwards: no `CHANGE_PRIORITY`), any `description` dropped,
+  `422 NO_CATEGORY_MEMBERS` if nobody else is a member. The request is `SENT` with no assignee; each active member
+  except the requester gets `VOICE_REQUEST_NEW`. Broadcast categories are never offered by the classic « Nouvelle
+  demande » form (`GET /api/categories`) nor by the assistant: they cannot be submitted with a recipient.
 - Rights (`requests/domain/access-policy.ts`): `isBroadcastMember` (active, current recipient, not the requester) and
   `broadcastView` give `FULL` (content, voice, thread) or `SUMMARY` (requester, category, times, taker; no audio, no
   thread). While the request is open every member is `FULL`; once taken, only the taker is. Audio
   (`GET /api/files/:id`) has its own check mirroring `FULL`. The read-only consultation of administrators on `DIRECT`
-  and `PEER` categories does not extend to broadcast ones.
+  and `PEER` categories does not extend to broadcast ones, and no administrator is ever a `MANAGER` actor on a broadcast
+  request, even if its category later moves to `VIA_ADMIN`.
 
 ### Atomic takeover
 
@@ -1127,7 +1130,24 @@ it gets `409 REQUEST_ALREADY_TAKEN` (taker and time in `details`), or `409 STATE
 instead. A resend of the winner's `clientId` is idempotent (`200`). No `version` condition, so an unrelated change
 (priority…) never rejects the first responder. After commit: `VOICE_REQUEST_TAKEN` to the teacher, `request:updated` to
 the teacher and all members, `message:new` to the teacher and the taker. The loser's uploaded file stays provisional and
-is removed by the orphan-files job.
+is removed by the orphan-files job. Every later transition of a broadcast request (cancel, close…) also sends
+`request:updated` to all members.
+
+### After the takeover: closure (decision R17)
+
+The category's closure rule applies from the takeover, not only from « Terminée » (broadcast requests only; every other
+request is unchanged):
+
+- `AUTO` (recommended, e.g. 24 h): `TAKE` sets `autoCloseAt = acceptedAt + autoCloseAfterMinutes`; « Commencer » keeps
+  it. `AutoCloseJob` closes, with actor `SYSTEM`, the `DONE` requests as before and the broadcast `ACCEPTED` /
+  `IN_PROGRESS` ones whose `autoCloseAt` has passed (state-machine transitions `T20-ACCEPTED`, `T20-IN_PROGRESS`,
+  `when: broadcast`). With a 0-minute delay the next job run closes it.
+- `REQUESTER`: the teacher can « Clôturer » as soon as the request is taken (same `T20` transitions, actor `REQUESTER`).
+- The taker keeps the usual « Commencer » / « Terminer »; « Terminée » then follows the existing path (new `autoCloseAt`
+  from the completion in `AUTO`, teacher closes in `REQUESTER`).
+- Closing clears the deadline (`currentStage`, `currentDueAt`, `overdueStage`): a closed broadcast request is never
+  overdue nor unassigned. « Ma demande » shows « Prise en charge » only while `ACCEPTED` / `IN_PROGRESS`, then the real
+  status.
 
 ### Notifications and push
 

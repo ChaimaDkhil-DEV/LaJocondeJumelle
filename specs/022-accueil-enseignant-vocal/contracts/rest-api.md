@@ -29,12 +29,16 @@ category is `BROADCAST`:
   unknown duration → `400 VALIDATION_ERROR` on `voiceFileId` (« Message vocal trop long (2 minutes au plus). »).
 - `recipientId` must be absent (`422 RECIPIENT_NOT_ALLOWED`); `asDraft` is refused (`400`, field `asDraft`).
 - `title` is optional and defaults to `Message vocal — <category>` (120 characters at most); `priority` is forced
-  to `NORMAL`.
+  to `NORMAL` and can never be changed afterwards (`CHANGE_PRIORITY` is never in `allowedActions`;
+  `PATCH /api/requests/:id/priority` → `403 FORBIDDEN`). A `description` is ignored (stored `null`).
 - No active member other than the requester → `422 NO_CATEGORY_MEMBERS`. A requester who is also a member is never
   notified of, nor allowed to take, their own request.
 - `201` with the `RequestDetail`, status `SENT`, no assignee. Resending the same `clientId` returns `200` with the
   existing request (unchanged). Every member receives a `VOICE_REQUEST_NEW` notification and a realtime
   `request:updated`.
+- Broadcast categories are not listed by `GET /api/categories` (the classic « Nouvelle demande » form) and are never
+  sent to nor proposed by the assistant (`/api/assist/*`): they are reached only through
+  `GET /api/categories/home-buttons`.
 
 ## `POST /api/requests/:id/reply-and-take`
 
@@ -55,6 +59,21 @@ reply message and the history events; not keyed on `version`.
 
 On success the requester receives `VOICE_REQUEST_TAKEN`; the requester and every member receive `request:updated`;
 the requester and the taker receive `message:new`.
+
+## After the takeover — closure (decision R17)
+
+The category's closure rule applies from the takeover (broadcast requests only):
+
+- `closureMode: 'AUTO'`: the takeover sets `autoCloseAt = acceptedAt + autoCloseAfterMinutes` (returned in
+  `RequestDetail.autoCloseAt`); « Commencer » keeps it. Once it has passed, the auto-close job closes the request from
+  `ACCEPTED` or `IN_PROGRESS` (`CLOSED`, actor system; `CLOSED` notification to the teacher and the taker).
+- `closureMode: 'REQUESTER'`: `CLOSE` is in the teacher's `allowedActions` as soon as the request is `ACCEPTED` or
+  `IN_PROGRESS`; `POST /api/requests/:id/actions { action: 'CLOSE', version }` → `200`, status `CLOSED`. Neither the
+  taker nor an administrator may close it.
+- The taker keeps `START` and `COMPLETE`; a `DONE` request then follows the usual closure path.
+- No administrator is a `MANAGER` actor on a broadcast request, even if its category later moves to `VIA_ADMIN`.
+- Every transition sends `request:updated` to the teacher, the taker and every member. A closed request has no deadline
+  and is never overdue.
 
 ## Reads
 
@@ -77,8 +96,11 @@ Broadcast requests only (key absent for the others): `'FULL'` or `'SUMMARY'`.
 | Requester | `FULL` | `FULL` |
 | Member who took it | — | `FULL` |
 | Other active member | `FULL` (read, listen, reply) | `SUMMARY` |
-| Super administrator | `SUMMARY` | `SUMMARY` |
+| Super administrator who is not a member of the category | `SUMMARY` | `SUMMARY` |
 | Administrator not a member, other accounts, inactive member | `404` | `404` |
+
+A super administrator who is an active member of the category is a member like any other: `FULL` before the takeover,
+then `FULL` if they took it, `SUMMARY` otherwise.
 
 `SUMMARY` carries requester, category, times, status and assignee only: `description` is `null`, `voice` is `null`,
 no thread, no attachment, `unreadCount` 0. The voice file itself (`GET /api/files/:id`) has its own check (same rule
