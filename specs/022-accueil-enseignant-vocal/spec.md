@@ -50,9 +50,11 @@ combinations (VIA_ADMIN + broadcast) to forbid one by one.
 `POST /api/requests/:id/reply-and-take` `{ voiceFileId, clientId }` (voice uploaded beforehand via `POST
 /api/files`). In one transaction:
 
-1. `UPDATE "Request" SET status='ACCEPTED', "assigneeId"=$me, "assignedAt"=now, "acceptedAt"=now,
-   version=version+1 … WHERE id=$id AND kind='WORK' AND status='SENT' AND "assigneeId" IS NULL` (category is
-   `BROADCAST`, caller is an active member and not the requester — checked before);
+1. `UPDATE "Request" SET status='CLOSED', "assigneeId"=$me, "assignedAt"=now, "acceptedAt"=now, "closedAt"=now,
+   version=version+1, deadline fields cleared … WHERE id=$id AND kind='WORK' AND status='SENT' AND "assigneeId" IS NULL`
+   (category is `BROADCAST`, caller is an active member and not the requester — checked before). State machine: `TAKE`
+   (`SENT → ACCEPTED`, actor member) then an immediate system `CLOSE` (`ACCEPTED → CLOSED`), both in this one write
+   (R18, decided by the user on 2026-12-08; it replaces the earlier « category closure rule » and R17);
 2. if 1 row: create the VOICE `Message` (same `clientId`), events, notification to the teacher; commit → `201`;
 3. if 0 rows: roll back; if the winner is the caller **and** a message with this `clientId` exists → `200` with
    that result (idempotent retry); else `409 REQUEST_ALREADY_TAKEN` with `{ takenBy: { displayName }, takenAt }`.
@@ -61,8 +63,10 @@ Not keyed on a client-sent `version` (an unrelated bump would reject the first r
 stays provisional and is removed by the orphan-files job (24 h). Under PostgreSQL READ COMMITTED the second
 concurrent `UPDATE` waits for the first commit, re-evaluates the `WHERE` and matches 0 rows.
 
-After takeover the request follows the category's existing closure rule (recommended configuration: `AUTO`,
-e.g. 24 h). With no answer, the teacher can cancel (existing `SENT → CANCELLED`); the existing takeover
+After takeover the request is closed (R18, decided by the user on 2026-12-08, replaces the earlier closure rule): the
+category's `closureMode` / `autoCloseAfterMinutes` are ignored for `BROADCAST`, `doneAt` stays empty (nothing was
+« Terminée »), nobody has an action left and the thread is read-only for the teacher and the taker. With no answer, the
+teacher can cancel (existing `SENT → CANCELLED`); the existing takeover
 deadline / super-admin « sans employé affecté » alert and dashboard counter apply (intended).
 
 « Agent non disponible » needs nothing: every member is notified; one who does not answer does nothing.
@@ -189,4 +193,5 @@ mode (stated at the top of the file). No `Setting` row is needed (default in cod
 
 VAPID keys (`PUSH_VAPID_*`), valid HTTPS, backup then `prisma migrate deploy` (service `migrate`), on the school
 server merge master into the production branch then `deploy/deploy.sh --no-pull`; create the three categories,
-choose their members, set their closure rule, then enable `teacherVoiceHomeEnabled`.
+choose their members (their closure rule has no effect: a voice request is closed at takeover, R18), then enable
+`teacherVoiceHomeEnabled`.

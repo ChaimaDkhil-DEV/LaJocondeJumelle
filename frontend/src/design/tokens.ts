@@ -153,6 +153,34 @@ export const homeActions = {
 } as const;
 
 /**
+ * Accueil vocal de l'enseignant (022, maquettes 1 à 6) : fond, texte et couleur de chaque bouton, identiques en clair
+ * et en sombre (écrans pleins). Blanc sur chaque bouton ≥ 4,5:1 ; `taken` (texte et bouton vert) sur `takenLight`
+ * ≥ 4,5:1 ; texte du bouton indisponible sur son fond ≥ 4,5:1 : tests/voice-home/voice-home.test.tsx.
+ */
+export const voiceHome = {
+  background: '#E8F0F8',
+  text: '#14213D',
+  /** Cartes et en-tête compact : blanc fixe, y compris avec un thème sombre. */
+  surface: '#FFFFFF',
+  /** Icônes de l'en-tête au survol. */
+  iconHover: '#DCE7F3',
+  /** Filet sous l'en-tête compact. */
+  divider: '#D3DCE8',
+  /** Texte secondaire (indication, « Bonjour ») sur le fond de page : ≥ 4,5:1. */
+  textSecondary: '#4A5568',
+  buttons: { ADMINISTRATION: '#0A12B8', SURVEILLANCE: '#A8420C', CLEANING: '#862A91' },
+  /** Demande prise en charge : vert foncé (texte, bouton « Répondre ») et son fond clair. */
+  taken: '#0F5132',
+  takenLight: '#DAEEE1',
+  /** Réponse vocale d'un membre (« Répondre en vocal » et son enregistreur) : blanc dessus ≥ 4,5:1. */
+  reply: '#17653D',
+  /** Bouton dont la catégorie n'est pas disponible : gris neutre, texte ≥ 4,5:1. */
+  disabled: { background: '#C9D3E0', text: '#2D3748' },
+  /** Anneau de focus clavier sur les boutons pleins. */
+  focusRing: '#14213D',
+} as const;
+
+/**
  * Tokens de couleur du thème courant. Repli sur le mode clair quand un composant est rendu hors du
  * ThemeProvider de l'application (tests de composants isolés) : aucune couleur n'est alors perdue.
  */

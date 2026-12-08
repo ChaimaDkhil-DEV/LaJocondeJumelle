@@ -71,6 +71,14 @@ export function useRequestList(scope: RequestScope, statuses: readonly string[] 
   });
 }
 
+/** Taille de page de « Demandes vocales » : le tri (non prises d'abord) se fait sur les pages chargées. */
+const BROADCAST_PAGE_SIZE = 50;
+
+/** Demandes diffusées visibles de l'utilisateur (022, GET /api/requests?broadcast=true), du plus récent au plus ancien. */
+export function useBroadcastRequestList() {
+  return useRequestList('all', [], '&broadcast=true', BROADCAST_PAGE_SIZE);
+}
+
 /** L'utilisateur a-t-il au moins un brouillon ? (onglet « Brouillons », spec 007) */
 export function useHasDrafts() {
   return useQuery({
@@ -117,7 +125,8 @@ export interface NewRequestInput {
   assistToken?: string;
 }
 
-async function uploadVoice(voice: VoiceInput): Promise<string> {
+/** Téléverse un vocal : provisoire jusqu'à la demande, au message ou à la prise en charge qui l'emploie. */
+export async function uploadVoice(voice: VoiceInput): Promise<string> {
   return (await uploadFile('VOICE', voice.blob, `message-vocal.${extensionFor(voice.mimeType)}`)).id;
 }
 
@@ -178,4 +187,12 @@ export function deleteDraft(id: string): Promise<void> {
 /** Erreur passagère (réseau, serveur) : l'envoi peut être conservé puis relancé. */
 export function isRetryableError(error: unknown): boolean {
   return error instanceof ApiError && (error.code === 'NETWORK_ERROR' || error.status === 0 || error.status >= 500);
+}
+
+/**
+ * Demande diffusée (022, D2) : la réponse vocale d'un membre la prend en charge, s'il est le premier. `clientId`
+ * rend le renvoi idempotent. 409 REQUEST_ALREADY_TAKEN : `details.takenBy` et `details.takenAt`.
+ */
+export function replyAndTake(id: string, body: { voiceFileId: string; clientId: string }): Promise<RequestDetail> {
+  return apiFetch<RequestDetail>(`/api/requests/${id}/reply-and-take`, { method: 'POST', body });
 }

@@ -361,6 +361,7 @@ describe('Authentification et sessions', () => {
         mustChangePassword: false,
         isTeacher: false,
         isSupervisor: false,
+        voiceRequestMember: false,
       });
       expect(res.headers['x-server-time']).toBeDefined();
     });

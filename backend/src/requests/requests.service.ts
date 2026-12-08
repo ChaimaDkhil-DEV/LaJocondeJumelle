@@ -17,7 +17,7 @@ import { allowedActions, broadcastView, canCreateInCategory, canPickRecipient, c
 import { applyAction, type TransitionResult } from './domain/request-state-machine';
 import { deadlineAfterPriorityChange, NO_DEADLINE, nextDeadlineState } from './domain/deadlines';
 import { TRACKING_GROUPS, TRACKING_GROUP_NAMES, type TrackingGroup } from './domain/tracking';
-import { visibleRequestsWhere } from './domain/visibility';
+import { BROADCAST, NOT_BROADCAST, visibleRequestsWhere } from './domain/visibility';
 import { RequestTransitionsService } from './request-transitions.service';
 import {
   informedManagers,
@@ -106,6 +106,8 @@ export class RequestsService {
     if (!broadcast && !dto.title) throw fieldError('title', 'Le titre est obligatoire.');
     const title = broadcast ? `Message vocal — ${category.name}`.slice(0, 120) : (dto.title as string);
     const priority = broadcast ? 'NORMAL' : dto.priority;
+    // Une demande diffusée n'est qu'un vocal (D1) : une description envoyée par l'API n'est pas conservée.
+    const description = broadcast ? null : (dto.description ?? null);
     const recipientId = await this.routedRecipient(user, category, dto.recipientId);
 
     const voice = dto.voiceFileId ? await this.ownProvisionalVoice(user, dto.voiceFileId) : null;
@@ -128,7 +130,7 @@ export class RequestsService {
           status: 'DRAFT',
           rules,
           hasVoice: voice !== null,
-          hasDescription: Boolean(dto.description),
+          hasDescription: Boolean(description),
           assigneeId: null,
           autoCloseAt: null,
         },
@@ -155,7 +157,7 @@ export class RequestsService {
             reference: formatReference(number, now),
             clientId: dto.clientId,
             title,
-            description: dto.description ?? null,
+            description,
             voiceFileId: voice?.id ?? null,
             categoryId: category.id,
             priority,
@@ -255,6 +257,7 @@ export class RequestsService {
       if (query.to.length === 10) end.setUTCDate(end.getUTCDate() + 1);
       conditions.push({ createdAt: query.to.length === 10 ? { lt: end } : { lte: end } });
     }
+    if (query.broadcast) conditions.push(query.broadcast === 'true' ? BROADCAST : NOT_BROADCAST);
     if (query.overdue) conditions.push({ overdueStage: query.overdue === 'true' ? { not: null } : null });
     if (query.q) conditions.push({ title: { contains: query.q, mode: 'insensitive' } });
     if (query.cursor) {

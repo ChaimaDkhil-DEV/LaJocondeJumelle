@@ -55,12 +55,19 @@ describe('machine à états — diffusion (022)', () => {
     expect(result).toEqual({ ok: false, code: 'RECIPIENT_NOT_ALLOWED' });
   });
 
-  it('member takes a SENT broadcast request', () => {
+  it('member takes a SENT broadcast request: it is closed at once (R18)', () => {
     const result = applyAction(request('SENT', { broadcast: true }), 'TAKE', { actors: ['MEMBER'], now: NOW, assigneeId: 'm1' });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.to).toBe('ACCEPTED');
+    expect(result.from).toBe('SENT');
+    expect(result.to).toBe('CLOSED');
     expect(result.assigneeId).toBe('m1');
+    expect(result.autoCloseAt).toBeNull();
+    // Prise (acceptation par le membre) puis clôture immédiate, comme la clôture automatique à 0 minute (T12).
+    expect(result.steps).toEqual([
+      { from: 'SENT', to: 'ACCEPTED', action: 'TAKE', actor: 'MEMBER' },
+      { from: 'ACCEPTED', to: 'CLOSED', action: 'CLOSE', actor: 'SYSTEM' },
+    ]);
   });
 
   it('TAKE without an assignee id is refused', () => {
@@ -80,5 +87,64 @@ describe('machine à états — diffusion (022)', () => {
 
   it('availableActions for MEMBER on a SENT broadcast request is TAKE', () => {
     expect(availableActions(request('SENT', { broadcast: true }), ['MEMBER'])).toEqual(['TAKE']);
+  });
+});
+
+/**
+ * Cycle de vie après la prise (022, décision R18, remplace R17) : la prise clôt la demande diffusée, quelle que soit la
+ * règle de clôture de sa catégorie (closureMode / autoCloseAfterMinutes ignorés). Plus de clôture depuis « Acceptée »
+ * ou « En cours ».
+ */
+describe('machine à états — une demande diffusée est close dès sa prise (R18)', () => {
+  const MINUTE = 60_000;
+
+  it.each([
+    ['AUTO, 24 h', { closureMode: 'AUTO', autoCloseAfterMinutes: 1440 }],
+    ['AUTO, 0 minute', { closureMode: 'AUTO', autoCloseAfterMinutes: 0 }],
+    ['REQUESTER', { closureMode: 'REQUESTER' }],
+  ] as const)('TAKE clôt la demande, sans échéance de clôture (%s)', (_label, mode) => {
+    const result = applyAction(request('SENT', { broadcast: true, ...mode }), 'TAKE', { actors: ['MEMBER'], now: NOW, assigneeId: 'm1' });
+    expect(result).toMatchObject({ ok: true, from: 'SENT', to: 'CLOSED', assigneeId: 'm1', autoCloseAt: null });
+  });
+
+  it('une demande diffusée close : plus aucune action, pour personne', () => {
+    const closed = request('CLOSED', { broadcast: true }, { assigneeId: 'm1' });
+    expect(availableActions(closed, ['REQUESTER', 'ASSIGNEE', 'MEMBER', 'MANAGER'])).toEqual([]);
+  });
+
+  it.each(['ACCEPTED', 'IN_PROGRESS'] as const)('plus de clôture depuis %s (transitions T20 de R17 retirées)', (status) => {
+    for (const closureMode of ['AUTO', 'REQUESTER'] as const) {
+      const req = request(status, { broadcast: true, closureMode }, { assigneeId: 'm1', autoCloseAt: new Date(NOW.getTime() - MINUTE) });
+      for (const actor of ['SYSTEM', 'REQUESTER', 'MANAGER', 'ASSIGNEE'] as const) {
+        expect(applyAction(req, 'CLOSE', { actors: [actor], now: NOW })).toEqual({ ok: false, code: 'INVALID_TRANSITION' });
+      }
+      expect(availableActions(req, ['REQUESTER'])).not.toContain('CLOSE');
+    }
+  });
+
+  describe('demande non diffusée : inchangée', () => {
+    it.each(['ACCEPTED', 'IN_PROGRESS'] as const)('aucune clôture depuis %s, quel que soit le mode', (status) => {
+      for (const closureMode of ['AUTO', 'REQUESTER', 'MANAGER'] as const) {
+        const req = request(status, { closureMode }, { assigneeId: 'm1', autoCloseAt: new Date(NOW.getTime() - MINUTE) });
+        for (const actor of ['SYSTEM', 'REQUESTER', 'MANAGER', 'ASSIGNEE'] as const) {
+          expect(applyAction(req, 'CLOSE', { actors: [actor], now: NOW })).toEqual({ ok: false, code: 'INVALID_TRANSITION' });
+        }
+        expect(availableActions(req, ['REQUESTER', 'MANAGER'])).not.toContain('CLOSE');
+      }
+    });
+
+    it('ACCEPT reste SENT → ACCEPTED (une étape) et ne programme rien ; « Commencer » efface toute échéance', () => {
+      const accepted = applyAction(request('SENT', { closureMode: 'AUTO' }, { assigneeId: 'm1' }), 'ACCEPT', { actors: ['ASSIGNEE'], now: NOW });
+      expect(accepted).toMatchObject({ ok: true, to: 'ACCEPTED', autoCloseAt: null, steps: [{ from: 'SENT', to: 'ACCEPTED', action: 'ACCEPT', actor: 'ASSIGNEE' }] });
+      const started = applyAction(request('ACCEPTED', { closureMode: 'AUTO' }, { assigneeId: 'm1', autoCloseAt: NOW }), 'START', { actors: ['ASSIGNEE'], now: NOW });
+      expect(started).toMatchObject({ ok: true, to: 'IN_PROGRESS', autoCloseAt: null });
+    });
+
+    it('TAKE n’existe pas hors diffusion', () => {
+      expect(applyAction(request('SENT', { broadcast: false }), 'TAKE', { actors: ['MEMBER'], now: NOW, assigneeId: 'm1' })).toEqual({
+        ok: false,
+        code: 'INVALID_TRANSITION',
+      });
+    });
   });
 });

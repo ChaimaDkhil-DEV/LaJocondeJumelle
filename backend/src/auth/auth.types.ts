@@ -29,6 +29,8 @@ export interface MeResponse {
   /** Affectations (004) : membre des groupes Enseignants et Surveillants (menu « Gardes »). */
   isTeacher: boolean;
   isSupervisor: boolean;
+  /** Destinataire actif d'une catégorie de travail active en diffusion (022) : menu « Demandes vocales ». */
+  voiceRequestMember: boolean;
 }
 
 declare module 'express-serve-static-core' {
@@ -37,7 +39,11 @@ declare module 'express-serve-static-core' {
   }
 }
 
-export function toMeResponse(user: AuthenticatedUser, flags: GroupFlags = { isTeacher: false, isSupervisor: false }): MeResponse {
+export function toMeResponse(
+  user: AuthenticatedUser,
+  flags: GroupFlags = { isTeacher: false, isSupervisor: false },
+  voiceRequestMember = false,
+): MeResponse {
   return {
     id: user.id,
     username: user.username,
@@ -48,5 +54,6 @@ export function toMeResponse(user: AuthenticatedUser, flags: GroupFlags = { isTe
     mustChangePassword: user.mustChangePassword,
     isTeacher: flags.isTeacher,
     isSupervisor: flags.isSupervisor,
+    voiceRequestMember,
   };
 }

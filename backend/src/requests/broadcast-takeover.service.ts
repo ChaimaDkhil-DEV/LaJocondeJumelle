@@ -23,7 +23,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 class TakeoverLost extends Error {}
 
 /**
- * Prise en charge d'une demande diffusée par la première réponse vocale (022, D2).
+ * Prise en charge d'une demande diffusée par la première réponse vocale (022, D2). La prise clôt la demande (R18) :
+ * « Envoyée » → « Clôturée » (étapes TAKE puis CLOSE système), preneur, acceptation et clôture dans la même écriture.
  *
  * Une seule écriture conditionnelle décide du preneur : `UPDATE … WHERE id AND kind='WORK' AND status='SENT'
  * AND assigneeId IS NULL`. En READ COMMITTED, deux réponses simultanées visent la même ligne : la seconde
@@ -94,7 +95,7 @@ export class BroadcastTakeoverService {
     let committed: { after: Request; messageId: string; pending: Awaited<ReturnType<RequestTransitionsService['recordTransition']>> };
     try {
       committed = await this.prisma.$transaction(async (tx) => {
-        // L'unique écriture qui décide (D2) : première instruction de la transaction.
+        // L'unique écriture qui décide (D2) : première instruction de la transaction. Elle clôt aussi la demande (R18).
         const { count } = await tx.request.updateMany({
           where: { id: request.id, kind: 'WORK', status: 'SENT', assigneeId: null },
           data: { ...updateFor(result, now), ...deadline, version: { increment: 1 } },

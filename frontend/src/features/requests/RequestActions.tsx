@@ -99,7 +99,7 @@ interface ActionBody {
 }
 
 /** Boutons d'action d'une demande : uniquement ceux de `allowedActions` (calculés par le serveur). */
-export function RequestActions({ request }: { request: RequestDetail }) {
+export function RequestActions({ request, hideFrozen = false }: { request: RequestDetail; /** Écran « Ma demande » (022) : pas de boutons grisés sur une demande en lecture seule, seulement ce que le serveur permet. */ hideFrozen?: boolean }) {
   const queryClient = useQueryClient();
   const me = useCurrentUser();
   const completeTitleId = useId();
@@ -179,7 +179,7 @@ export function RequestActions({ request }: { request: RequestDetail }) {
   // Un seul bouton principal : la première action « positive » permise ; les autres restent secondaires.
   const primaryAction = actions.find((a) => PRIMARY.has(a));
   // Demande en lecture seule : le demandeur voit ses actions d'édition, désactivées (le serveur les refuse).
-  const frozenForRequester = isReadOnlyStatus(request.status) && me.data?.id === request.requester.id;
+  const frozenForRequester = !hideFrozen && isReadOnlyStatus(request.status) && me.data?.id === request.requester.id;
 
   return (
     <Box>

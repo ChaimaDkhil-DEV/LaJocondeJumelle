@@ -154,6 +154,14 @@ export class ListRequestsQuery {
   @IsIn(['true', 'false'])
   overdue?: 'true' | 'false';
 
+  /**
+   * Demandes diffusées à une catégorie (022) : `true` ne garde que celles dont l'instantané des règles porte
+   * `broadcast`, `false` les écarte. Se combine à la visibilité habituelle, jamais ne l'élargit.
+   */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  broadcast?: 'true' | 'false';
+
   /** Recherche dans le titre, sans tenir compte de la casse. */
   @IsOptional()
   @Transform(trim)

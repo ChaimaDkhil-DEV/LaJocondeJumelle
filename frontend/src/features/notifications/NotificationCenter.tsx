@@ -8,6 +8,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Snackbar from '@mui/material/Snackbar';
 import Tooltip from '@mui/material/Tooltip';
+import type { SxProps, Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import {
   AlarmClock,
@@ -192,7 +193,7 @@ function NotificationRow({ item }: { item: NotificationItem }) {
  * Centre de notifications : compteur des non lues, liste, « tout marquer comme lu », annonces
  * aux lecteurs d'écran (polie, ou immédiate pour une urgence) et bandeau à l'arrivée d'une notification.
  */
-export function NotificationCenter() {
+export function NotificationCenter({ buttonSx }: { buttonSx?: SxProps<Theme> } = {}) {
   const navigate = useNavigate();
   const menuId = useId();
   const unread = useUnreadNotifications();
@@ -228,6 +229,7 @@ export function NotificationCenter() {
           aria-haspopup="menu"
           aria-controls={anchor ? menuId : undefined}
           onClick={(e) => setAnchor(e.currentTarget)}
+          sx={buttonSx}
         >
           <Badge badgeContent={total} color="error" max={99} overlap="circular">
             <Bell size={icon.lg} aria-hidden="true" />

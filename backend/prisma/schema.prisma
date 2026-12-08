@@ -300,7 +300,7 @@ enum NotificationType {
   ADMIN_OWNER_REASSIGNED
   /// Membre d'une catégorie diffusée : nouvelle demande vocale à prendre (022).
   VOICE_REQUEST_NEW
-  /// Autres membres : la demande vocale a été prise par un collègue (022).
+  /// Enseignante (demandeuse) : sa demande vocale a été prise par un membre de la catégorie (022).
   VOICE_REQUEST_TAKEN
 }
 

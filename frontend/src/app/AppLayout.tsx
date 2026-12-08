@@ -15,6 +15,7 @@ import {
   MessagesSquare,
   LogOut,
   Menu,
+  Mic,
   School,
   Settings,
   SquarePen,
@@ -23,22 +24,24 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { useClientSettingsState } from '../api/settings';
 import type { Me } from '../api/types';
 import { AppLogo } from '../components/AppLogo';
 import { IconAction } from '../components/IconAction';
 import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { visuallyHidden } from '../components/a11y';
 import { Person } from '../components/UserAvatar';
-import { font, fontSize, icon, layout, motion, radius, tokensOf } from '../design/tokens';
+import { font, fontSize, icon, layout, motion, radius, tokensOf, voiceHome } from '../design/tokens';
 import { canUseAdministrationSpace } from '../features/admin/access';
 import { hasWorkspace } from '../features/admin-workspace/access';
 import { sectionNameFor } from '../features/coverage/sectionName';
-import { hasTeacherHome } from '../features/home/access';
+import { hasTeacherHome, hasVoiceHome } from '../features/home/access';
 import { ROLE_LABELS } from '../features/admin/labels';
 import { useCurrentUser, useLogout } from '../features/auth/useCurrentUser';
 import { NotificationCenter } from '../features/notifications/NotificationCenter';
 import { SocketProvider } from '../features/notifications/SocketProvider';
 import { usePushSync } from '../features/push/usePushDevice';
+import { HeaderQrScan } from '../features/voice-home/HeaderQrScan';
 import { t } from '../i18n';
 
 export interface NavItem {
@@ -82,6 +85,7 @@ function requestsItem(isHome: boolean): NavItem {
       current(p) ||
       (p.startsWith('/demandes/') &&
         p !== '/demandes/nouvelle' &&
+        p !== '/demandes/vocales' &&
         !p.startsWith('/demandes/suivi/')),
   };
 }
@@ -95,6 +99,14 @@ export const NAV_ITEMS: NavItem[] = [
     matches: (p) => p === '/demandes/nouvelle',
   },
 ];
+
+/** « Demandes vocales » (022, D7) : membres d'une catégorie diffusée seulement. */
+const VOICE_REQUESTS_ITEM: NavItem = {
+  to: '/demandes/vocales',
+  label: t('Demandes vocales'),
+  icon: Mic,
+  matches: (p) => p === '/demandes/vocales',
+};
 
 /** Section « Surveillance » (ex-« Gardes », 012) : admins, super administrateur, membres des groupes Surveillants ou Enseignants (FR-023b). */
 export function canSeeCoverage(me: Me | undefined): boolean {
@@ -167,6 +179,7 @@ export function navItemsFor(me: Me | undefined): NavItem[] {
     ...(teacherHome ? [TEACHER_HOME_ITEM] : []),
     requestsItem(!superAdmin && !teacherHome),
     ...NAV_ITEMS,
+    ...(me?.voiceRequestMember ? [VOICE_REQUESTS_ITEM] : []),
     ...(hasWorkspace(me) ? [WORKSPACE_ITEM] : []),
     ...(me?.isTeacher ? [TIMETABLE_ITEM] : []),
     ...(canSeeCoverage(me) ? [coverageItem(me)] : []),
@@ -212,6 +225,34 @@ function Brand() {
     </Box>
   );
 }
+
+/** Marque de l'en-tête compact de l'accueil vocal (022) : logo « JG » et nom, texte foncé de la maquette. */
+function VoiceBrand() {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
+      <Box
+        component="img"
+        src={`${import.meta.env.BASE_URL}logo-jg.png`}
+        alt=""
+        aria-hidden="true"
+        sx={{ display: 'block', flex: 'none', height: 44, width: 'auto', objectFit: 'contain' }}
+      />
+      <Typography component="p" sx={{ fontSize: fontSize.md, fontWeight: font.semibold, lineHeight: 1.2, color: voiceHome.text }}>
+        La Joconde Jumelle
+      </Typography>
+    </Box>
+  );
+}
+
+/** Icône de 44 px de l'en-tête compact : carré arrondi aux couleurs de la maquette. */
+const VOICE_ICON_SX = {
+  width: 44,
+  height: 44,
+  borderRadius: '12px',
+  color: voiceHome.text,
+  bgcolor: voiceHome.background,
+  '&:hover': { bgcolor: voiceHome.iconHover },
+} as const;
 
 function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
   const { pathname } = useLocation();
@@ -320,6 +361,12 @@ export function AppLayout() {
   const desktop = useMediaQuery(theme.breakpoints.up('md'), { noSsr: true });
   const me = useCurrentUser();
   const logout = useLogout();
+  const { pathname } = useLocation();
+  const { settings, isPending: settingsPending } = useClientSettingsState();
+  // Accueil vocal de l'enseignant (022) : en-tête compact et fond bleuté sur `/` seulement ; ailleurs, rien ne change.
+  // Réglage lu et allumé seulement : tant qu'il charge (et si l'accueil vocal est éteint), l'en-tête habituel est
+  // affiché, sans aucun changement pour les comptes qui n'ont pas l'accueil vocal.
+  const voiceVariant = pathname === '/' && !settingsPending && hasVoiceHome(me.data, settings);
   // Appareil déjà abonné au push (014) : session et dernière utilisation transmises à chaque ouverture.
   usePushSync();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -331,7 +378,7 @@ export function AppLayout() {
 
   return (
     <SocketProvider>
-      <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', overflowX: 'hidden' }}>
+      <Box sx={{ minHeight: '100dvh', bgcolor: voiceVariant ? voiceHome.background : 'background.default', overflowX: 'hidden' }}>
         <SkipLink />
         {desktop ? (
           <Box
@@ -361,7 +408,10 @@ export function AppLayout() {
               }}
             >
               <Brand />
-              <NotificationCenter />
+              <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                {voiceVariant && <HeaderQrScan />}
+                <NotificationCenter />
+              </Box>
             </Box>
             <NavList items={navItems} />
             <Box
@@ -387,34 +437,66 @@ export function AppLayout() {
           </Box>
         ) : (
           <>
-            <Box
-              component="header"
-              sx={{
-                position: 'sticky',
-                top: 0,
-                zIndex: (t) => t.zIndex.appBar,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.5,
-                minHeight: 56,
-                px: 1,
-                bgcolor: 'background.paper',
-                boxShadow: (t) =>
-                  `0 1px 0 ${tokensOf(t).border}, 0 4px 16px rgba(35, 42, 89, 0.04)`,
-              }}
-            >
-              <IconAction
-                icon={Menu}
-                label={t('Ouvrir le menu')}
-                tooltip={t('Menu')}
-                onClick={() => setDrawerOpen(true)}
-              />
-              <Box sx={{ flexGrow: 1, minWidth: 0, ml: 0.5 }}>
-                <Brand />
+            {voiceVariant ? (
+              <Box
+                component="header"
+                sx={{
+                  position: 'sticky',
+                  top: 0,
+                  zIndex: (t) => t.zIndex.appBar,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  minHeight: 72,
+                  px: 1,
+                  // Couleurs fixes de la maquette : l'en-tête reste clair et lisible même avec un thème sombre.
+                  bgcolor: voiceHome.surface,
+                  boxShadow: `0 1px 0 ${voiceHome.divider}`,
+                }}
+              >
+                <IconAction
+                  icon={Menu}
+                  label={t('Ouvrir le menu')}
+                  tooltip={t('Menu')}
+                  onClick={() => setDrawerOpen(true)}
+                  sx={{ width: 44, height: 44, color: voiceHome.text }}
+                />
+                <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                  <VoiceBrand />
+                </Box>
+                <HeaderQrScan sx={VOICE_ICON_SX} />
+                <NotificationCenter buttonSx={VOICE_ICON_SX} />
               </Box>
-              <NotificationCenter />
-              <IconAction icon={LogOut} label={t('Se déconnecter')} onClick={handleLogout} />
-            </Box>
+            ) : (
+              <Box
+                component="header"
+                sx={{
+                  position: 'sticky',
+                  top: 0,
+                  zIndex: (t) => t.zIndex.appBar,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.5,
+                  minHeight: 56,
+                  px: 1,
+                  bgcolor: 'background.paper',
+                  boxShadow: (t) =>
+                    `0 1px 0 ${tokensOf(t).border}, 0 4px 16px rgba(35, 42, 89, 0.04)`,
+                }}
+              >
+                <IconAction
+                  icon={Menu}
+                  label={t('Ouvrir le menu')}
+                  tooltip={t('Menu')}
+                  onClick={() => setDrawerOpen(true)}
+                />
+                <Box sx={{ flexGrow: 1, minWidth: 0, ml: 0.5 }}>
+                  <Brand />
+                </Box>
+                <NotificationCenter />
+                <IconAction icon={LogOut} label={t('Se déconnecter')} onClick={handleLogout} />
+              </Box>
+            )}
             <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
               <Box
                 sx={{
@@ -441,6 +523,15 @@ export function AppLayout() {
                 >
                   {me.data && <ProfileLink me={me.data} onNavigate={() => setDrawerOpen(false)} />}
                   <LanguageSwitcher />
+                  {voiceVariant && (
+                    <Button
+                      onClick={handleLogout}
+                      startIcon={<LogOut size={icon.md} aria-hidden="true" />}
+                      sx={{ justifyContent: 'flex-start', px: 1.25 }}
+                    >
+                      {t('Se déconnecter')}
+                    </Button>
+                  )}
                 </Box>
               </Box>
             </Drawer>

@@ -4,6 +4,20 @@
 --   DELETE FROM "Notification" WHERE "type"::text IN ('VOICE_REQUEST_NEW', 'VOICE_REQUEST_TAKEN');
 --   UPDATE "Category" SET "routingMode" = 'DIRECT' WHERE "routingMode"::text = 'BROADCAST';
 -- (les demandes déjà créées dans une catégorie diffusée restent en base ; seule la catégorie change de mode).
+--
+-- ATTENTION — confidentialité des demandes diffusées. Après ce script et le retour à l'application d'avant 022, une
+-- demande diffusée d'une catégorie repassée en DIRECT devient lisible par TOUT compte ADMIN (vocal compris) : la
+-- consultation pré-022 (isObserver) ouvre en lecture les demandes DIRECT et PEER à l'administration et ignore la clé
+-- "broadcast" de l'instantané. Avant de lancer ce script, au choix :
+--   - repasser ces catégories en VIA_ADMIN plutôt qu'en DIRECT (exposition réduite, pas nulle : leurs admins de
+--     catégorie et le super administrateur les lisent alors en entier, vocal compris, et peuvent y agir) :
+--       UPDATE "Category" SET "routingMode" = 'VIA_ADMIN', "circuit" = 'B_ADMIN_VALIDATION' WHERE "routingMode"::text = 'BROADCAST';
+--     (à la place du UPDATE … 'DIRECT' ci-dessus) ;
+--   - ou traiter d'abord ces demandes (clôture, anonymisation ou suppression selon la décision de l'établissement) :
+--       SELECT "id", "status" FROM "Request" WHERE "rulesSnapshot" @> '{"broadcast": true}';
+-- Une demande diffusée prise est déjà « Clôturée » (décision R18 : la prise clôt la demande) : l'application d'avant
+-- 022 n'a pas à la clore. Restent ouvertes les demandes diffusées « Envoyée » sans preneur et, en base de
+-- développement, celles prises avant R18 (« Acceptée » ou « En cours »).
 -- Roll back en dernier : 0034 est la dernière migration.
 --
 -- La migration ajoute BROADCAST à "RoutingMode", VOICE_REQUEST_NEW et VOICE_REQUEST_TAKEN à "NotificationType",

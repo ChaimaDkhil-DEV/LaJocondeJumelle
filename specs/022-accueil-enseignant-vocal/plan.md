@@ -57,11 +57,13 @@
 
 **Interfaces:**
 - Produces: `RulesSnapshot.broadcast?: boolean` (absent = false); `Actor` gains `'MEMBER'`; `ALL_ACTIONS` gains `'TAKE'`; transitions `T1-B` (`DRAFT --SUBMIT--> SENT`, actor `REQUESTER`, `when: rules.broadcast`, guards `[requiresContent]`, no assignee) and `T19` (`SENT --TAKE--> ACCEPTED`, actor `MEMBER`, `assigns: true`, guard `ctx.assigneeId` required). `T1` gains `when: circuit === 'A_DIRECT' && !rules.broadcast`. `RequestPolicyLoader.rulesSnapshot(category, priority)` sets `broadcast: true` only when `category.routingMode === 'BROADCAST'`.
+  > Superseded by R18 (2026-12-08): `TAKE` closes the request (`SENT → ACCEPTED` then system `CLOSE`, `to: 'CLOSED'`).
 
 - [ ] **Step 1: Write failing tests:**
   - `broadcast submit goes to SENT without assignee` → `applyAction({status:'DRAFT', rules:{…, broadcast:true}, hasVoice:true, …}, 'SUBMIT', {actors:['REQUESTER'], now})` → `ok`, `to === 'SENT'`, `assigneeId === undefined`.
   - `non-broadcast submit still requires a recipient` → same without `broadcast` → `{ ok:false, code:'RECIPIENT_NOT_ALLOWED' }`.
   - `member takes a SENT broadcast request` → `applyAction(sent, 'TAKE', {actors:['MEMBER'], now, assigneeId:'m1'})` → `to === 'ACCEPTED'`, `assigneeId === 'm1'`.
+    > Superseded by R18 (2026-12-08): `TAKE` closes the request (`SENT → ACCEPTED` then system `CLOSE`, `to: 'CLOSED'`).
   - `TAKE refused for REQUESTER and on ACCEPTED` → `FORBIDDEN` / `INVALID_TRANSITION`.
   - `availableActions` for `MEMBER` on a SENT broadcast request is `['TAKE']`.
 - [ ] **Step 2: Run** `npm run -w backend test -- request-state-machine-broadcast` → FAIL.
@@ -130,6 +132,7 @@
 - Consumes: Tasks 2–4.
 - Produces: `BroadcastTakeoverService.replyAndTake(user: AuthenticatedUser, requestId: string, dto: ReplyAndTakeDto, ctx: RequestContext): Promise<{ created: boolean; detail: RequestDetail }>`. Route returns `201` (`created`) or `200` (idempotent retry). Errors: `404` (not readable / not a member), `409 REQUEST_ALREADY_TAKEN`, `409 STATE_CHANGED` (status no longer `SENT` for another reason, e.g. cancelled), `422` voice too long / not own provisional voice.
 - Algorithm (fixed by D2): inside `prisma.$transaction`: `tx.request.updateMany({ where: { id, kind:'WORK', status:'SENT', assigneeId:null }, data: { status:'ACCEPTED', assigneeId:user.id, assignedAt:now, acceptedAt:now, version:{ increment:1 }, …deadline } })`; `count === 0` → throw a private sentinel to roll back; else create the VOICE `Message` (`clientId` = dto.clientId, attach file), `recordTransition(...)` with the `TAKE` result (events + `VOICE_REQUEST_TAKEN`), then after commit `flushAfterCommit`, `emitRequestUpdated([requester, ...members])`, `emitToUsers(..., 'message:new', …)` to requester and taker. On the sentinel: reload; if `assigneeId === user.id` and a message `(authorId=user.id, clientId)` exists → `{ created:false }`; if `status === 'SENT'` impossible here; if `assigneeId` set → `REQUEST_ALREADY_TAKEN` with taker + `acceptedAt`; else `STATE_CHANGED`.
+  > Superseded by R18 (2026-12-08): `TAKE` closes the request (`SENT → ACCEPTED` then system `CLOSE`, `to: 'CLOSED'`).
 - [ ] **Step 1: Write failing tests:**
   - `two members reply at the same time` — loop 20×: fresh request; `Promise.all([agentA.post(...), agentB.post(...)])` → status codes sorted `[201, 409]`; exactly 1 `Message` of kind VOICE on the request besides none before; `assigneeId` = winner; 409 body `code === 'REQUEST_ALREADY_TAKEN'` and `details.takenBy.displayName` = winner's name.
   - `winner retry is idempotent` → same `clientId` again → 200, still 1 message.
@@ -237,9 +240,9 @@
 - Create: `e2e/voice-home.spec.ts`
 - Modify: `e2e/playwright.config.ts` only if a 390×844 project is missing (add `mobile-390`), `docs/ARCHITECTURE.md`, `specs/022-accueil-enseignant-vocal/contracts/rest-api.md` (new routes, errors), `specs/022-accueil-enseignant-vocal/tasks.md` (tick)
 
-- [ ] **Step 1: Write the E2E spec:** as super admin, run setup through the API (create BROADCAST « Surveillance » with members surveillant + surveillant2, enable the setting); as enseignante (context A, viewport 360×760 then 390×844): home screenshot assertions (three buttons visible without horizontal scroll: `document.documentElement.scrollWidth <= innerWidth`), record 3 s with the fake recorder, send, lands on « Ma demande » « En attente »; as surveillant (context B) open `/demandes/:id`, reply; context A shows « Prise en charge » within 5 s (realtime); as surveillant2 (context C) the page shows « Prise en charge par … »; axe: no serious/critical violations on the four screens.
-- [ ] **Step 2: Run** `npm run test:e2e -- voice-home --project="Pixel 7" --project="iPhone 13"` → PASS (WebKit uses `e2e/support/fake-media-recorder.ts`).
-- [ ] **Step 3: Update docs**, full local CI (`npm run verify`), commit `test(022): parcours vocal de bout en bout à 360 et 390 px`, **PR 3** « 022 (3/3) écrans ».
+- [x] **Step 1: Write the E2E spec:** as super admin, run setup through the API (create BROADCAST « Surveillance » with members surveillant + surveillant2, enable the setting); as enseignante (context A, viewport 360×760 then 390×844): home screenshot assertions (three buttons visible without horizontal scroll: `document.documentElement.scrollWidth <= innerWidth`), record 3 s with the fake recorder, send, lands on « Ma demande » « En attente »; as surveillant (context B) open `/demandes/:id`, reply; context A shows « Prise en charge » within 5 s (realtime); as surveillant2 (context C) the page shows « Prise en charge par … »; axe: no serious/critical violations on the four screens.
+- [x] **Step 2: Run** `npm run test:e2e -- voice-home --project="Pixel 7" --project="iPhone 13"` → PASS (WebKit uses `e2e/support/fake-media-recorder.ts`).
+- [x] **Step 3: Update docs**, full local CI (`npm run verify`), commit `test(022): parcours vocal de bout en bout à 360 et 390 px`, **PR 3** « 022 (3/3) écrans ».
 
 ## Not covered by automated tests (to report at the end)
 

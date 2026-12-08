@@ -101,6 +101,19 @@ describe('Catégories — bouton de l’accueil enseignant (022)', () => {
     expect(within(dialog).queryByRole('combobox', { name: FIELD })).not.toBeInTheDocument();
   });
 
+  it('mode diffusé : la règle de clôture est signalée sans effet (R18), champs inchangés', async () => {
+    const HINT = 'Sans effet : une demande vocale est close dès sa prise en charge.';
+    setup([DIRECT]);
+    const dialog = await openNew();
+    expect(within(dialog).queryByText(HINT)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'À tous les membres' }));
+    expect(within(dialog).getByText(HINT)).toBeVisible();
+    // Le champ « Clôture » reste là et modifiable : seule la mention s'ajoute.
+    expect(within(dialog).getByRole('combobox', { name: 'Clôture' })).toBeEnabled();
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Entre enseignants' }));
+    expect(within(dialog).queryByText(HINT)).not.toBeInTheDocument();
+  });
+
   it('propose aucun, Administration, Surveillance et Femme de ménage, et envoie le choix', async () => {
     const created = { ...BROADCAST, id: 'c3', name: 'Accueil', homeButton: 'CLEANING', recipients: [] };
     const { calls } = setup([DIRECT], (url, method) => (url === '/api/admin/categories' && method === 'POST' ? json(201, created) : undefined));

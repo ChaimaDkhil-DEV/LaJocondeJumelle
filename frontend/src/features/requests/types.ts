@@ -49,9 +49,18 @@ export interface RequestSummary {
   overdueStage: DeadlineStage | null;
   hasVoice: boolean;
   unreadCount: number;
+  /** Demande diffusée (022) seulement : heure de prise en charge (null tant qu'elle n'est pas prise). */
+  takenAt?: string | null;
 }
 
+/**
+ * Demande diffusée (022, D5) : ce que l'utilisateur en voit. FULL : contenu, vocal et fil ; SUMMARY : résumé seulement
+ * (ni vocal, ni fil). Absent pour toute demande non diffusée.
+ */
+export type BroadcastView = 'FULL' | 'SUMMARY';
+
 export interface RequestDetail extends RequestSummary {
+  broadcastView?: BroadcastView;
   description: string | null;
   voice: { fileId: string; durationSeconds: number } | null;
   rulesSnapshot: {
@@ -79,6 +88,7 @@ export interface RequestDetail extends RequestSummary {
   autoCloseAt: string | null;
   version: number;
   rejectionReason: string | null;
+  /** Actions permises à l'utilisateur ; « TAKE » : un membre peut prendre la demande diffusée (par sa réponse vocale). */
   allowedActions: string[];
   canWriteInThread: boolean;
   /** Responsable administratif (018) : ce que l'utilisateur connecté peut faire à ce sujet. */

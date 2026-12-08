@@ -29,6 +29,7 @@ import { HistoryTimeline } from './HistoryTimeline';
 import { isReadOnlyStatus, readOnlyNotice } from './readOnly';
 import { RequestActions } from './RequestActions';
 import { useMarkReadFromPush } from '../push/useMarkReadFromPush';
+import { BroadcastRequestView, broadcastScreen } from '../voice-home/BroadcastRequestView';
 
 const BACK = { to: '/demandes', label: t('Retour aux demandes') };
 
@@ -75,6 +76,12 @@ export function RequestDetailPage() {
   const r = request.data;
   // Un brouillon se reprend dans son formulaire (spec 007).
   if (r.status === 'DRAFT') return <Navigate to={`/demandes/${id}/brouillon`} replace />;
+  // Demande diffusée (022) : écrans propres à l'enseignante, au membre qui peut la prendre et aux autres membres ;
+  // tout autre accès complet garde la fiche ci-dessous. Les autres demandes n'en sont pas touchées.
+  if (r.broadcastView) {
+    if (me.isPending) return <LoadingState label={t('Chargement de la demande')} variant="detail" />;
+    if (me.data && broadcastScreen(r, me.data)) return <BroadcastRequestView detail={r} me={me.data} />;
+  }
   const readOnly = isReadOnlyStatus(r.status);
   // Demande prise par un collègue (018) : l'administrateur la consulte sans pouvoir agir.
   const ownedByColleague = me.data?.role === 'ADMIN' && r.adminOwner != null && r.adminOwner.id !== me.data.id && r.allowedActions.length === 0;

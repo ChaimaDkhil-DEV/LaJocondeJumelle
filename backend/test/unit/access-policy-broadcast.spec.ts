@@ -229,3 +229,44 @@ describe('priorité d’une demande diffusée (D1 : toujours NORMAL)', () => {
     expect(allowedActions(enseignante, legacy, direct)).toContain('CHANGE_PRIORITY');
   });
 });
+
+describe('aucun acteur MANAGER sur une demande diffusée (M7)', () => {
+  it('catégorie repassée en « via l’administration » : ni le super administrateur ni l’admin de la catégorie n’agissent', () => {
+    const viaAdmin: PolicyCategory = { ...surveillance, routingMode: 'VIA_ADMIN' };
+    for (const req of [sentUnassigned, accepted, request('IN_PROGRESS', { assigneeId: 'membre-a' })]) {
+      expect(actorsFor(superadmin, req, viaAdmin)).not.toContain('MANAGER');
+      expect(actorsFor(responsable, req, viaAdmin)).not.toContain('MANAGER');
+      expect(allowedActions(superadmin, req, viaAdmin)).toEqual([]);
+    }
+  });
+
+  it('inchangé pour une demande non diffusée de la même catégorie (régression)', () => {
+    const viaAdmin: PolicyCategory = { ...surveillance, routingMode: 'VIA_ADMIN' };
+    const legacy = request('ACCEPTED', { rules: { ...broadcastRules, broadcast: undefined }, assigneeId: 'membre-a' });
+    expect(actorsFor(superadmin, legacy, viaAdmin)).toContain('MANAGER');
+    expect(allowedActions(superadmin, legacy, viaAdmin)).toContain('REASSIGN');
+  });
+});
+
+describe('demande diffusée close dès sa prise (R18)', () => {
+  const closed = request('CLOSED', { assigneeId: 'membre-a' });
+
+  it('ni l’enseignante, ni le preneur, ni le super administrateur n’ont d’action ; personne n’écrit dans le fil', () => {
+    for (const who of [enseignante, membreA, membreB, superadmin]) {
+      expect(allowedActions(who, closed, surveillance)).toEqual([]);
+      expect(canWriteInThread(who, closed, surveillance)).toBe(false);
+    }
+  });
+
+  it('les vues restent celles d’une demande prise : FULL pour l’enseignante et le preneur, SUMMARY pour les autres membres', () => {
+    expect(broadcastView(enseignante, closed, surveillance)).toBe('FULL');
+    expect(broadcastView(membreA, closed, surveillance)).toBe('FULL');
+    expect(broadcastView(membreB, closed, surveillance)).toBe('SUMMARY');
+    expect(broadcastView(superadmin, closed, surveillance)).toBe('SUMMARY');
+  });
+
+  it('plus de « Clôturer » pour l’enseignante sur une ancienne demande diffusée « Acceptée » (R17 retirée)', () => {
+    expect(allowedActions(enseignante, accepted, surveillance)).toEqual([]);
+    expect(allowedActions(enseignante, request('IN_PROGRESS', { assigneeId: 'membre-a' }), surveillance)).toEqual([]);
+  });
+});

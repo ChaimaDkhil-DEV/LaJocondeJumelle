@@ -373,11 +373,9 @@ export class RequestTransitionsService {
       });
     }
     // Les lecteurs de la demande rafraîchissent liste et détail (contracts/realtime-events.md).
-    // Envoi d'une demande diffusée : les membres la voient arriver (022, D6).
+    // Demande diffusée : chaque membre la voit arriver (D6), puis changer d'état (annulation…).
     const members =
-      readRulesSnapshot(after).broadcast === true && result.steps[0].action === 'SUBMIT'
-        ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId)
-        : [];
+      readRulesSnapshot(after).broadcast === true ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId) : [];
     this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...informedManagers(after, category), ...members], {
       requestId: after.id,
       status: after.status,

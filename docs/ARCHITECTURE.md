@@ -1094,3 +1094,96 @@ by `TimetableModule`). Writes emit `timetable:updated` (no data) to active admin
 - « Surveillance » → « Enseignants attendus » (`?onglet=attendus`, `ExpectedTeachersTab.tsx`): four indicators,
   filters in the address, refetched on `attendance:updated`, `timetable:updated` and every minute.
 - Demo data: `db:seed:demo -- --timetable` gives a timetable to part of the teachers only (`prisma/demo/timetable.ts`).
+
+## 18. Teacher voice home (feature 022)
+
+A teacher on a phone records a voice message for a team (Administration, Surveillance, Femme de ménage); every
+member of that team is notified; the first member who replies by voice takes the request; the others see who took
+it. Design documents: `specs/022-accueil-enseignant-vocal/` (contract: `contracts/rest-api.md`).
+
+### Routing mode `BROADCAST`
+
+- New value of `Category.routingMode` (next to `DIRECT`, `VIA_ADMIN`, `PEER`). A broadcast category is always circuit A,
+  manual assignment, never closed by an administrator (`closureMode` is not `MANAGER`), no final validation. Its
+  `closureMode` and `autoCloseAfterMinutes` are otherwise ignored: the takeover closes the request (R18, below). Its
+  recipients (`CategoryRecipient`) are the members.
+- The flag is copied into `Request.rulesSnapshot.broadcast` at creation: a later change of the category does not change
+  requests in progress. Everything below reads the snapshot, never the live category.
+- Submission (`RequestsService.create`): voice required (cap `min(120, voiceMaxSeconds)` s), no `recipientId`, title and
+  priority set by the server (`NORMAL`, never changeable afterwards: no `CHANGE_PRIORITY`), any `description` dropped,
+  `422 NO_CATEGORY_MEMBERS` if nobody else is a member. The request is `SENT` with no assignee; each active member
+  except the requester gets `VOICE_REQUEST_NEW`. Broadcast categories are never offered by the classic « Nouvelle
+  demande » form (`GET /api/categories`) nor by the assistant: they cannot be submitted with a recipient.
+- Rights (`requests/domain/access-policy.ts`): `isBroadcastMember` (active, current recipient, not the requester) and
+  `broadcastView` give `FULL` (content, voice, thread) or `SUMMARY` (requester, category, times, taker; no audio, no
+  thread). While the request is open every member is `FULL`; once taken, only the taker is. Audio
+  (`GET /api/files/:id`) has its own check mirroring `FULL`. The read-only consultation of administrators on `DIRECT`
+  and `PEER` categories does not extend to broadcast ones, and no administrator is ever a `MANAGER` actor on a broadcast
+  request, even if its category later moves to `VIA_ADMIN`.
+
+### Atomic takeover
+
+`BroadcastTakeoverService.replyAndTake` (`POST /api/requests/:id/reply-and-take`): inside one transaction, a single
+conditional `UPDATE … WHERE status = 'SENT' AND assigneeId IS NULL` decides the taker (state-machine action `TAKE`:
+`SENT → ACCEPTED`, then an immediate system `CLOSE`, so the row goes `SENT → CLOSED`, see R18 below); the voice reply
+message and the history events are written in the same transaction. Under
+PostgreSQL READ COMMITTED the second concurrent writer waits for the first commit, re-reads the row and matches 0 rows:
+it gets `409 REQUEST_ALREADY_TAKEN` (taker and time in `details`), or `409 STATE_CHANGED` if the request was cancelled
+instead. A resend of the winner's `clientId` is idempotent (`200`). No `version` condition, so an unrelated change
+(priority…) never rejects the first responder. After commit: `VOICE_REQUEST_TAKEN` to the teacher, `request:updated` to
+the teacher and all members, `message:new` to the teacher and the taker. The loser's uploaded file stays provisional and
+is removed by the orphan-files job. Every other transition of a broadcast request (cancellation…) also sends
+`request:updated` to all members.
+
+### The takeover closes the request (decision R18, replaces R17)
+
+A broadcast request goes `SENT → CLOSED` at the takeover (every other request is unchanged):
+
+- `applyAction(…, 'TAKE')` returns two steps, like the immediate auto-close `T12`: `SENT → ACCEPTED` (`TAKE`, actor
+  `MEMBER`) and `ACCEPTED → CLOSED` (`CLOSE`, actor `SYSTEM`), `to: 'CLOSED'`, `autoCloseAt: null`. `updateFor` thus
+  sets `assignedAt`, `acceptedAt` and `closedAt` to the takeover instant and `nextDeadlineState` clears the deadline, all
+  in the single conditional `UPDATE`. `doneAt` stays `null`: dashboards count `CLOSED` in the « terminées » group by
+  status, compliance uses status and `OVERDUE` events, the takeover time is measured on the `ACCEPTED` event, and the
+  treatment durations and daily « completed » series only use `DONE` events, of which there are none.
+- Notifications are keyed on the first step (`TAKE`): `VOICE_REQUEST_TAKEN` to the teacher only, no `CLOSED`.
+- `closureMode` / `autoCloseAfterMinutes` of a `BROADCAST` category are ignored (the admin validation is unchanged, no
+  schema change). `AutoCloseJob` only closes `DONE` requests, as before 022.
+- Once taken nobody has an action and the thread is read-only. « Ma demande » shows « Prise en charge » for a taken
+  request (`CLOSED` with an assignee; `ACCEPTED` / `IN_PROGRESS` for rows taken before R18), its real status otherwise;
+  the members' summary and « Demandes vocales » show « Prise en charge par … à … ».
+
+### Notifications and push
+
+- New `NotificationType`s `VOICE_REQUEST_NEW` and `VOICE_REQUEST_TAKEN`; fifth push category `voiceRequests`
+  (`push/domain/push-category.ts`), on by default per account (`NotificationPreference.voiceRequests`), sent whatever the
+  priority, inside the usual push window. `REQUEST_NEW` is not reused: its rule would change the existing categories.
+- Their payload (`push/domain/push-payload.ts`, still `v: 1`) adds the category name, a person's name (`who`) and the
+  duration (`seconds`). This is a deliberate exception to the 014 rule « never a person's name » (D6); it is recorded in
+  `specs/014-notifications-push-preferences/contracts/push-payload.md` and `docs/notifications-push.md`. `sw.js` composes the
+  text and falls back to the type label if a field is missing.
+
+### Home buttons, setting and command
+
+- `Category.homeButton` (`HomeButton`: `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`), nullable and unique, editable only
+  for broadcast categories (admin « Catégories » form). `GET /api/categories/home-buttons` returns the three buttons in
+  that order with `available` (category active, broadcast, at least one other active member, caller allowed to create).
+- Setting `teacherVoiceHomeEnabled` (default `false`, « Réglages »), exposed by `GET /api/settings/client`; it only
+  affects `EMPLOYEE` accounts of the Teachers group. `MeResponse.voiceRequestMember` tells whether the account is a member
+  of an active broadcast category (« Demandes vocales » menu entry, push invitation card).
+- Command `npm run -w backend categories:accueil-vocal` (`backend/src/cli/teacher-voice-categories.ts`; production:
+  `node dist/cli/teacher-voice-categories.js`) creates the three categories if no category holds the button. Idempotent,
+  never modifies an existing row; members are then chosen in the admin screen.
+- Data: migration `0034_voice_broadcast` (additive, with `down.sql`; its prerequisites are listed in the file header).
+
+### Screens (`frontend/src/features/voice-home/`)
+
+- `/`: `VoiceHome` (greeting, three buttons) replaces the teacher home when the setting is on; `/vocal/:button`:
+  `VoiceRecordScreen`, full screen in the category colour, recording starts on mount, « Envoyer » / « Annuler »; a failed
+  send keeps the audio and offers « Réessayer », network failures go to the existing outbox (same `clientId`).
+- `/demandes/:id` renders `BroadcastRequestView` for broadcast requests: « Ma demande » (requester), « Nouvelle demande »
+  with « Répondre en vocal » (member, `ReplyAndTakeButton`), « Prise en charge par … à … » (other members). Push links
+  are unchanged. `/demandes/vocales`: `VoiceRequestsPage`, members only.
+- End-to-end test: `e2e/voice-home.spec.ts` at 360×760 and 390×844 on the Pixel 7 and iPhone 13 profiles (WebKit uses
+  `e2e/support/fake-media-recorder.ts`); it prepares and then restores the categories and the setting through the API.
+  Not covered by automated tests: real phone microphone and playback, real push delivery (VAPID keys are empty in E2E),
+  lock-screen display, iOS home-screen install.

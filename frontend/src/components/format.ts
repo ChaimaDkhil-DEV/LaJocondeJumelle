@@ -1,6 +1,7 @@
 import { locale, t } from '../i18n';
 
 const dateTime = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+const time = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' });
 const shortDate = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short' });
 const shortDateWithYear = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
 const relative = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto', style: 'short' });
@@ -16,6 +17,11 @@ function toDate(value: string | Date): Date {
 /** « 12 oct. 2026, 14:05 » dans le fuseau du navigateur. */
 export function formatDateTime(value: string | Date): string {
   return dateTime.format(toDate(value));
+}
+
+/** « 10:03 » : l'heure seule, dans le fuseau du navigateur. */
+export function formatTime(value: string | Date): string {
+  return time.format(toDate(value));
 }
 
 /**

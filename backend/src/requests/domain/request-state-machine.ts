@@ -217,6 +217,8 @@ const TRANSITIONS: readonly Transition[] = [
   { id: 'T5', from: 'PENDING_ADMIN_VALIDATION', action: 'CANCEL', to: 'CANCELLED', actors: only('REQUESTER') },
   { id: 'T6', from: 'SENT', action: 'ACCEPT', to: 'ACCEPTED', actors: only('ASSIGNEE') },
   {
+    // Diffusion (022, R18) : la prise accepte puis clôt la demande dans la même écriture (étape SYSTEM ajoutée par
+    // applyAction, comme T12) ; la règle de clôture de la catégorie ne s'applique pas.
     id: 'T19',
     from: 'SENT',
     action: 'TAKE',
@@ -310,6 +312,11 @@ export function applyAction(req: MachineRequest, action: RequestAction, ctx: Act
     } else {
       autoCloseAt = null;
     }
+  } else if (action === 'TAKE') {
+    // Prise d'une demande diffusée (022, R18) : close aussitôt, quelle que soit la règle de clôture de la catégorie.
+    steps.push({ from: 'ACCEPTED', to: 'CLOSED', action: 'CLOSE', actor: 'SYSTEM' });
+    to = 'CLOSED';
+    autoCloseAt = null;
   } else if (to !== 'DONE') {
     // Quitter « Terminée » (correction, clôture) annule toute clôture automatique programmée.
     autoCloseAt = null;
