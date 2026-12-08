@@ -1167,7 +1167,7 @@ A broadcast request goes `SENT → CLOSED` at the takeover (every other request 
 - `Category.homeButton` (`HomeButton`: `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`), nullable and unique, editable only
   for broadcast categories (admin « Catégories » form). `GET /api/categories/home-buttons` returns the three buttons in
   that order with `available` (category active, broadcast, at least one other active member, caller allowed to create).
-- Setting `teacherVoiceHomeEnabled` (default `false`, « Réglages »), exposed by `GET /api/settings/client`; it only
+- Setting `teacherVoiceHomeEnabled` (default `true` since R19, « Réglages »; the e2e stack sets it to `false`), exposed by `GET /api/settings/client`; it only
   affects `EMPLOYEE` accounts of the Teachers group. `MeResponse.voiceRequestMember` tells whether the account is a member
   of an active broadcast category (« Demandes vocales » menu entry, push invitation card).
 - Command `npm run -w backend categories:accueil-vocal` (`backend/src/cli/teacher-voice-categories.ts`; production:

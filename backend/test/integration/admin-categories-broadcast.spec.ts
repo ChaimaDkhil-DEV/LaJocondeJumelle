@@ -314,20 +314,20 @@ describe('Catégories diffusées — administration (022)', () => {
   });
 
   describe('Réglage teacherVoiceHomeEnabled (D4)', () => {
-    it('est désactivé par défaut, dans les réglages et pour l’interface', async () => {
+    it('est activé par défaut, dans les réglages et pour l’interface (R19, décision du 2026-12-08)', async () => {
       const admin = await api().get('/api/admin/settings').set('Cookie', superadmin);
-      expect(admin.body.teacherVoiceHomeEnabled).toBe(false);
+      expect(admin.body.teacherVoiceHomeEnabled).toBe(true);
       const client = await api().get('/api/settings/client').set('Cookie', enseignante);
-      expect(client.body.teacherVoiceHomeEnabled).toBe(false);
+      expect(client.body.teacherVoiceHomeEnabled).toBe(true);
     });
 
-    it('s’active et se désactive par l’administration, avec un audit, et est relayé à l’interface', async () => {
-      await send('put', '/api/admin/settings', { teacherVoiceHomeEnabled: true }).expect(200);
-      expect((await api().get('/api/settings/client').set('Cookie', enseignante)).body.teacherVoiceHomeEnabled).toBe(true);
-      const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'SETTING_CHANGED', targetId: 'teacherVoiceHomeEnabled' } });
-      expect(audit.details).toMatchObject({ before: { value: false }, after: { value: true } });
+    it('se désactive et se réactive par l’administration, avec un audit, et est relayé à l’interface', async () => {
       await send('put', '/api/admin/settings', { teacherVoiceHomeEnabled: false }).expect(200);
       expect((await api().get('/api/settings/client').set('Cookie', enseignante)).body.teacherVoiceHomeEnabled).toBe(false);
+      const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'SETTING_CHANGED', targetId: 'teacherVoiceHomeEnabled' } });
+      expect(audit.details).toMatchObject({ before: { value: true }, after: { value: false } });
+      await send('put', '/api/admin/settings', { teacherVoiceHomeEnabled: true }).expect(200);
+      expect((await api().get('/api/settings/client').set('Cookie', enseignante)).body.teacherVoiceHomeEnabled).toBe(true);
     });
 
     it('refuse une valeur qui n’est pas booléenne', async () => {

@@ -14,8 +14,9 @@ export const SETTING_DEFAULTS = {
   allowedPhotoTypes: ['image/jpeg', 'image/png', 'image/webp'],
   allowedDocumentTypes: ['application/pdf'],
   draftsEnabled: true,
-  // Accueil vocal des enseignants (022, D4) : désactivé tant que l'école ne l'a pas décidé.
-  teacherVoiceHomeEnabled: false,
+  // Accueil vocal des enseignants (022, D4) : activé par défaut (R19, décision du 2026-12-08) ;
+  // « Réglages » permet de revenir à l'accueil classique.
+  teacherVoiceHomeEnabled: true,
   deadlineWarnPercent: 20,
   sessionIdleMinutes: 60,
   sessionMaxHours: 12,

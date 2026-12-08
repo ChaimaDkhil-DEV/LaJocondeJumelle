@@ -136,7 +136,7 @@ and it has at least one active member other than the caller. Otherwise the butto
   'CLEANING' | null`, allowed only with `BROADCAST` (field `homeButton`), unique across categories
   (« Ce bouton est déjà relié à la catégorie {nom}. »). `homeButton` is returned by `GET /api/admin/categories`.
   `PUT /api/admin/categories/:id/recipients` chooses the members as for any category.
-- Setting `teacherVoiceHomeEnabled` (boolean, default `false`): `PUT /api/admin/settings { teacherVoiceHomeEnabled }`,
+- Setting `teacherVoiceHomeEnabled` (boolean, default `true` since R19 of 2026-12-08): `PUT /api/admin/settings { teacherVoiceHomeEnabled }`,
   read by `GET /api/admin/settings` and, for every account, `GET /api/settings/client`. It only affects accounts of
   the Teachers group with the `EMPLOYEE` role.
 - Command (no route): `npm run -w backend categories:accueil-vocal` — in production
