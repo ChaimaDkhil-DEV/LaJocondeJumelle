@@ -163,7 +163,8 @@ function RequesterScreen({ detail, me }: { detail: RequestDetail; me: Me }) {
         </Card>
       )}
       {agent && <Replies detail={detail} me={me} />}
-      {detail.allowedActions.includes('CANCEL') && <RequestActions request={detail} only={['CANCEL']} />}
+      {/* Toutes les actions que le serveur permet à l'enseignante (annuler, clôturer, corriger…) : jamais bloquée. */}
+      {detail.allowedActions.length > 0 && <RequestActions request={detail} hideFrozen />}
       <Box sx={{ flex: 1 }} />
       <Button
         fullWidth

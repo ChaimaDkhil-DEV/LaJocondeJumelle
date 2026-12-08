@@ -260,8 +260,7 @@ describe('« Ma demande » (enseignante)', () => {
     expect(screen.getByText('Message vocal · 0:07')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Annuler la demande' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Retour à l’accueil' })).toBeVisible();
-    // Ni les autres actions, ni le fil, ni l'historique de la fiche habituelle.
-    expect(screen.queryByRole('button', { name: 'Changer la priorité' })).toBeNull();
+    // Ni le fil ni l'historique de la fiche habituelle.
     expect(screen.queryByLabelText('Votre message')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Message vocal — Surveillance' })).toBeNull();
     // Personne n'a répondu : le fil n'est pas lu.
@@ -295,6 +294,29 @@ describe('« Ma demande » (enseignante)', () => {
     expect(screen.getByText('Vous → Surveillance · 10:02')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Annuler la demande' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Répondre/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retour à l’accueil' })).toBeVisible();
+  });
+
+  it('toutes les actions permises au demandeur sont proposées, sans liste figée : « Clôturer » une fois terminée', async () => {
+    const done = detail({
+      status: 'DONE',
+      assignee: KARIM,
+      allowedActions: ['CLOSE', 'REQUEST_CORRECTION'],
+      timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN },
+    });
+    setup({ me: TEACHER, details: [done], messages: [KARIM_REPLY] });
+
+    expect(await screen.findByRole('button', { name: 'Clôturer' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Renvoyer à corriger' })).toBeEnabled();
+    // Demande en lecture seule : pas de bouton grisé « Annuler la demande » ni « Changer la priorité ».
+    expect(screen.queryByRole('button', { name: 'Annuler la demande' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Changer la priorité' })).toBeNull();
+  });
+
+  it('prise en charge sans action permise : aucun bouton d’action', async () => {
+    setup({ me: TEACHER, details: [detail({ ...REQUESTER_TAKEN, allowedActions: [] })], messages: [KARIM_REPLY] });
+    expect(await screen.findByText('Karim s’occupe de votre demande.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Annuler|Clôturer|Renvoyer|Valider|Changer|Accepter|Commencer/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Retour à l’accueil' })).toBeVisible();
   });
 
