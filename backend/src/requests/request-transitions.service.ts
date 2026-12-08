@@ -19,6 +19,7 @@ import {
   type TransitionResult,
 } from './domain/request-state-machine';
 import {
+  informedManagers,
   readRulesSnapshot,
   RequestPolicyLoader,
   toPolicyCategory,
@@ -144,6 +145,12 @@ export class RequestTransitionsService {
     if (!request || !category || !policyRequest || !canReadRequest(user, policyRequest, toPolicyCategory(category))) {
       await this.logDenied(user, id, ctx, 'NOT_VISIBLE');
       throw new AppException('NOT_FOUND');
+    }
+    // Prise d'une demande diffusée (022, D2) : seulement par la route « répondre et prendre », avec la réponse
+    // vocale, jamais par une action nue. TAKE reste dans allowedActions : l'interface en déduit son bouton.
+    if (input.action === 'TAKE') {
+      await this.logDenied(user, id, ctx, 'FORBIDDEN_TAKE');
+      throw new AppException('FORBIDDEN');
     }
     if (input.version !== request.version) throw new AppException('STATE_CHANGED');
 
@@ -366,7 +373,7 @@ export class RequestTransitionsService {
       });
     }
     // Les lecteurs de la demande rafraîchissent liste et détail (contracts/realtime-events.md).
-    this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...category.managers.map((m) => m.userId)], {
+    this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...informedManagers(after, category)], {
       requestId: after.id,
       status: after.status,
       version: after.version,
@@ -437,8 +444,9 @@ export class RequestTransitionsService {
     result: SuccessfulTransition,
     actorId: string | null,
   ): Promise<Notification[]> {
-    // Demande prise en charge (018) : son responsable seul ; libre : tous les admins de la catégorie.
-    const managers = after.adminOwnerId ? [after.adminOwnerId] : category.managers.map((m) => m.userId);
+    // Demande prise en charge (018) : son responsable seul ; libre : tous les admins de la catégorie (aucun
+    // pour une demande diffusée, D5).
+    const managers = after.adminOwnerId ? [after.adminOwnerId] : informedManagers(after, category);
     const created: Notification[] = [];
     for (const { users, type } of transitionNotifications(result, before, after, managers)) {
       created.push(...(await this.notifications.notifyInTx(tx, users, actorId, { type, requestId: after.id, priority: after.priority })));

@@ -42,6 +42,14 @@ export function readRulesSnapshot(request: Pick<Request, 'rulesSnapshot'>): Requ
   return request.rulesSnapshot as unknown as RequestRulesSnapshot;
 }
 
+/**
+ * Admins de la catégorie à tenir informés d'une demande (notifications, temps réel). Aucun pour une demande
+ * diffusée (022, D5) : un admin qui n'est pas membre de la catégorie n'en voit rien.
+ */
+export function informedManagers(request: Pick<Request, 'rulesSnapshot'>, category: Pick<CategoryWithMembers, 'managers'>): string[] {
+  return readRulesSnapshot(request).broadcast === true ? [] : category.managers.map((m) => m.userId);
+}
+
 export function toPolicyRequest(
   request: Pick<
     Request,

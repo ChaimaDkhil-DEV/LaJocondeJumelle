@@ -8,8 +8,9 @@ import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SuperAdminAlertsService } from '../notifications/super-admin-alerts.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { canReadRequest, canWriteInThread, isReadOnlyStatus } from '../requests/domain/access-policy';
+import { canReadRequestAudio, canWriteInThread, isReadOnlyStatus } from '../requests/domain/access-policy';
 import {
+  informedManagers,
   RequestPolicyLoader,
   toPolicyCategory,
   toPolicyRequest,
@@ -146,9 +147,9 @@ export class MessagesService {
         return { messageId: message.id, pending };
       });
       await this.notifications.flushAfterCommit(pending);
-      // Tous les lecteurs de la demande sauf l'auteur rechargent le fil.
+      // Tous les lecteurs de la demande sauf l'auteur rechargent le fil (demande diffusée : sans les admins, D5).
       this.realtime.emitToUsers(
-        [request.requesterId, request.assigneeId, ...category.managers.map((m) => m.userId)].filter((id) => id !== user.id),
+        [request.requesterId, request.assigneeId, ...informedManagers(request, category)].filter((id) => id !== user.id),
         'message:new',
         { requestId, messageId },
       );
@@ -171,9 +172,10 @@ export class MessagesService {
    */
   private participants(request: Request, category: CategoryWithMembers): string[] {
     if (request.assigneeId) return [request.requesterId, request.assigneeId];
-    // Demande prise en charge (018) : seul son responsable ; libre : tous les admins de la catégorie.
+    // Demande prise en charge (018) : seul son responsable ; libre : tous les admins de la catégorie (aucun
+    // pour une demande diffusée, D5).
     if (request.adminOwnerId) return [request.requesterId, request.adminOwnerId];
-    return [request.requesterId, ...category.managers.map((m) => m.userId)];
+    return [request.requesterId, ...informedManagers(request, category)];
   }
 
   private async readable(
@@ -183,7 +185,8 @@ export class MessagesService {
   ): Promise<{ request: Request; category: CategoryWithMembers }> {
     const request = UUID.test(requestId) ? await this.prisma.request.findUnique({ where: { id: requestId } }) : null;
     const category = request && (await this.policies.category(request.categoryId));
-    if (!request || !category || !canReadRequest(user, toPolicyRequest(request), toPolicyCategory(category))) {
+    // Le fil fait partie du contenu : demande diffusée, vue complète seulement (022, D5) ; inchangé sinon.
+    if (!request || !category || !canReadRequestAudio(user, toPolicyRequest(request), toPolicyCategory(category))) {
       await this.logDenied(user, requestId, ctx, 'NOT_VISIBLE');
       throw new AppException('NOT_FOUND');
     }

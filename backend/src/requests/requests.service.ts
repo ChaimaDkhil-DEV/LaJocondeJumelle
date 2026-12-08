@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type Request } from '@prisma/client';
+import { Prisma, type Request, type RequestEventType } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { readAssistToken, type AssistTokenPayload } from '../common/assist-token';
@@ -13,13 +13,14 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SuperAdminAlertsService } from '../notifications/super-admin-alerts.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SettingsService } from '../settings/settings.service';
-import { allowedActions, canCreateInCategory, canPickRecipient, canReadRequest } from './domain/access-policy';
+import { allowedActions, broadcastView, canCreateInCategory, canPickRecipient, canReadRequest } from './domain/access-policy';
 import { applyAction, type TransitionResult } from './domain/request-state-machine';
 import { deadlineAfterPriorityChange, NO_DEADLINE, nextDeadlineState } from './domain/deadlines';
 import { TRACKING_GROUPS, TRACKING_GROUP_NAMES, type TrackingGroup } from './domain/tracking';
 import { visibleRequestsWhere } from './domain/visibility';
 import { RequestTransitionsService } from './request-transitions.service';
 import {
+  informedManagers,
   readRulesSnapshot,
   RequestPolicyLoader,
   toPolicyCategory,
@@ -37,6 +38,12 @@ import {
 } from './requests.mapper';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Historique d'une demande diffusée vue en résumé (022, D5) : les étapes seulement. Liste fermée : un type
+ * ajouté plus tard reste caché tant qu'il n'est pas jugé sans contenu (ni fil, ni fichier, ni texte libre).
+ */
+const SUMMARY_EVENT_TYPES: readonly RequestEventType[] = ['CREATED', 'STATUS_CHANGED', 'PRIORITY_CHANGED', 'ASSIGNED', 'REASSIGNED', 'OVERDUE'];
 
 export interface RequestContext {
   ip: string | null;
@@ -314,12 +321,15 @@ export class RequestsService {
 
   /**
    * Historique complet et chronologique (FR-029) : auteur (null = système), valeurs avant/après ;
-   * les noms des employés affectés sont ajoutés aux identifiants pour l'affichage.
+   * les noms des employés affectés sont ajoutés aux identifiants pour l'affichage. Résumé d'une demande
+   * diffusée (022, D5) : les seules étapes (SUMMARY_EVENT_TYPES), sans commentaire (texte libre) ; ni fil
+   * ni fichier.
    */
   async history(user: AuthenticatedUser, id: string, ctx: RequestContext) {
-    await this.readableRequest(user, id, ctx);
+    const { request, category } = await this.readableRequest(user, id, ctx);
+    const summary = broadcastView(user, toPolicyRequest(request), toPolicyCategory(category)) === 'SUMMARY';
     const events = await this.prisma.requestEvent.findMany({
-      where: { requestId: id },
+      where: { requestId: id, ...(summary ? { type: { in: [...SUMMARY_EVENT_TYPES] } } : {}) },
       include: { actor: { select: { id: true, displayName: true } } },
       orderBy: [{ createdAt: 'asc' }, { seq: 'asc' }],
     });
@@ -345,7 +355,7 @@ export class RequestsService {
       actor: e.actor,
       fromValue: withName(e.fromValue),
       toValue: withName(e.toValue),
-      comment: e.comment,
+      comment: summary ? null : e.comment,
       createdAt: e.createdAt,
     }));
   }
@@ -422,7 +432,7 @@ export class RequestsService {
       return dto.priority === 'URGENT' ? this.superAdminAlerts.alertInTx(tx, id, 'URGENT', user.id) : [];
     });
     await this.notifications.flushAfterCommit(pending);
-    this.realtime.emitRequestUpdated([request.requesterId, request.assigneeId, ...category.managers.map((m) => m.userId)], {
+    this.realtime.emitRequestUpdated([request.requesterId, request.assigneeId, ...informedManagers(request, category)], {
       requestId: id,
       status: request.status,
       version: request.version + 1,

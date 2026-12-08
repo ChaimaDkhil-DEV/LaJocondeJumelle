@@ -1,0 +1,194 @@
+import type { Permission, RequestStatus, Role } from '@prisma/client';
+import { permissionsFor, type PolicyUser } from '../../src/common/authorization';
+import {
+  actorsFor,
+  allowedActions,
+  broadcastView,
+  canReadRequest,
+  canReadRequestAudio,
+  canWriteInThread,
+  isBroadcastMember,
+  isObserver,
+  type PolicyCategory,
+  type PolicyRequest,
+} from '../../src/requests/domain/access-policy';
+import type { RulesSnapshot } from '../../src/requests/domain/request-state-machine';
+import { visibleRequestsWhere } from '../../src/requests/domain/visibility';
+
+/** Diffusion à une catégorie (022) — spec.md §D5 « Who can read what ». */
+
+const DEFAULT_PERMISSIONS: Record<Role, Permission[]> = {
+  SUPER_ADMIN: [],
+  EMPLOYEE: ['REQUEST_CREATE', 'PRIORITY_CHANGE_OWN'],
+  ADMIN: ['REQUEST_CREATE', 'PRIORITY_CHANGE_OWN', 'PRIORITY_CHANGE_MANAGED', 'REQUEST_REASSIGN'],
+  PARENT: [],
+};
+
+function user(id: string, role: Role, extra: Partial<PolicyUser> = {}): PolicyUser {
+  return { id, role, active: true, permissions: permissionsFor(role, DEFAULT_PERMISSIONS[role]), ...extra };
+}
+
+const enseignante = user('enseignante', 'EMPLOYEE');
+const membreA = user('membre-a', 'EMPLOYEE');
+const membreB = user('membre-b', 'EMPLOYEE');
+const autre = user('autre', 'EMPLOYEE');
+const admin = user('admin', 'ADMIN');
+const adminMembre = user('admin-membre', 'ADMIN');
+const responsable = user('responsable', 'ADMIN');
+const superadmin = user('superadmin', 'SUPER_ADMIN');
+const membreInactif = user('membre-inactif', 'EMPLOYEE', { active: false });
+
+const surveillance: PolicyCategory = {
+  id: 'surveillance',
+  active: true,
+  creatorRoles: ['EMPLOYEE'],
+  // L'enseignante est aussi destinataire : elle ne devient jamais « membre » de sa propre demande.
+  recipientIds: new Set(['membre-a', 'membre-b', 'admin-membre', 'membre-inactif', 'enseignante']),
+  managerIds: new Set(['responsable']),
+  routingMode: 'BROADCAST',
+};
+
+const broadcastRules: RulesSnapshot = {
+  circuit: 'A_DIRECT',
+  closureMode: 'REQUESTER',
+  autoCloseAfterMinutes: 1440,
+  finalValidation: false,
+  assignmentMode: 'MANUAL',
+  photoRequired: false,
+  broadcast: true,
+};
+
+function request(status: RequestStatus, extra: Partial<PolicyRequest> = {}): PolicyRequest {
+  return {
+    kind: 'WORK',
+    status,
+    rules: broadcastRules,
+    hasVoice: true,
+    hasDescription: false,
+    requesterId: 'enseignante',
+    assigneeId: null,
+    autoCloseAt: null,
+    categoryId: 'surveillance',
+    ...extra,
+  };
+}
+
+const sentUnassigned = request('SENT');
+const accepted = request('ACCEPTED', { assigneeId: 'membre-a' });
+
+describe('broadcastView — matrice D5', () => {
+  it.each<[string, PolicyUser, 'FULL' | 'SUMMARY' | null, 'FULL' | 'SUMMARY' | null]>([
+    ['demandeur', enseignante, 'FULL', 'FULL'],
+    ['membre qui a pris la demande', membreA, 'FULL', 'FULL'],
+    ['autre membre', membreB, 'FULL', 'SUMMARY'],
+    ['employé non membre', autre, null, null],
+    ['admin non membre', admin, null, null],
+    ['admin de la catégorie, non membre', responsable, null, null],
+    ['admin membre', adminMembre, 'FULL', 'SUMMARY'],
+    ['super administrateur', superadmin, 'SUMMARY', 'SUMMARY'],
+    ['membre désactivé', membreInactif, null, null],
+  ])('%s : avant la prise %s, après %s', (_label, who, before, after) => {
+    expect(broadcastView(who, sentUnassigned, surveillance)).toBe(before);
+    expect(broadcastView(who, accepted, surveillance)).toBe(after);
+    // L'audio n'est servi qu'en vue complète ; la lecture suit la vue.
+    expect(canReadRequestAudio(who, sentUnassigned, surveillance)).toBe(before === 'FULL');
+    expect(canReadRequestAudio(who, accepted, surveillance)).toBe(after === 'FULL');
+    expect(canReadRequest(who, sentUnassigned, surveillance)).toBe(before !== null);
+    expect(canReadRequest(who, accepted, surveillance)).toBe(after !== null);
+  });
+
+  it('null pour une demande non diffusée (instantané sans broadcast)', () => {
+    const legacy = request('SENT', { rules: { ...broadcastRules, broadcast: undefined }, assigneeId: 'membre-a' });
+    expect(broadcastView(enseignante, legacy, surveillance)).toBeNull();
+    expect(broadcastView(superadmin, legacy, surveillance)).toBeNull();
+  });
+
+  it('un brouillon diffusé n’est visible que de son auteur', () => {
+    const draft = request('DRAFT');
+    expect(broadcastView(enseignante, draft, surveillance)).toBe('FULL');
+    for (const who of [membreA, superadmin, adminMembre]) {
+      expect(broadcastView(who, draft, surveillance)).toBeNull();
+      expect(canReadRequest(who, draft, surveillance)).toBe(false);
+      expect(canReadRequestAudio(who, draft, surveillance)).toBe(false);
+    }
+  });
+
+  it('un membre retiré de la catégorie après avoir pris la demande la garde en entier', () => {
+    const sansA: PolicyCategory = { ...surveillance, recipientIds: new Set(['membre-b']) };
+    expect(broadcastView(membreA, accepted, sansA)).toBe('FULL');
+  });
+});
+
+describe('isBroadcastMember et acteur MEMBER', () => {
+  it('le demandeur n’est jamais membre, même destinataire de la catégorie', () => {
+    expect(isBroadcastMember(enseignante, sentUnassigned, surveillance)).toBe(false);
+    expect(actorsFor(enseignante, sentUnassigned, surveillance)).toEqual(['REQUESTER']);
+    expect(allowedActions(enseignante, sentUnassigned, surveillance)).not.toContain('TAKE');
+  });
+
+  it('un membre est MEMBER tant que la demande est envoyée et libre, et peut la prendre', () => {
+    expect(isBroadcastMember(membreB, sentUnassigned, surveillance)).toBe(true);
+    expect(actorsFor(membreB, sentUnassigned, surveillance)).toEqual(['MEMBER']);
+    expect(allowedActions(membreB, sentUnassigned, surveillance)).toContain('TAKE');
+    expect(allowedActions(adminMembre, sentUnassigned, surveillance)).toContain('TAKE');
+    // La réponse passe par la route « répondre et prendre » (Task 5), pas par le fil.
+    expect(canWriteInThread(membreB, sentUnassigned, surveillance)).toBe(false);
+  });
+
+  it('plus de MEMBER une fois la demande prise', () => {
+    expect(actorsFor(membreB, accepted, surveillance)).toEqual([]);
+    expect(allowedActions(membreB, accepted, surveillance)).toEqual([]);
+    expect(actorsFor(membreA, accepted, surveillance)).toEqual(['ASSIGNEE']);
+  });
+
+  it('un membre désactivé ou un non-membre n’est pas MEMBER', () => {
+    expect(isBroadcastMember(membreInactif, sentUnassigned, surveillance)).toBe(false);
+    expect(isBroadcastMember(autre, sentUnassigned, surveillance)).toBe(false);
+    expect(actorsFor(autre, sentUnassigned, surveillance)).toEqual([]);
+  });
+
+  it('pas de MEMBER sur une demande non diffusée, même pour un destinataire de la catégorie', () => {
+    const direct: PolicyCategory = { ...surveillance, routingMode: 'DIRECT' };
+    const legacy = request('SENT', { rules: { ...broadcastRules, broadcast: undefined }, assigneeId: 'membre-a' });
+    expect(isBroadcastMember(membreB, legacy, direct)).toBe(false);
+    expect(actorsFor(membreB, legacy, direct)).toEqual([]);
+  });
+});
+
+describe('isObserver', () => {
+  it('l’administration ne consulte pas une demande diffusée, sauf le super administrateur', () => {
+    expect(isObserver(admin, sentUnassigned, surveillance)).toBe(false);
+    expect(isObserver(responsable, sentUnassigned, surveillance)).toBe(false);
+    expect(isObserver(superadmin, sentUnassigned, surveillance)).toBe(true);
+  });
+
+  it('inchangé pour une demande DIRECT (régression)', () => {
+    const direct: PolicyCategory = { ...surveillance, routingMode: 'DIRECT' };
+    const legacy = request('SENT', { rules: { ...broadcastRules, broadcast: undefined }, assigneeId: 'membre-a' });
+    expect(isObserver(admin, legacy, direct)).toBe(true);
+    expect(canReadRequest(admin, legacy, direct)).toBe(true);
+    expect(canReadRequestAudio(admin, legacy, direct)).toBe(true);
+  });
+
+  it('une clôture confiée à l’administration ne donne pas accès à l’admin non membre', () => {
+    const managerClosure = request('DONE', { assigneeId: 'membre-a', rules: { ...broadcastRules, closureMode: 'MANAGER' } });
+    expect(canReadRequest(responsable, managerClosure, surveillance)).toBe(false);
+    expect(allowedActions(responsable, managerClosure, surveillance)).toEqual([]);
+  });
+});
+
+describe('visibleRequestsWhere — diffusion', () => {
+  it('ajoute, pour tout rôle, les demandes diffusées des catégories dont l’utilisateur est membre, sauf les siennes', () => {
+    for (const who of [membreA, admin]) {
+      const where = JSON.stringify(visibleRequestsWhere(who));
+      expect(where).toContain('"path":["broadcast"]');
+      expect(where).toContain(`"recipients":{"some":{"userId":"${who.id}"}}`);
+      expect(where).toContain(`"requesterId":{"not":"${who.id}"}`);
+    }
+  });
+
+  it('la consultation ADMIN reste limitée à DIRECT et PEER', () => {
+    expect(JSON.stringify(visibleRequestsWhere(admin))).toContain('"routingMode":{"in":["DIRECT","PEER"]}');
+    expect(JSON.stringify(visibleRequestsWhere(admin))).not.toContain('"in":["DIRECT","PEER","BROADCAST"]');
+  });
+});
