@@ -55,17 +55,13 @@ export class BroadcastTakeoverService {
     const category = request && (await this.policies.category(request.categoryId));
     const policyRequest = request && toPolicyRequest(request);
     const policyCategory = category && toPolicyCategory(category);
+    if (!request || !category || !policyRequest || !policyCategory || request.kind !== 'WORK' || !canReadRequest(user, policyRequest, policyCategory)) {
+      await this.logDenied(user, requestId, ctx, 'NOT_VISIBLE');
+      throw new AppException('NOT_FOUND');
+    }
     // Membre actif et actuel de la catégorie, jamais le demandeur ; sinon 404, comme une demande inexistante.
-    if (
-      !request ||
-      !category ||
-      !policyRequest ||
-      !policyCategory ||
-      request.kind !== 'WORK' ||
-      !canReadRequest(user, policyRequest, policyCategory) ||
-      !isBroadcastMember(user, policyRequest, policyCategory)
-    ) {
-      await this.logDenied(user, requestId, ctx);
+    if (!isBroadcastMember(user, policyRequest, policyCategory)) {
+      await this.logDenied(user, requestId, ctx, 'NOT_BROADCAST_MEMBER');
       throw new AppException('NOT_FOUND');
     }
 
@@ -188,13 +184,13 @@ export class BroadcastTakeoverService {
     throw new AppException('CONFLICT', undefined, 'Cette réponse a déjà été envoyée pour une autre demande. Enregistrez-la de nouveau.');
   }
 
-  private async logDenied(user: AuthenticatedUser, id: string, ctx: RequestContext): Promise<void> {
+  private async logDenied(user: AuthenticatedUser, id: string, ctx: RequestContext, reason: 'NOT_VISIBLE' | 'NOT_BROADCAST_MEMBER'): Promise<void> {
     await this.audit.log('ACCESS_DENIED', {
       actorId: user.id,
       targetType: 'Request',
       targetId: id.slice(0, 64),
       ip: ctx.ip,
-      details: { reason: 'NOT_BROADCAST_MEMBER', route: ctx.route, method: ctx.method, channel: 'http' },
+      details: { reason, route: ctx.route, method: ctx.method, channel: 'http' },
     });
   }
 }

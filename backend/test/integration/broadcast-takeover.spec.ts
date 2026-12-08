@@ -1,10 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import request from 'supertest';
 import { UserRateLimiter } from '../../src/common/upload-rate-limit.guard';
 import { RealtimeService } from '../../src/realtime/realtime.service';
+import { RequestTransitionsService } from '../../src/requests/request-transitions.service';
 import { CATEGORIES, categoryId as categoryIdByName, loginAs, seedDemo, userId } from '../utils/auth-helpers';
 import { createTestApp, TEST_ORIGIN } from '../utils/test-app';
 import { resetDatabase } from '../utils/test-db';
@@ -98,11 +99,16 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
       const bodyA = { voiceFileId: await uploadVoice('surveillant'), clientId: randomUUID() };
       const bodyB = { voiceFileId: await uploadVoice('surveillant2'), clientId: randomUUID() };
 
+      // Les deux appels partent avant qu'aucun ne réponde (Promise.all) ; l'API les traite en parallèle sur deux
+      // connexions de la base. Preuve qu'ils se chevauchent : sans la condition status/assigneeId, l'essai 1 donne [201, 201].
       const [a, b] = await Promise.all([replyAndTake('surveillant', requestId, bodyA), replyAndTake('surveillant2', requestId, bodyB)]);
 
       const label = `essai ${i}: ${a.status} ${JSON.stringify(a.body?.error ?? '')} / ${b.status} ${JSON.stringify(b.body?.error ?? '')}`;
       expect({ label, statuses: [a.status, b.status].sort() }).toEqual({ label, statuses: [201, 409] });
       const [winner, loser] = a.status === 201 ? (['surveillant', b] as const) : (['surveillant2', a] as const);
+      // Le vocal du perdant reste provisoire (D2) : le job des fichiers orphelins le supprimera.
+      const loserFile = await prisma.file.findUniqueOrThrow({ where: { id: (a.status === 201 ? bodyB : bodyA).voiceFileId } });
+      expect(loserFile.requestId).toBeNull();
       const messages = await voiceMessages(requestId);
       expect(messages).toHaveLength(1);
       expect(messages[0].authorId).toBe(ids[winner]);
@@ -141,6 +147,54 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
       ids.surveillant,
     );
   });
+
+  it.each([
+    ['contrainte d’unicité (P2002) : 409 CONFLICT', () => new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: Prisma.prismaVersion.client }), 409, 'CONFLICT'],
+    ['erreur inattendue : 500', () => new Error('panne simulée'), 500, 'INTERNAL_ERROR'],
+  ] as const)(
+    'échec après l’écriture qui décide, %s ; tout est annulé, la demande reste libre',
+    async (_label, failure, status, code) => {
+      const requestId = await freshRequest();
+      const before = await prisma.request.findUniqueOrThrow({ where: { id: requestId } });
+      const eventsBefore = await prisma.requestEvent.count({ where: { requestId } });
+      const notificationsBefore = await prisma.notification.count({ where: { requestId } });
+      const voiceFileId = await uploadVoice('surveillant');
+      // Échec provoqué dans la transaction, une fois la demande prise et le message écrit (vus de la transaction).
+      const seenInTx: { status?: string; assigneeId?: string | null; voiceMessages?: number } = {};
+      const record = jest.spyOn(app.get(RequestTransitionsService), 'recordTransition').mockImplementationOnce(async (tx, _before, after) => {
+        seenInTx.status = after.status;
+        seenInTx.assigneeId = after.assigneeId;
+        seenInTx.voiceMessages = await tx.message.count({ where: { requestId, kind: 'VOICE' } });
+        throw failure();
+      });
+      let res: request.Response;
+      try {
+        res = await replyAndTake('surveillant', requestId, { voiceFileId, clientId: randomUUID() });
+      } finally {
+        record.mockRestore();
+      }
+      expect(seenInTx).toEqual({ status: 'ACCEPTED', assigneeId: ids.surveillant, voiceMessages: 1 });
+      expect(res.status).toBe(status);
+      expect(res.body.error.code).toBe(code);
+
+      const row = await prisma.request.findUniqueOrThrow({ where: { id: requestId } });
+      expect({ status: row.status, assigneeId: row.assigneeId, version: row.version, assignedAt: row.assignedAt, acceptedAt: row.acceptedAt }).toEqual({
+        status: 'SENT',
+        assigneeId: null,
+        version: before.version,
+        assignedAt: null,
+        acceptedAt: null,
+      });
+      await expect(prisma.requestEvent.count({ where: { requestId } })).resolves.toBe(eventsBefore);
+      await expect(prisma.notification.count({ where: { requestId } })).resolves.toBe(notificationsBefore);
+      await expect(prisma.notification.count({ where: { requestId, type: 'VOICE_REQUEST_TAKEN' } })).resolves.toBe(0);
+      expect(await voiceMessages(requestId)).toHaveLength(0);
+      expect((await prisma.file.findUniqueOrThrow({ where: { id: voiceFileId } })).requestId).toBeNull();
+
+      // Toujours libre : un autre membre la prend normalement.
+      expect((await reply('surveillant2', requestId)).status).toBe(201);
+    },
+  );
 
   it('le renvoi du gagnant avec le même clientId est idempotent : 200, toujours un seul message', async () => {
     const requestId = await freshRequest();
@@ -214,6 +268,9 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
       const res = await reply('remplacant', requestId);
       expect(res.status).toBe(404);
       await expect(prisma.auditLog.count({ where: { action: 'ACCESS_DENIED', actorId: ids.remplacant } })).resolves.toBe(denied + 1);
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'ACCESS_DENIED', actorId: ids.remplacant }, orderBy: { createdAt: 'desc' } });
+      // Demande lisible pour lui (résumé) ? Non : il n'est plus membre, il ne la voit plus du tout.
+      expect((log.details as { reason: string }).reason).toBe('NOT_VISIBLE');
       const row = await prisma.request.findUniqueOrThrow({ where: { id: requestId } });
       expect(row.status).toBe('SENT');
       expect(row.assigneeId).toBeNull();
@@ -236,6 +293,23 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
       await prisma.user.update({ where: { id: ids.autre }, data: { active: true } });
       cookies.autre = await loginAs(app, 'autre');
     }
+  });
+
+  it('journalise NOT_VISIBLE pour une demande inconnue ou mal formée, NOT_BROADCAST_MEMBER pour une demande lue mais non prenable', async () => {
+    const lastReason = async (who: string) =>
+      (
+        (await prisma.auditLog.findFirstOrThrow({ where: { action: 'ACCESS_DENIED', actorId: ids[who] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }))
+          .details as { reason: string }
+      ).reason;
+    for (const id of [randomUUID(), 'pas-un-uuid']) {
+      const res = await replyAndTake('surveillant', id, { voiceFileId: randomUUID(), clientId: randomUUID() });
+      expect(res.status).toBe(404);
+      expect(await lastReason('surveillant')).toBe('NOT_VISIBLE');
+    }
+    // L'enseignante lit sa propre demande, mais n'en est jamais preneuse.
+    const requestId = await freshRequest();
+    expect((await reply('enseignante', requestId)).status).toBe(404);
+    expect(await lastReason('enseignante')).toBe('NOT_BROADCAST_MEMBER');
   });
 
   it('l’enseignante n’est jamais membre de sa propre demande, même destinataire de la catégorie : 404', async () => {
