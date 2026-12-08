@@ -1,11 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import type { DeadlineStage, Priority, RequestStatus } from '@prisma/client';
+import type { DeadlineStage, Prisma, Priority, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG } from '../config/config.module';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { readRulesSnapshot } from '../requests/request-policy.loader';
 import { JOB_INTERVAL_MS } from './job-interval';
 
 interface OverdueRow {
@@ -18,6 +19,7 @@ interface OverdueRow {
   assigneeId: string | null;
   categoryId: string;
   adminOwnerId: string | null;
+  rulesSnapshot: Prisma.JsonValue;
 }
 
 /**
@@ -63,14 +65,15 @@ export class OverdueJob {
         AND "currentStage" IS NOT NULL
         AND "currentDueAt" < now()
         AND "overdueStage" IS DISTINCT FROM "currentStage"
-      RETURNING "id", "currentStage", "status", "version", "priority", "requesterId", "assigneeId", "categoryId", "adminOwnerId"`;
+      RETURNING "id", "currentStage", "status", "version", "priority", "requesterId", "assigneeId", "categoryId", "adminOwnerId", "rulesSnapshot"`;
 
     for (const row of rows) {
       // Admins de la catégorie prévenus seulement en mode « via l'administration » : ailleurs, l'administration
-      // consulte sans avoir d'action à faire (le super administrateur garde ses propres alertes).
+      // consulte sans avoir d'action à faire (le super administrateur garde ses propres alertes). Jamais pour une
+      // demande diffusée (022, D5 : un admin non membre n'en voit rien), même si la catégorie a changé de mode depuis.
       const category = await this.prisma.category.findUnique({ where: { id: row.categoryId }, select: { routingMode: true } });
       const managers =
-        category?.routingMode === 'VIA_ADMIN'
+        category?.routingMode === 'VIA_ADMIN' && readRulesSnapshot(row).broadcast !== true
           ? (await this.prisma.categoryManager.findMany({ where: { categoryId: row.categoryId } })).map((m) => m.userId)
           : [];
       const pending = await this.prisma.$transaction(async (tx) => {

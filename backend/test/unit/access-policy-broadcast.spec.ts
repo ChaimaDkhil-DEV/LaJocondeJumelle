@@ -113,6 +113,16 @@ describe('broadcastView — matrice D5', () => {
     }
   });
 
+  it('un super administrateur destinataire de la catégorie est un membre : vue complète avant la prise, résumé après', () => {
+    const avecSuper: PolicyCategory = { ...surveillance, recipientIds: new Set([...surveillance.recipientIds, 'superadmin']) };
+    expect(isBroadcastMember(superadmin, sentUnassigned, avecSuper)).toBe(true);
+    expect(broadcastView(superadmin, sentUnassigned, avecSuper)).toBe('FULL');
+    expect(canReadRequestAudio(superadmin, sentUnassigned, avecSuper)).toBe(true);
+    expect(allowedActions(superadmin, sentUnassigned, avecSuper)).toContain('TAKE');
+    expect(broadcastView(superadmin, accepted, avecSuper)).toBe('SUMMARY');
+    expect(canReadRequestAudio(superadmin, accepted, avecSuper)).toBe(false);
+  });
+
   it('un membre retiré de la catégorie après avoir pris la demande la garde en entier', () => {
     const sansA: PolicyCategory = { ...surveillance, recipientIds: new Set(['membre-b']) };
     expect(broadcastView(membreA, accepted, sansA)).toBe('FULL');
@@ -185,6 +195,13 @@ describe('visibleRequestsWhere — diffusion', () => {
       expect(where).toContain(`"recipients":{"some":{"userId":"${who.id}"}}`);
       expect(where).toContain(`"requesterId":{"not":"${who.id}"}`);
     }
+  });
+
+  it('les clauses ADMIN écartent les demandes diffusées par l’instantané, clé absente comprise (NULL-safe)', () => {
+    const where = JSON.stringify(visibleRequestsWhere(admin));
+    expect(where).not.toContain('"routingMode":{"not":"BROADCAST"}');
+    // Clé absente (anciennes demandes) ou différente de true : jamais une négation seule.
+    expect(where.match(/"NOT":\{"rulesSnapshot":\{"path":\["broadcast"\],"equals":true\}\}/g)).toHaveLength(2);
   });
 
   it('la consultation ADMIN reste limitée à DIRECT et PEER', () => {

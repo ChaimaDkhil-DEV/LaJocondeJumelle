@@ -1,5 +1,16 @@
-import type { Prisma, RoutingMode } from '@prisma/client';
+import { Prisma, type RoutingMode } from '@prisma/client';
 import type { PolicyUser } from '../../common/authorization';
+
+/** Demande diffusée (022) : décidé par l'instantané des règles, comme isBroadcast (access-policy). */
+const BROADCAST: Prisma.RequestWhereInput = { rulesSnapshot: { path: ['broadcast'], equals: true } };
+
+/**
+ * Demande non diffusée, sûre face à NULL : les anciennes demandes n'ont pas la clé `broadcast`, et le chemin JSON
+ * absent vaut NULL en SQL — `NOT (NULL = true)` les écarterait toutes. La clé absente compte donc explicitement.
+ */
+const NOT_BROADCAST: Prisma.RequestWhereInput = {
+  OR: [{ rulesSnapshot: { path: ['broadcast'], equals: Prisma.AnyNull } }, { NOT: BROADCAST }],
+};
 
 /**
  * Équivalent SQL (filtre Prisma) de canReadRequest, pour les listes, la recherche et les compteurs :
@@ -31,19 +42,18 @@ export function visibleRequestsWhere(user: Pick<PolicyUser, 'id' | 'role' | 'act
           // Diffusée = instantané des règles (chemin JSON), comme canReadRequest ; le détail distingue
           // ensuite vue complète et résumé.
           {
-            rulesSnapshot: { path: ['broadcast'], equals: true },
+            ...BROADCAST,
             category: { recipients: { some: { userId: user.id } } },
             requesterId: { not: user.id },
           },
           // Administration seulement : une ligne restée sur un compte rétrogradé ne donne aucun accès.
-          // Consultation des demandes directes et entre enseignants en lecture seule. Admin de la catégorie :
-          // jamais pour une catégorie diffusée (D5 : un admin non membre ne voit rien). Le mode de la
-          // catégorie sert ici de filtre : une négation sur le chemin JSON risquerait d'écarter aussi les
-          // anciennes demandes, dont l'instantané n'a pas la clé (comparaison à NULL en SQL).
+          // Admins de la catégorie, et consultation des demandes directes et entre enseignants en lecture seule —
+          // jamais une demande diffusée (D5 : un admin non membre n'en voit rien). L'instantané décide, pas le mode
+          // actuel de la catégorie, qui peut avoir changé depuis l'envoi.
           ...(user.role === 'ADMIN'
             ? [
-                { category: { managers: { some: { userId: user.id } }, routingMode: { not: 'BROADCAST' as RoutingMode } } },
-                { category: { routingMode: { in: ['DIRECT', 'PEER'] as RoutingMode[] } } },
+                { AND: [NOT_BROADCAST, { category: { managers: { some: { userId: user.id } } } }] },
+                { AND: [NOT_BROADCAST, { category: { routingMode: { in: ['DIRECT', 'PEER'] as RoutingMode[] } } }] },
               ]
             : []),
         ],

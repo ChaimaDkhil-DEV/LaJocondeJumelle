@@ -258,10 +258,29 @@ export class RequestsService {
       user.id,
       page.items.map((r) => r.id),
     );
+    const summaries = await this.broadcastSummaries(user, page.items);
     return {
-      items: page.items.map((r) => toRequestSummary(r, unread.get(r.id) ?? 0)),
+      // Résumé d'une demande diffusée (D5) : pas de compteur de non-lus, comme dans le détail.
+      items: page.items.map((r) => toRequestSummary(r, summaries.has(r.id) ? 0 : (unread.get(r.id) ?? 0))),
       nextCursor: page.nextCursor,
     };
+  }
+
+  /** Demandes diffusées que l'utilisateur ne voit qu'en résumé (022, D5) parmi `rows`. */
+  private async broadcastSummaries(user: AuthenticatedUser, rows: Request[]): Promise<Set<string>> {
+    const broadcast = rows.filter((r) => readRulesSnapshot(r).broadcast === true);
+    const categories = new Map<string, CategoryWithMembers | null>();
+    for (const categoryId of new Set(broadcast.map((r) => r.categoryId))) {
+      categories.set(categoryId, await this.policies.category(categoryId));
+    }
+    return new Set(
+      broadcast
+        .filter((r) => {
+          const category = categories.get(r.categoryId);
+          return category && broadcastView(user, toPolicyRequest(r), toPolicyCategory(category)) === 'SUMMARY';
+        })
+        .map((r) => r.id),
+    );
   }
 
   /**
