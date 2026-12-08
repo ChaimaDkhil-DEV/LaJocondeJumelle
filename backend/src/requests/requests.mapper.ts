@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import { allowedActions, canWriteInThread, type PolicyAction, type PolicyCategory } from './domain/access-policy';
+import { allowedActions, broadcastView, canWriteInThread, type PolicyAction, type PolicyCategory } from './domain/access-policy';
 import { canAskTakeover, canClaim, canProposeDelegation } from './domain/ownership';
 import { readRulesSnapshot, toPolicyRequest } from './request-policy.loader';
 
@@ -57,12 +57,19 @@ export function toRequestDetail(
   const policyRequest = toPolicyRequest(request);
   const actions: PolicyAction[] = allowedActions(user, policyRequest, category);
   const pendingTransferId = request.transfers[0]?.id ?? null;
+  // Demande diffusée (022, D5) : vue de l'utilisateur ; clé absente pour les autres demandes (FR-009).
+  const view = broadcastView(user, policyRequest, category);
+  // Résumé : enseignante, catégorie, heure et preneur seulement — ni vocal, ni fil, ni pièce jointe, ni
+  // texte libre (la description d'une demande vocale peut en être la transcription).
+  const summary = view === 'SUMMARY';
   return {
-    ...toRequestSummary(request, unreadCount),
-    description: request.description,
-    voice: request.voiceFile
-      ? { fileId: request.voiceFile.id, durationSeconds: Number(request.voiceFile.durationSeconds) }
-      : null,
+    ...toRequestSummary(request, summary ? 0 : unreadCount),
+    ...(view ? { broadcastView: view } : {}),
+    description: summary ? null : request.description,
+    voice:
+      request.voiceFile && !summary
+        ? { fileId: request.voiceFile.id, durationSeconds: Number(request.voiceFile.durationSeconds) }
+        : null,
     rulesSnapshot: {
       circuit: rules.circuit,
       photoRequired: rules.photoRequired,
@@ -83,10 +90,10 @@ export function toRequestDetail(
       closedAt: request.closedAt,
       cancelledAt: request.cancelledAt,
     },
-    proofPhotos: request.files.map((f) => ({ fileId: f.id })),
+    proofPhotos: summary ? [] : request.files.map((f) => ({ fileId: f.id })),
     autoCloseAt: request.autoCloseAt,
     version: request.version,
-    rejectionReason: request.rejectionReason,
+    rejectionReason: summary ? null : request.rejectionReason,
     allowedActions: actions,
     /** Le formulaire de réponse du fil n'est affiché que si l'utilisateur peut écrire. */
     canWriteInThread: canWriteInThread(user, policyRequest, category),

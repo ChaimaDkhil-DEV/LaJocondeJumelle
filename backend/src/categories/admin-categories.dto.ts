@@ -1,4 +1,4 @@
-import { AssignmentMode, Circuit, ClosureMode, Priority, ProofMode, RequestKind, Role, RoutingMode } from '@prisma/client';
+import { AssignmentMode, Circuit, ClosureMode, HomeButton, Priority, ProofMode, RequestKind, Role, RoutingMode } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import { PRIORITY_ORDER } from './category-defaults';
 import {
@@ -83,6 +83,11 @@ export class CreateCategoryDto {
   @IsOptional()
   @IsEnum(ProofMode)
   proofMode?: ProofMode;
+
+  /** Bouton de l'accueil enseignant relié à cette catégorie (022, D3) ; réservé aux catégories diffusées. */
+  @IsOptional()
+  @IsEnum(HomeButton)
+  homeButton?: HomeButton | null;
 }
 
 export class UpdateCategoryDto {
@@ -147,6 +152,11 @@ export class UpdateCategoryDto {
   @IsOptional()
   @IsEnum(ProofMode)
   proofMode?: ProofMode;
+
+  /** Bouton de l'accueil enseignant relié à cette catégorie (022, D3) ; `null` le retire ; réservé aux catégories diffusées. */
+  @IsOptional()
+  @IsEnum(HomeButton)
+  homeButton?: HomeButton | null;
 }
 
 export class MembersDto {

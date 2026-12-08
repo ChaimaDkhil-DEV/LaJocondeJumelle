@@ -75,6 +75,9 @@ const RULES: Record<NotificationType, Rule> = {
   TRANSFER_CANCELLED: NONE,
   TRANSFER_EXPIRED: NONE,
   ADMIN_OWNER_REASSIGNED: NONE,
+  // Demande vocale diffusée (022) : provisoire, la tâche push décide de la catégorie.
+  VOICE_REQUEST_NEW: NONE,
+  VOICE_REQUEST_TAKEN: NONE,
 };
 
 /** Catégorie push d'une notification, ou null si elle reste dans l'application. */

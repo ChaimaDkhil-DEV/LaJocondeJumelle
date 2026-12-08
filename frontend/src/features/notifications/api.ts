@@ -59,7 +59,10 @@ export type NotificationType =
   | 'TRANSFER_REJECTED'
   | 'TRANSFER_CANCELLED'
   | 'TRANSFER_EXPIRED'
-  | 'ADMIN_OWNER_REASSIGNED';
+  | 'ADMIN_OWNER_REASSIGNED'
+  // Demandes vocales diffusées (022)
+  | 'VOICE_REQUEST_NEW'
+  | 'VOICE_REQUEST_TAKEN';
 
 /** Demande de travail ou couverture de classe : détermine la page ouverte. */
 export type RequestKind = 'WORK' | 'COVERAGE';
@@ -143,6 +146,8 @@ export const NOTIFICATION_LABELS: Record<NotificationType, string> = {
   TRANSFER_CANCELLED: t('Transfert annulé'),
   TRANSFER_EXPIRED: t('Transfert expiré'),
   ADMIN_OWNER_REASSIGNED: t('Demande réattribuée'),
+  VOICE_REQUEST_NEW: t('Nouvelle demande vocale'),
+  VOICE_REQUEST_TAKEN: t('Demande prise en charge'),
 };
 
 /**

@@ -1,4 +1,4 @@
-import type { Priority } from '@prisma/client';
+import type { HomeButton, Priority } from '@prisma/client';
 
 export interface DeadlineDurations {
   validationMinutes: number | null;
@@ -24,3 +24,10 @@ export const DEFAULT_COVERAGE_DEADLINES: DeadlineDurations = {
   completionMinutes: null,
   arrivalMinutes: 5,
 };
+
+/** Les trois catégories diffusées reliées aux boutons de l'accueil vocal des enseignants (022, D3). */
+export const TEACHER_VOICE_CATEGORIES: ReadonlyArray<{ name: string; homeButton: HomeButton }> = [
+  { name: 'Administration', homeButton: 'ADMINISTRATION' },
+  { name: 'Surveillance', homeButton: 'SURVEILLANCE' },
+  { name: 'Femme de ménage', homeButton: 'CLEANING' },
+];

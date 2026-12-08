@@ -19,6 +19,7 @@ import {
   type TransitionResult,
 } from './domain/request-state-machine';
 import {
+  informedManagers,
   readRulesSnapshot,
   RequestPolicyLoader,
   toPolicyCategory,
@@ -28,7 +29,7 @@ import {
 import { RequestOwnershipService } from './request-ownership.service';
 import type { RequestContext } from './requests.service';
 
-type SuccessfulTransition = Extract<TransitionResult, { ok: true }>;
+export type SuccessfulTransition = Extract<TransitionResult, { ok: true }>;
 
 /** Origine de l'employé affecté à l'approbation, tracée dans l'historique (FR-008). */
 export type AssigneeSource = 'SNAPSHOT' | 'CATEGORY_CURRENT' | 'MANAGER_CHOICE';
@@ -73,7 +74,7 @@ function fieldError(field: string, message: string): AppException {
 }
 
 /** Horodatages et champs à mettre à jour pour chaque étape appliquée (FR-028). */
-function updateFor(result: SuccessfulTransition, now: Date): Prisma.RequestUncheckedUpdateManyInput {
+export function updateFor(result: SuccessfulTransition, now: Date): Prisma.RequestUncheckedUpdateManyInput {
   const data: Prisma.RequestUncheckedUpdateManyInput = {
     status: result.to,
     autoCloseAt: result.autoCloseAt,
@@ -144,6 +145,12 @@ export class RequestTransitionsService {
     if (!request || !category || !policyRequest || !canReadRequest(user, policyRequest, toPolicyCategory(category))) {
       await this.logDenied(user, id, ctx, 'NOT_VISIBLE');
       throw new AppException('NOT_FOUND');
+    }
+    // Prise d'une demande diffusée (022, D2) : seulement par la route « répondre et prendre », avec la réponse
+    // vocale, jamais par une action nue. TAKE reste dans allowedActions : l'interface en déduit son bouton.
+    if (input.action === 'TAKE') {
+      await this.logDenied(user, id, ctx, 'FORBIDDEN_TAKE');
+      throw new AppException('FORBIDDEN');
     }
     if (input.version !== request.version) throw new AppException('STATE_CHANGED');
 
@@ -366,7 +373,12 @@ export class RequestTransitionsService {
       });
     }
     // Les lecteurs de la demande rafraîchissent liste et détail (contracts/realtime-events.md).
-    this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...category.managers.map((m) => m.userId)], {
+    // Envoi d'une demande diffusée : les membres la voient arriver (022, D6).
+    const members =
+      readRulesSnapshot(after).broadcast === true && result.steps[0].action === 'SUBMIT'
+        ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId)
+        : [];
+    this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...informedManagers(after, category), ...members], {
       requestId: after.id,
       status: after.status,
       version: after.version,
@@ -437,10 +449,15 @@ export class RequestTransitionsService {
     result: SuccessfulTransition,
     actorId: string | null,
   ): Promise<Notification[]> {
-    // Demande prise en charge (018) : son responsable seul ; libre : tous les admins de la catégorie.
-    const managers = after.adminOwnerId ? [after.adminOwnerId] : category.managers.map((m) => m.userId);
+    // Demande prise en charge (018) : son responsable seul ; libre : tous les admins de la catégorie (aucun
+    // pour une demande diffusée, D5).
+    const managers = after.adminOwnerId ? [after.adminOwnerId] : informedManagers(after, category);
     const created: Notification[] = [];
-    for (const { users, type } of transitionNotifications(result, before, after, managers)) {
+    // Demande diffusée envoyée (022, D6) : chaque membre actif de la catégorie, sauf le demandeur.
+    const broadcast = readRulesSnapshot(after).broadcast === true;
+    const members =
+      broadcast && result.steps[0].action === 'SUBMIT' ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId, tx) : [];
+    for (const { users, type } of transitionNotifications(result, before, { ...after, broadcast }, managers, members)) {
       created.push(...(await this.notifications.notifyInTx(tx, users, actorId, { type, requestId: after.id, priority: after.priority })));
     }
     return created;

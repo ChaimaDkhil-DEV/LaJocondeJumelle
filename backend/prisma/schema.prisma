@@ -95,6 +95,15 @@ enum RoutingMode {
   VIA_ADMIN
   DIRECT
   PEER
+  /// Demande vocale diffusée à tous les membres actifs de la catégorie ; la première réponse vocale la prend (022).
+  BROADCAST
+}
+
+/// Gros bouton de l'accueil vocal enseignant (022) : au plus une catégorie par bouton.
+enum HomeButton {
+  ADMINISTRATION
+  SURVEILLANCE
+  CLEANING
 }
 
 enum ClosureMode {
@@ -289,6 +298,10 @@ enum NotificationType {
   TRANSFER_CANCELLED
   TRANSFER_EXPIRED
   ADMIN_OWNER_REASSIGNED
+  /// Membre d'une catégorie diffusée : nouvelle demande vocale à prendre (022).
+  VOICE_REQUEST_NEW
+  /// Autres membres : la demande vocale a été prise par un collègue (022).
+  VOICE_REQUEST_TAKEN
 }
 
 /// Opération sur le responsable administratif d'une demande (018).
@@ -513,6 +526,8 @@ model Category {
   kind                  RequestKind    @default(WORK)
   /// Couverture uniquement : preuve de présence exigée.
   proofMode             ProofMode      @default(PHOTO)
+  /// Bouton de l'accueil vocal enseignant qui adresse cette catégorie (022) ; null : aucun. Unique par bouton.
+  homeButton            HomeButton?    @unique
   createdAt             DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime       @updatedAt @db.Timestamptz(3)
 
@@ -874,14 +889,16 @@ model PushSubscription {
 /// Préférences de notification d'un utilisateur (014) : catégories push et son des urgences.
 /// Créée à la première modification ; absente, toutes les valeurs par défaut s'appliquent.
 model NotificationPreference {
-  userId      String   @id @db.Uuid
-  urgent      Boolean  @default(true)
-  coverage    Boolean  @default(true)
-  unfilled    Boolean  @default(true)
-  attendance  Boolean  @default(true)
+  userId        String   @id @db.Uuid
+  urgent        Boolean  @default(true)
+  coverage      Boolean  @default(true)
+  unfilled      Boolean  @default(true)
+  attendance    Boolean  @default(true)
+  /// Demandes vocales diffusées à la catégorie (022).
+  voiceRequests Boolean  @default(true)
   /// null : jamais réglé sur le compte (son actif) ; sert à la reprise unique de la valeur locale.
-  urgentSound Boolean?
-  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  urgentSound   Boolean?
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

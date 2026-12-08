@@ -26,6 +26,7 @@ import {
   FilePlus,
   Lock,
   MessageSquare,
+  Mic,
   DoorOpen,
   Hand,
   LifeBuoy,
@@ -113,6 +114,9 @@ const NOTIFICATION_ICONS: Record<NotificationType, LucideIcon> = {
   TRANSFER_CANCELLED: Ban,
   TRANSFER_EXPIRED: Hourglass,
   ADMIN_OWNER_REASSIGNED: RefreshCw,
+  // Demandes vocales diffusées (022)
+  VOICE_REQUEST_NEW: Mic,
+  VOICE_REQUEST_TAKEN: UserCheck,
 };
 
 function UrgentMark() {

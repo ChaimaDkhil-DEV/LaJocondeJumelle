@@ -19,7 +19,8 @@
     "seed:volume": "tsx prisma/seed-volume.ts",
     "db:seed:demo": "tsx prisma/seed-demo.ts",
     "demo:en-ligne": "tsx scripts/demo-en-ligne.ts",
-    "preflight:supervision": "tsx scripts/supervision-preflight.ts"
+    "preflight:supervision": "tsx scripts/supervision-preflight.ts",
+    "categories:accueil-vocal": "tsx src/cli/teacher-voice-categories.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

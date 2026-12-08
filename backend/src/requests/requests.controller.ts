@@ -4,8 +4,16 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { clientIp, requestPath } from '../common/request-info';
 import type { Page } from '../common/pagination';
+import { BroadcastTakeoverService } from './broadcast-takeover.service';
 import { RequestTransitionsService } from './request-transitions.service';
-import { ChangePriorityDto, CreateRequestDto, ListRequestsQuery, RequestActionDto, UpdateDraftDto } from './requests.dto';
+import {
+  ChangePriorityDto,
+  CreateRequestDto,
+  ListRequestsQuery,
+  ReplyAndTakeDto,
+  RequestActionDto,
+  UpdateDraftDto,
+} from './requests.dto';
 import type { TrackingGroup } from './domain/tracking';
 import type { RequestDetail, RequestSummary } from './requests.mapper';
 import { RequestsService, type RequestContext } from './requests.service';
@@ -19,6 +27,7 @@ export class RequestsController {
   constructor(
     private readonly requests: RequestsService,
     private readonly transitions: RequestTransitionsService,
+    private readonly takeover: BroadcastTakeoverService,
   ) {}
 
   /** 201 à la création ; 200 si le même clientId a déjà été reçu (renvoi idempotent). */
@@ -85,6 +94,23 @@ export class RequestsController {
     const ctx = contextOf(req);
     await this.transitions.perform(user, id, dto, ctx);
     return this.requests.detail(user, id, ctx);
+  }
+
+  /**
+   * Demande diffusée (022, D2) : la réponse vocale d'un membre la prend, si personne ne l'a prise avant lui.
+   * 201 à la prise ; 200 pour le renvoi du même clientId par le preneur ; 409 REQUEST_ALREADY_TAKEN sinon.
+   */
+  @Post(':id/reply-and-take')
+  async replyAndTake(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: ReplyAndTakeDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RequestDetail> {
+    const { created, detail } = await this.takeover.replyAndTake(user, id, dto, contextOf(req));
+    res.status(created ? 201 : 200);
+    return detail;
   }
 
   @Patch(':id')

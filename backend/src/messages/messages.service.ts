@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type FileKind, type Request } from '@prisma/client';
+import { Prisma, type Request } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { AppException } from '../common/errors';
@@ -8,14 +8,16 @@ import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SuperAdminAlertsService } from '../notifications/super-admin-alerts.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { canReadRequest, canWriteInThread, isReadOnlyStatus } from '../requests/domain/access-policy';
+import { canReadRequestAudio, canWriteInThread, isReadOnlyStatus } from '../requests/domain/access-policy';
 import {
+  informedManagers,
   RequestPolicyLoader,
   toPolicyCategory,
   toPolicyRequest,
   type CategoryWithMembers,
 } from '../requests/request-policy.loader';
 import type { RequestContext } from '../requests/requests.service';
+import { createThreadMessageInTx, ownFreeFiles } from '../requests/thread-messages';
 import { SettingsService } from '../settings/settings.service';
 import type { CreateMessageDto, ListMessagesQuery } from './messages.dto';
 import { MESSAGE_INCLUDE, toMessageResponse, type MessageResponse } from './messages.mapper';
@@ -97,44 +99,23 @@ export class MessagesService {
     if (attachmentIds.length > max) {
       throw fieldError('attachmentFileIds', `${max} pièces jointes au maximum par message.`);
     }
-    if (dto.voiceFileId && !(await this.ownFreeFiles(user, request, [dto.voiceFileId], ['VOICE']))) {
+    if (dto.voiceFileId && !(await ownFreeFiles(this.prisma, user.id, request.id, [dto.voiceFileId], ['VOICE']))) {
       throw fieldError('voiceFileId', 'Message vocal introuvable. Enregistrez-le de nouveau.');
     }
-    if (attachmentIds.length > 0 && !(await this.ownFreeFiles(user, request, attachmentIds, ['PHOTO', 'DOCUMENT']))) {
+    if (attachmentIds.length > 0 && !(await ownFreeFiles(this.prisma, user.id, request.id, attachmentIds, ['PHOTO', 'DOCUMENT']))) {
       throw fieldError('attachmentFileIds', 'Pièce jointe introuvable. Ajoutez-la de nouveau.');
     }
 
     try {
       const { messageId, pending } = await this.prisma.$transaction(async (tx) => {
-        const message = await tx.message.create({
-          data: {
-            requestId,
-            authorId: user.id,
-            clientId: dto.clientId,
-            kind: dto.voiceFileId ? 'VOICE' : 'TEXT',
-            text: dto.text ?? null,
-            voiceFileId: dto.voiceFileId ?? null,
-          },
+        const message = await createThreadMessageInTx(tx, {
+          requestId,
+          authorId: user.id,
+          clientId: dto.clientId,
+          text: dto.text,
+          voiceFileId: dto.voiceFileId,
+          attachmentFileIds: attachmentIds,
         });
-        if (dto.voiceFileId) {
-          await tx.file.update({ where: { id: dto.voiceFileId }, data: { requestId } });
-        }
-        if (attachmentIds.length > 0) {
-          await tx.file.updateMany({ where: { id: { in: attachmentIds } }, data: { requestId, messageId: message.id } });
-        }
-
-        await tx.requestEvent.create({
-          data: { requestId, actorId: user.id, type: 'MESSAGE_ADDED', toValue: { messageId: message.id, kind: message.kind } },
-        });
-        const files = await tx.file.findMany({
-          where: { id: { in: [...(dto.voiceFileId ? [dto.voiceFileId] : []), ...attachmentIds] } },
-          select: { id: true, kind: true },
-        });
-        for (const file of files) {
-          await tx.requestEvent.create({
-            data: { requestId, actorId: user.id, type: 'FILE_ADDED', toValue: { fileId: file.id, kind: file.kind, messageId: message.id } },
-          });
-        }
 
         // Super administrateurs : seulement sur une demande urgente ou en retard (super-admin-policy).
         const supervisors = await this.superAdminAlerts.messageSupervisors(tx, request);
@@ -146,9 +127,9 @@ export class MessagesService {
         return { messageId: message.id, pending };
       });
       await this.notifications.flushAfterCommit(pending);
-      // Tous les lecteurs de la demande sauf l'auteur rechargent le fil.
+      // Tous les lecteurs de la demande sauf l'auteur rechargent le fil (demande diffusée : sans les admins, D5).
       this.realtime.emitToUsers(
-        [request.requesterId, request.assigneeId, ...category.managers.map((m) => m.userId)].filter((id) => id !== user.id),
+        [request.requesterId, request.assigneeId, ...informedManagers(request, category)].filter((id) => id !== user.id),
         'message:new',
         { requestId, messageId },
       );
@@ -171,9 +152,10 @@ export class MessagesService {
    */
   private participants(request: Request, category: CategoryWithMembers): string[] {
     if (request.assigneeId) return [request.requesterId, request.assigneeId];
-    // Demande prise en charge (018) : seul son responsable ; libre : tous les admins de la catégorie.
+    // Demande prise en charge (018) : seul son responsable ; libre : tous les admins de la catégorie (aucun
+    // pour une demande diffusée, D5).
     if (request.adminOwnerId) return [request.requesterId, request.adminOwnerId];
-    return [request.requesterId, ...category.managers.map((m) => m.userId)];
+    return [request.requesterId, ...informedManagers(request, category)];
   }
 
   private async readable(
@@ -183,37 +165,12 @@ export class MessagesService {
   ): Promise<{ request: Request; category: CategoryWithMembers }> {
     const request = UUID.test(requestId) ? await this.prisma.request.findUnique({ where: { id: requestId } }) : null;
     const category = request && (await this.policies.category(request.categoryId));
-    if (!request || !category || !canReadRequest(user, toPolicyRequest(request), toPolicyCategory(category))) {
+    // Le fil fait partie du contenu : demande diffusée, vue complète seulement (022, D5) ; inchangé sinon.
+    if (!request || !category || !canReadRequestAudio(user, toPolicyRequest(request), toPolicyCategory(category))) {
       await this.logDenied(user, requestId, ctx, 'NOT_VISIBLE');
       throw new AppException('NOT_FOUND');
     }
     return { request, category };
-  }
-
-  /** Fichiers téléversés par l'utilisateur, du bon type, pas encore utilisés ailleurs. */
-  private async ownFreeFiles(
-    user: AuthenticatedUser,
-    request: Request,
-    ids: string[],
-    kinds: FileKind[],
-  ): Promise<boolean> {
-    const files = await this.prisma.file.findMany({
-      where: { id: { in: ids } },
-      include: { voiceOfRequest: { select: { id: true } }, voiceOfMessage: { select: { id: true } } },
-    });
-    return (
-      files.length === ids.length &&
-      files.every(
-        (f) =>
-          f.uploaderId === user.id &&
-          kinds.includes(f.kind) &&
-          (f.requestId === null || f.requestId === request.id) &&
-          f.messageId === null &&
-          !f.isCompletionProof &&
-          !f.voiceOfRequest &&
-          !f.voiceOfMessage,
-      )
-    );
   }
 
   private async findByClientId(authorId: string, clientId: string): Promise<MessageResponse | null> {

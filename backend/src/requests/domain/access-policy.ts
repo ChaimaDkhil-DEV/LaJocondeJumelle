@@ -78,7 +78,47 @@ export function actorsFor(user: PolicyUser, req: PolicyRequest, category: Policy
   const manages = user.role === 'SUPER_ADMIN' || (isAdministration(user) && category.managerIds.has(user.id));
   const acts = manages && (administrationActs(category) || req.rules.closureMode === 'MANAGER');
   if (acts && req.requesterId !== user.id && actsAsAdministration(user, { adminOwnerId: req.adminOwnerId ?? null })) actors.push('MANAGER');
+  // Diffusion (022) : tant que la demande attend preneur, chaque membre peut la prendre (T19).
+  if (isBroadcastMember(user, req, category) && isOpenBroadcast(req)) actors.push('MEMBER');
   return actors;
+}
+
+/**
+ * Demande diffusée (022) : décidé par l'instantané des règles, jamais par le mode actuel de la catégorie
+ * (une catégorie passée en BROADCAST après coup ne change pas ses anciennes demandes, et inversement).
+ */
+export function isBroadcast(req: Pick<PolicyRequest, 'rules'>): boolean {
+  return req.rules.broadcast === true;
+}
+
+/** Diffusée, envoyée et encore sans preneur. */
+function isOpenBroadcast(req: PolicyRequest): boolean {
+  return isBroadcast(req) && req.status === 'SENT' && req.assigneeId === null;
+}
+
+/**
+ * Membre d'une demande diffusée : compte actif, destinataire actuel de la catégorie, autre que le
+ * demandeur (même s'il en est aussi destinataire : on ne prend pas sa propre demande, FR-034).
+ */
+export function isBroadcastMember(user: PolicyUser, req: PolicyRequest, category: PolicyCategory): boolean {
+  return user.active && isBroadcast(req) && category.recipientIds.has(user.id) && user.id !== req.requesterId;
+}
+
+/**
+ * Ce qu'un utilisateur voit d'une demande diffusée — spec 022 §D5. FULL : contenu, vocal et fil ;
+ * SUMMARY : métadonnées seulement (enseignante, catégorie, heure, preneur), ni audio, ni fil, ni pièce
+ * jointe ; null : rien. Toujours null pour une demande non diffusée. Se suffit à elle-même : les
+ * fichiers et le fil l'appellent sans passer par canReadRequest.
+ */
+export function broadcastView(user: PolicyUser, req: PolicyRequest, category: PolicyCategory): 'FULL' | 'SUMMARY' | null {
+  if (!user.active || req.kind !== 'WORK' || !isBroadcast(req)) return null;
+  if (req.requesterId === user.id) return 'FULL';
+  // Un brouillon n'est visible que de son auteur.
+  if (req.status === 'DRAFT') return null;
+  if (req.assigneeId !== null && req.assigneeId === user.id) return 'FULL';
+  if (isBroadcastMember(user, req, category)) return isOpenBroadcast(req) ? 'FULL' : 'SUMMARY';
+  if (user.role === 'SUPER_ADMIN') return 'SUMMARY';
+  return null;
 }
 
 /**
@@ -94,7 +134,10 @@ export function isCategoryReader(user: PolicyUser, req: PolicyRequest, category:
  * administrateur voient les demandes soumises, en lecture seule, sans en être destinataires.
  */
 export function isObserver(user: PolicyUser, req: PolicyRequest, category: PolicyCategory): boolean {
-  return user.active && req.kind === 'WORK' && req.status !== 'DRAFT' && !administrationActs(category) && isAdministration(user);
+  if (!user.active || req.kind !== 'WORK' || req.status === 'DRAFT') return false;
+  // Diffusion (022, D5) : la consultation ADMIN ne s'étend pas aux demandes diffusées ; le super administrateur en lit le résumé.
+  if (isBroadcast(req)) return user.role === 'SUPER_ADMIN';
+  return !administrationActs(category) && isAdministration(user);
 }
 
 export function canReadRequest(user: PolicyUser, req: PolicyRequest, category: PolicyCategory): boolean {
@@ -103,7 +146,19 @@ export function canReadRequest(user: PolicyUser, req: PolicyRequest, category: P
   if (req.kind !== 'WORK') return false;
   // Un brouillon n'est visible que de son auteur.
   if (req.status === 'DRAFT') return req.requesterId === user.id;
+  // Diffusion (022, D5) : la vue décide seule ; ni la clôture confiée à l'administration, ni la consultation
+  // ADMIN, ni le rôle d'admin de la catégorie n'ouvrent la demande à un non-membre.
+  if (isBroadcast(req)) return broadcastView(user, req, category) !== null;
   return actorsFor(user, req, category).length > 0 || isObserver(user, req, category) || isCategoryReader(user, req, category);
+}
+
+/**
+ * Contenu d'une demande : vocal, pièces jointes, photos et fil de discussion. Demande non diffusée : mêmes
+ * droits que la demande (inchangé, FR-009) ; diffusée : vue complète seulement (D5).
+ */
+export function canReadRequestAudio(user: PolicyUser, req: PolicyRequest, category: PolicyCategory): boolean {
+  if (!canReadRequest(user, req, category)) return false;
+  return !isBroadcast(req) || broadcastView(user, req, category) === 'FULL';
 }
 
 export function allowedActions(user: PolicyUser, req: PolicyRequest, category: PolicyCategory): PolicyAction[] {
@@ -114,16 +169,19 @@ export function allowedActions(user: PolicyUser, req: PolicyRequest, category: P
     (action) => action !== 'REASSIGN' || (user.permissions.has('REQUEST_REASSIGN') && administrationActs(category)),
   );
 
+  // Demande diffusée (022, D1) : priorité toujours NORMAL, personne ne la change (PATCH /priority suit allowedActions).
   const ownPriority =
     actors.includes('REQUESTER') &&
     user.permissions.has('PRIORITY_CHANGE_OWN') &&
-    OWN_PRIORITY_STATUSES.includes(req.status);
+    OWN_PRIORITY_STATUSES.includes(req.status) &&
+    !isBroadcast(req);
   const managedPriority =
     actors.includes('MANAGER') &&
     administrationActs(category) &&
     user.permissions.has('PRIORITY_CHANGE_MANAGED') &&
     !isReadOnlyStatus(req.status) &&
-    req.status !== 'DRAFT';
+    req.status !== 'DRAFT' &&
+    !isBroadcast(req);
   if (ownPriority || managedPriority) actions.push('CHANGE_PRIORITY');
 
   return actions;

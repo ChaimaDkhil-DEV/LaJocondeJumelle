@@ -2,7 +2,7 @@ import type { Priority, RequestStatus } from '../../api/types';
 
 export type Circuit = 'A_DIRECT' | 'B_ADMIN_VALIDATION';
 /** VIA_ADMIN : validation par l'administration ; DIRECT : vers le service ; PEER : entre enseignants. */
-export type RoutingMode = 'VIA_ADMIN' | 'DIRECT' | 'PEER';
+export type RoutingMode = 'VIA_ADMIN' | 'DIRECT' | 'PEER' | 'BROADCAST';
 export type DeadlineStage = 'VALIDATION' | 'TAKEOVER' | 'COMPLETION';
 
 /** WORK : demande de travail ; COVERAGE : garde, créée dans Gardes › « Nouvelle affectation ». */

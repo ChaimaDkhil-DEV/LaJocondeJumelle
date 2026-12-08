@@ -29,6 +29,9 @@ export const ERROR_CATALOG = {
     status: 422,
     message: 'Ce destinataire ne peut pas recevoir les demandes de cette catégorie.',
   },
+  // Accueil vocal (022).
+  NO_CATEGORY_MEMBERS: { status: 422, message: 'Aucun agent dans cette catégorie.' },
+  REQUEST_ALREADY_TAKEN: { status: 409, message: 'Déjà prise en charge.' },
   ASSIGNEE_REQUIRED: { status: 422, message: 'Choisissez l’employé qui réalisera la demande.' },
   AUTO_ASSIGNEE_UNAVAILABLE: {
     status: 422,

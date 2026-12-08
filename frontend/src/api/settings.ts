@@ -6,6 +6,8 @@ export interface ClientSettings {
   attachmentMaxBytes: number;
   attachmentMaxPerMessage: number;
   draftsEnabled: boolean;
+  /** Accueil vocal des enseignants (spec 022, D4) : désactivé par défaut ; l'interface de l'enseignant s'y conforme. */
+  teacherVoiceHomeEnabled: boolean;
   /** Assistance (spec 009) : propositions et transcription disponibles sur ce serveur. */
   assistSuggestions: boolean;
   assistTranscription: boolean;
@@ -21,6 +23,7 @@ export const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
   attachmentMaxBytes: 10 * 1024 * 1024,
   attachmentMaxPerMessage: 5,
   draftsEnabled: true,
+  teacherVoiceHomeEnabled: false,
   assistSuggestions: false,
   assistTranscription: false,
   pushWindowDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],

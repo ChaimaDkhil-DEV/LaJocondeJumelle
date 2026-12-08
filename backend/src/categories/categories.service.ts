@@ -1,10 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import type { HomeButton } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { AppException } from '../common/errors';
 import { isCoverageAdmin } from '../coverage/domain/coverage-policy';
 import { canCreateInCategory } from '../requests/domain/access-policy';
 import { RequestPolicyLoader, toPolicyCategory } from '../requests/request-policy.loader';
-import type { CategoryOption, RecipientOption } from './categories.controller';
+import type { CategoryOption, HomeButtonOption, RecipientOption } from './categories.controller';
+
+/** Ordre d'affichage des boutons de l'accueil enseignant. */
+const HOME_BUTTONS: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,10 +20,11 @@ export class CategoriesService {
    * Catégories actives proposées dans « Nouvelle demande ». Travail : création possible
    * (canCreateInCategory). Garde : capacité de création du module Gardes (isCoverageAdmin, celle de
    * POST /api/coverage), indépendante de REQUEST_CREATE et des rôles créateurs ; le formulaire n'y crée
-   * rien, il renvoie vers « Nouvelle affectation ».
+   * rien, il renvoie vers « Nouvelle affectation ». Catégorie diffusée (022) : jamais proposée, elle ne reçoit que
+   * des demandes vocales sans destinataire, créées depuis l'accueil vocal (GET /categories/home-buttons).
    */
   async creatableCategories(user: AuthenticatedUser): Promise<CategoryOption[]> {
-    const categories = await this.policies.categories({ active: true });
+    const categories = await this.policies.categories({ active: true, routingMode: { not: 'BROADCAST' } });
     return categories
       .filter((category) =>
         category.kind === 'COVERAGE' ? isCoverageAdmin(user) : canCreateInCategory(user, toPolicyCategory(category)),
@@ -34,5 +39,24 @@ export class CategoriesService {
     }
     // Entre enseignants : on n'écrit pas à soi-même (règle portée par le chargeur).
     return this.policies.recipients(category, user.id);
+  }
+
+  /**
+   * Les trois boutons de l'accueil enseignant (022, D3). Un bouton est disponible si sa catégorie existe, est
+   * active, diffusée, si l'appelant peut y créer une demande (canCreateInCategory : rôle créateur, droit de
+   * création) et si elle compte au moins un membre actif autre que lui : qui est seul membre ne peut pas
+   * s'écrire à lui-même.
+   */
+  async homeButtons(user: AuthenticatedUser): Promise<HomeButtonOption[]> {
+    const rows = await this.policies.categories({ homeButton: { not: null } });
+    return Promise.all(
+      HOME_BUTTONS.map(async (button): Promise<HomeButtonOption> => {
+        const row = rows.find((r) => r.homeButton === button);
+        if (!row) return { button, categoryId: null, available: false };
+        const eligible = row.kind === 'WORK' && row.routingMode === 'BROADCAST' && canCreateInCategory(user, toPolicyCategory(row));
+        const available = eligible && (await this.policies.broadcastMemberIds(row.id, user.id)).length > 0;
+        return { button, categoryId: row.id, available };
+      }),
+    );
   }
 }

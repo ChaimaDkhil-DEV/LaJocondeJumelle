@@ -54,6 +54,9 @@ export interface Member {
   displayName: string;
 }
 
+/** Boutons de l'accueil enseignant (022, D3). */
+export type HomeButton = 'ADMINISTRATION' | 'SURVEILLANCE' | 'CLEANING';
+
 export interface AdminCategory {
   id: string;
   name: string;
@@ -69,6 +72,8 @@ export interface AdminCategory {
   photoRequired: boolean;
   kind: CategoryKind;
   proofMode: ProofMode;
+  /** Bouton de l'accueil enseignant relié à la catégorie (022, D3) ; seulement pour une catégorie diffusée. */
+  homeButton?: HomeButton | null;
   recipients: Member[];
   managers: Member[];
   deadlineRules: DeadlineRule[];
@@ -101,6 +106,8 @@ export interface AdminSettings {
   allowedPhotoTypes: string[];
   allowedDocumentTypes: string[];
   draftsEnabled: boolean;
+  /** Accueil vocal des enseignants (022, D4) ; absent d'un serveur qui ne le connaît pas. */
+  teacherVoiceHomeEnabled?: boolean;
   deadlineWarnPercent: number;
   sessionIdleMinutes: number;
   sessionMaxHours: number;

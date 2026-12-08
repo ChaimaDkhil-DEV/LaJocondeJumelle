@@ -31,11 +31,15 @@ export class CreateRequestDto {
   @IsUUID()
   clientId!: string;
 
-  @Transform(trim)
+  /**
+   * Obligatoire hors catégorie diffusée (vérifié par le service, même message) ; une demande diffusée
+   * reçoit toujours un titre générique côté serveur (022, D1).
+   */
+  @IsOptional()
+  @Transform(trimOrUndefined)
   @IsString()
-  @MinLength(1, { message: 'Le titre est obligatoire.' })
   @MaxLength(120, { message: 'Le titre ne doit pas dépasser 120 caractères.' })
-  title!: string;
+  title?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)
@@ -200,4 +204,16 @@ export class ChangePriorityDto {
   @IsInt()
   @Min(0)
   version!: number;
+}
+
+/**
+ * POST /requests/:id/reply-and-take (022, D2) : réponse vocale d'un membre, qui prend la demande diffusée.
+ * Vocal téléversé avant (POST /api/files) ; `clientId` rend le renvoi idempotent.
+ */
+export class ReplyAndTakeDto {
+  @IsUUID()
+  voiceFileId!: string;
+
+  @IsUUID()
+  clientId!: string;
 }

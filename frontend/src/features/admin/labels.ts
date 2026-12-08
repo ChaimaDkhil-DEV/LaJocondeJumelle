@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import type { Role } from '../../api/types';
-import type { AssignmentMode, CategoryKind, Circuit, ClosureMode, ProofMode, RoutingMode } from './api';
+import type { AssignmentMode, CategoryKind, Circuit, ClosureMode, HomeButton, ProofMode, RoutingMode } from './api';
 
 export const ROLE_LABELS: Record<Role, string> = {
   EMPLOYEE: t('Employé'),
@@ -21,6 +21,7 @@ export const ROUTING_LABELS: Record<RoutingMode, string> = {
   VIA_ADMIN: t('Via l’administration (avec approbation)'),
   DIRECT: t('Direct vers le service concerné'),
   PEER: t('Entre enseignants'),
+  BROADCAST: t('À tous les membres'),
 };
 
 /** Ce que chaque mode implique, affiché sous le choix. */
@@ -28,6 +29,14 @@ export const ROUTING_HINTS: Record<RoutingMode, string> = {
   VIA_ADMIN: t('L’administration confirme ou refuse la demande, puis l’affecte. En attendant, seuls le demandeur et l’administration la voient.'),
   DIRECT: t('La demande part directement au service (destinataires). L’administration la consulte sans action à faire.'),
   PEER: t('Un enseignant écrit directement à un collègue choisi parmi les destinataires. L’administration consulte sans action à faire.'),
+  BROADCAST: t('La demande part à tous les membres de la catégorie ; le premier qui répond en vocal la prend en charge.'),
+};
+
+/** Boutons de l'accueil enseignant (022, D3), dans l'ordre d'affichage. */
+export const HOME_BUTTON_LABELS: Record<HomeButton, string> = {
+  ADMINISTRATION: t('Administration'),
+  SURVEILLANCE: t('Surveillance'),
+  CLEANING: t('Femme de ménage'),
 };
 
 export const CLOSURE_LABELS: Record<ClosureMode, string> = {

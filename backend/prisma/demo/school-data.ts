@@ -1,5 +1,5 @@
-import type { ClosureMode, Priority, Role, RoutingMode, SchoolCycle } from '@prisma/client';
-import type { DeadlineDurations } from '../../src/categories/category-defaults';
+import type { ClosureMode, HomeButton, Priority, Role, RoutingMode, SchoolCycle } from '@prisma/client';
+import { TEACHER_VOICE_CATEGORIES, type DeadlineDurations } from '../../src/categories/category-defaults';
 import { usernameOf } from './random';
 
 /**
@@ -311,6 +311,18 @@ export const CATEGORIES: readonly CategorySeed[] = [
     recipients: ['technician', 'bursar', 'it', 'supervisor'],
   },
 ];
+
+/**
+ * Catégories diffusées reliées aux trois boutons de l'accueil vocal des enseignants (022, D3), créées par le jeu de
+ * démonstration comme par `npm run -w backend categories:accueil-vocal` mais avec des membres plausibles. Elles ne
+ * servent pas aux scénarios de demandes (CATEGORIES) : leurs demandes se créent à la voix.
+ */
+export const HOME_CATEGORIES: ReadonlyArray<{ homeButton: HomeButton; name: string; recipients: StaffKind[] }> =
+  TEACHER_VOICE_CATEGORIES.map(({ homeButton, name }) => ({
+    homeButton,
+    name,
+    recipients: { ADMINISTRATION: ['headSupervisor', 'bursar'], SURVEILLANCE: ['supervisor'], CLEANING: ['technician'] }[homeButton] as StaffKind[],
+  }));
 
 /** Consignes de l'assistance (009), rédigées par la direction ; servent de sources aux propositions. */
 export const GUIDELINES: ReadonlyArray<{ key: string; title: string; body: string; category: CategoryKey | null }> = [

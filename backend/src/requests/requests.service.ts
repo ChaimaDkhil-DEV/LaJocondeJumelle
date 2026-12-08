@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type Request } from '@prisma/client';
+import { Prisma, type Priority, type Request, type RequestEventType } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { readAssistToken, type AssistTokenPayload } from '../common/assist-token';
@@ -13,13 +13,14 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SuperAdminAlertsService } from '../notifications/super-admin-alerts.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SettingsService } from '../settings/settings.service';
-import { allowedActions, canCreateInCategory, canPickRecipient, canReadRequest } from './domain/access-policy';
+import { allowedActions, broadcastView, canCreateInCategory, canPickRecipient, canReadRequest } from './domain/access-policy';
 import { applyAction, type TransitionResult } from './domain/request-state-machine';
 import { deadlineAfterPriorityChange, NO_DEADLINE, nextDeadlineState } from './domain/deadlines';
 import { TRACKING_GROUPS, TRACKING_GROUP_NAMES, type TrackingGroup } from './domain/tracking';
 import { visibleRequestsWhere } from './domain/visibility';
 import { RequestTransitionsService } from './request-transitions.service';
 import {
+  informedManagers,
   readRulesSnapshot,
   RequestPolicyLoader,
   toPolicyCategory,
@@ -37,6 +38,12 @@ import {
 } from './requests.mapper';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Historique d'une demande diffusée vue en résumé (022, D5) : les étapes seulement. Liste fermée : un type
+ * ajouté plus tard reste caché tant qu'il n'est pas jugé sans contenu (ni fil, ni fichier, ni texte libre).
+ */
+const SUMMARY_EVENT_TYPES: readonly RequestEventType[] = ['CREATED', 'STATUS_CHANGED', 'PRIORITY_CHANGED', 'ASSIGNED', 'REASSIGNED', 'OVERDUE'];
 
 export interface RequestContext {
   ip: string | null;
@@ -85,20 +92,34 @@ export class RequestsService {
     const policyCategory = toPolicyCategory(category);
     if (!canCreateInCategory(user, policyCategory)) throw new AppException('FORBIDDEN');
 
+    const broadcast = category.routingMode === 'BROADCAST';
+    if (dto.asDraft && broadcast) throw fieldError('asDraft', 'Un message vocal ne peut pas être enregistré en brouillon.');
     if (dto.asDraft && !(await this.settings.get('draftsEnabled'))) {
       throw fieldError('asDraft', 'Les brouillons sont désactivés.');
     }
-    // En circuit B, le demandeur ne choisit pas l'agent : la demande va aux admins de la catégorie.
-    if (category.circuit === 'B_ADMIN_VALIDATION' && dto.recipientId) {
+    // En circuit B, le demandeur ne choisit pas l'agent : la demande va aux admins de la catégorie. Une demande
+    // diffusée va à tous les membres : aucun destinataire à choisir (022, D1).
+    if ((category.circuit === 'B_ADMIN_VALIDATION' || broadcast) && dto.recipientId) {
       throw new AppException('RECIPIENT_NOT_ALLOWED');
     }
+    // Le titre n'est facultatif que pour une demande diffusée, où il est toujours généré (visible dans les résumés).
+    if (!broadcast && !dto.title) throw fieldError('title', 'Le titre est obligatoire.');
+    const title = broadcast ? `Message vocal — ${category.name}`.slice(0, 120) : (dto.title as string);
+    const priority = broadcast ? 'NORMAL' : dto.priority;
     const recipientId = await this.routedRecipient(user, category, dto.recipientId);
 
     const voice = dto.voiceFileId ? await this.ownProvisionalVoice(user, dto.voiceFileId) : null;
+    let members: string[] = [];
+    if (broadcast) {
+      if (!voice) throw fieldError('voiceFileId', 'Enregistrez un message vocal.');
+      await this.checkBroadcastVoiceDuration(voice);
+      members = await this.policies.broadcastMemberIds(category.id, user.id);
+      if (members.length === 0) throw new AppException('NO_CATEGORY_MEMBERS');
+    }
     const recipientAllowed = await this.recipientAllowed(category, recipientId, user.id);
     if (dto.asDraft && recipientId && !recipientAllowed) throw new AppException('RECIPIENT_NOT_ALLOWED');
 
-    const rules = await this.policies.rulesSnapshot(category, dto.priority);
+    const rules = await this.policies.rulesSnapshot(category, priority);
     const now = new Date();
     let transition: TransitionResult | null = null;
     if (!dto.asDraft) {
@@ -121,8 +142,8 @@ export class RequestsService {
       ? nextDeadlineState(NO_DEADLINE, transition.steps, rules, now, await this.settings.get('deadlineWarnPercent'))
       : NO_DEADLINE;
     // Propositions automatiques retenues (spec 009, research R6) : seulement à l'envoi, jeton valide.
-    const assisted = transition && dto.assistToken ? readAssistToken(this.config.sessionSecret, dto.assistToken, user.id, now) : null;
-    const assistEvent = assisted ? await this.assistEventValues(assisted, dto, category, recipientId) : null;
+    const assisted = transition && dto.assistToken && !broadcast ? readAssistToken(this.config.sessionSecret, dto.assistToken, user.id, now) : null;
+    const assistEvent = assisted ? await this.assistEventValues(assisted, { title, priority }, category, recipientId) : null;
 
     try {
       const { request, pending } = await this.prisma.$transaction(async (tx) => {
@@ -133,11 +154,11 @@ export class RequestsService {
             number,
             reference: formatReference(number, now),
             clientId: dto.clientId,
-            title: dto.title,
+            title,
             description: dto.description ?? null,
             voiceFileId: voice?.id ?? null,
             categoryId: category.id,
-            priority: dto.priority,
+            priority,
             requesterId: user.id,
             assigneeId,
             status: transition?.ok ? transition.to : 'DRAFT',
@@ -158,8 +179,9 @@ export class RequestsService {
         return { request, pending };
       });
       await this.notifications.flushAfterCommit(pending);
-      // Demande soumise : seuls les super administrateurs (supervision) ; le destinataire a sa notification.
-      this.realtime.emitRequestUpdated([], {
+      // Demande soumise : les super administrateurs (supervision) et, si elle est diffusée, les membres de la
+      // catégorie ; le destinataire d'une demande directe a sa notification.
+      this.realtime.emitRequestUpdated(members, {
         requestId: request.id,
         status: request.status,
         version: request.version,
@@ -251,10 +273,29 @@ export class RequestsService {
       user.id,
       page.items.map((r) => r.id),
     );
+    const summaries = await this.broadcastSummaries(user, page.items);
     return {
-      items: page.items.map((r) => toRequestSummary(r, unread.get(r.id) ?? 0)),
+      // Résumé d'une demande diffusée (D5) : pas de compteur de non-lus, comme dans le détail.
+      items: page.items.map((r) => toRequestSummary(r, summaries.has(r.id) ? 0 : (unread.get(r.id) ?? 0))),
       nextCursor: page.nextCursor,
     };
+  }
+
+  /** Demandes diffusées que l'utilisateur ne voit qu'en résumé (022, D5) parmi `rows`. */
+  private async broadcastSummaries(user: AuthenticatedUser, rows: Request[]): Promise<Set<string>> {
+    const broadcast = rows.filter((r) => readRulesSnapshot(r).broadcast === true);
+    const categories = new Map<string, CategoryWithMembers | null>();
+    for (const categoryId of new Set(broadcast.map((r) => r.categoryId))) {
+      categories.set(categoryId, await this.policies.category(categoryId));
+    }
+    return new Set(
+      broadcast
+        .filter((r) => {
+          const category = categories.get(r.categoryId);
+          return category && broadcastView(user, toPolicyRequest(r), toPolicyCategory(category)) === 'SUMMARY';
+        })
+        .map((r) => r.id),
+    );
   }
 
   /**
@@ -314,12 +355,15 @@ export class RequestsService {
 
   /**
    * Historique complet et chronologique (FR-029) : auteur (null = système), valeurs avant/après ;
-   * les noms des employés affectés sont ajoutés aux identifiants pour l'affichage.
+   * les noms des employés affectés sont ajoutés aux identifiants pour l'affichage. Résumé d'une demande
+   * diffusée (022, D5) : les seules étapes (SUMMARY_EVENT_TYPES), sans commentaire (texte libre) ; ni fil
+   * ni fichier.
    */
   async history(user: AuthenticatedUser, id: string, ctx: RequestContext) {
-    await this.readableRequest(user, id, ctx);
+    const { request, category } = await this.readableRequest(user, id, ctx);
+    const summary = broadcastView(user, toPolicyRequest(request), toPolicyCategory(category)) === 'SUMMARY';
     const events = await this.prisma.requestEvent.findMany({
-      where: { requestId: id },
+      where: { requestId: id, ...(summary ? { type: { in: [...SUMMARY_EVENT_TYPES] } } : {}) },
       include: { actor: { select: { id: true, displayName: true } } },
       orderBy: [{ createdAt: 'asc' }, { seq: 'asc' }],
     });
@@ -345,7 +389,7 @@ export class RequestsService {
       actor: e.actor,
       fromValue: withName(e.fromValue),
       toValue: withName(e.toValue),
-      comment: e.comment,
+      comment: summary ? null : e.comment,
       createdAt: e.createdAt,
     }));
   }
@@ -422,7 +466,7 @@ export class RequestsService {
       return dto.priority === 'URGENT' ? this.superAdminAlerts.alertInTx(tx, id, 'URGENT', user.id) : [];
     });
     await this.notifications.flushAfterCommit(pending);
-    this.realtime.emitRequestUpdated([request.requesterId, request.assigneeId, ...category.managers.map((m) => m.userId)], {
+    this.realtime.emitRequestUpdated([request.requesterId, request.assigneeId, ...informedManagers(request, category)], {
       requestId: id,
       status: request.status,
       version: request.version + 1,
@@ -461,6 +505,8 @@ export class RequestsService {
     const category = await this.policies.category(categoryId);
     if (!category || category.kind !== 'WORK') throw fieldError('categoryId', 'Catégorie introuvable.');
     if (!canCreateInCategory(user, toPolicyCategory(category))) throw new AppException('FORBIDDEN');
+    // Un message vocal diffusé part tout de suite (022, D1) : pas de brouillon dans une catégorie diffusée.
+    if (category.routingMode === 'BROADCAST') throw fieldError('categoryId', 'Cette catégorie n’accepte pas de brouillon.');
 
     const recipientId = await this.routedRecipient(user, category, dto.recipientId === undefined ? draft.assigneeId : dto.recipientId);
     if (recipientId && !(await this.recipientAllowed(category, recipientId, user.id))) {
@@ -534,6 +580,19 @@ export class RequestsService {
     return this.prisma.request.findUnique({ where: { requesterId_clientId: { requesterId, clientId } } });
   }
 
+  /**
+   * Durée maximale d'un message vocal diffusé (022, D1), mesurée sur le fichier stocké : `min(120, voiceMaxSeconds)`
+   * avec la même tolérance de 2 s que le téléversement (arrêt automatique du navigateur légèrement tardif).
+   * Aussi pour la réponse vocale qui prend la demande (D2).
+   */
+  async checkBroadcastVoiceDuration(voice: { durationSeconds: Prisma.Decimal | null }): Promise<void> {
+    const limit = Math.min(120, await this.settings.get('voiceMaxSeconds')) + 2;
+    // Durée inconnue : le plafond ne peut pas être vérifié, le vocal est refusé comme un vocal trop long.
+    if (voice.durationSeconds === null || voice.durationSeconds.toNumber() > limit) {
+      throw fieldError('voiceFileId', 'Message vocal trop long (2 minutes au plus).');
+    }
+  }
+
   /** Le vocal doit être un fichier VOICE provisoire téléversé par l'utilisateur lui-même. */
   private async ownProvisionalVoice(user: AuthenticatedUser, fileId: string) {
     const file = await this.prisma.file.findUnique({ where: { id: fileId } });
@@ -593,7 +652,7 @@ export class RequestsService {
    */
   private async assistEventValues(
     proposed: AssistTokenPayload,
-    dto: CreateRequestDto,
+    dto: { title: string; priority: Priority },
     category: CategoryWithMembers,
     recipientId: string | null,
   ): Promise<{ fromValue: Prisma.InputJsonValue; toValue: Prisma.InputJsonValue }> {

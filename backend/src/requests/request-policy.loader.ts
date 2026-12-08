@@ -42,6 +42,14 @@ export function readRulesSnapshot(request: Pick<Request, 'rulesSnapshot'>): Requ
   return request.rulesSnapshot as unknown as RequestRulesSnapshot;
 }
 
+/**
+ * Admins de la catégorie à tenir informés d'une demande (notifications, temps réel). Aucun pour une demande
+ * diffusée (022, D5) : un admin qui n'est pas membre de la catégorie n'en voit rien.
+ */
+export function informedManagers(request: Pick<Request, 'rulesSnapshot'>, category: Pick<CategoryWithMembers, 'managers'>): string[] {
+  return readRulesSnapshot(request).broadcast === true ? [] : category.managers.map((m) => m.userId);
+}
+
 export function toPolicyRequest(
   request: Pick<
     Request,
@@ -102,6 +110,23 @@ export class RequestPolicyLoader {
     });
   }
 
+  /**
+   * Membres actifs d'une catégorie diffusée (022, D1), demandeur exclu : ceux qui reçoivent la demande
+   * (notification, temps réel) et qui peuvent la prendre. Jamais le demandeur, même s'il est destinataire.
+   */
+  async broadcastMemberIds(
+    categoryId: string,
+    requesterId: string,
+    client: Pick<Prisma.TransactionClient, 'user'> = this.prisma,
+  ): Promise<string[]> {
+    const members = await client.user.findMany({
+      where: { active: true, id: { not: requesterId }, recipientOf: { some: { categoryId } } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    return members.map((m) => m.id);
+  }
+
   /** Construit l'instantané des règles à partir de la catégorie et de la priorité choisies. */
   async rulesSnapshot(category: Category, priority: Request['priority']): Promise<RequestRulesSnapshot> {
     return {
@@ -112,6 +137,7 @@ export class RequestPolicyLoader {
       assignmentMode: category.assignmentMode,
       autoAssigneeId: category.assignmentMode === 'AUTO' ? category.autoAssigneeId : null,
       photoRequired: category.photoRequired,
+      ...(category.routingMode === 'BROADCAST' ? { broadcast: true } : {}),
       ...(await this.deadlineDurations(category.id, category.circuit, priority)),
     };
   }
