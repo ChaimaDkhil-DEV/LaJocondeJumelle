@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
-import { loginAs, seedDemo } from '../utils/auth-helpers';
+import { loginAs, seedDemo, userId } from '../utils/auth-helpers';
 import { createTestApp, TEST_ORIGIN } from '../utils/test-app';
 import { resetDatabase } from '../utils/test-db';
 
@@ -56,6 +56,18 @@ describe('Catégories proposées dans le formulaire de demande', () => {
     expect(created).toEqual({ id, name: 'Surveillance', circuit: 'B_ADMIN_VALIDATION', routingMode: 'VIA_ADMIN', photoRequired: false, kind: 'WORK' });
     const [coverage] = (await api().get('/api/categories').set('Cookie', cookies.admin)).body.filter((c: { id: string }) => c.id === coverageId);
     expect(coverage).toEqual({ id: coverageId, name: 'Garde surveillance', circuit: 'A_DIRECT', routingMode: 'DIRECT', photoRequired: false, kind: 'COVERAGE' });
+  });
+
+  it('une catégorie diffusée (BROADCAST, accueil vocal 022) n’est jamais proposée : elle ne se remplit qu’en vocal, sans destinataire', async () => {
+    const id = await createCategory({ name: 'Surveillance vocale', routingMode: 'BROADCAST', creatorRoles: ['EMPLOYEE', 'ADMIN'], closureMode: 'AUTO', autoCloseAfterMinutes: 1440 });
+    const members = await api()
+      .put(`/api/admin/categories/${id}/recipients`)
+      .set('Cookie', superadmin)
+      .set('Origin', TEST_ORIGIN)
+      .send({ userIds: [await userId(prisma, 'surveillant')] });
+    expect(members.status).toBe(200);
+
+    for (const cookie of Object.values(cookies)) expect(await formNames(cookie)).not.toContain('Surveillance vocale');
   });
 
   it('une garde inactive n’est jamais listée', async () => {

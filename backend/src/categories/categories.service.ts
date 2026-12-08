@@ -20,10 +20,11 @@ export class CategoriesService {
    * Catégories actives proposées dans « Nouvelle demande ». Travail : création possible
    * (canCreateInCategory). Garde : capacité de création du module Gardes (isCoverageAdmin, celle de
    * POST /api/coverage), indépendante de REQUEST_CREATE et des rôles créateurs ; le formulaire n'y crée
-   * rien, il renvoie vers « Nouvelle affectation ».
+   * rien, il renvoie vers « Nouvelle affectation ». Catégorie diffusée (022) : jamais proposée, elle ne reçoit que
+   * des demandes vocales sans destinataire, créées depuis l'accueil vocal (GET /categories/home-buttons).
    */
   async creatableCategories(user: AuthenticatedUser): Promise<CategoryOption[]> {
-    const categories = await this.policies.categories({ active: true });
+    const categories = await this.policies.categories({ active: true, routingMode: { not: 'BROADCAST' } });
     return categories
       .filter((category) =>
         category.kind === 'COVERAGE' ? isCoverageAdmin(user) : canCreateInCategory(user, toPolicyCategory(category)),

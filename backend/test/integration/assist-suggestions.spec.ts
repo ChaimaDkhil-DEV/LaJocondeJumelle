@@ -218,6 +218,32 @@ describe('Propositions : droits et réponses non fiables', () => {
     expect(JSON.stringify(res.body)).not.toContain(reservedId);
   });
 
+  it('ne transmet ni ne propose une catégorie diffusée (022) : le formulaire ne peut pas l’envoyer', async () => {
+    const superadmin = await loginAs(app, 'superadmin');
+    const surveillantId = await userId(prisma, 'surveillant');
+    const created = await request(app.getHttpServer())
+      .post('/api/admin/categories')
+      .set('Cookie', superadmin)
+      .set('Origin', TEST_ORIGIN)
+      .send({ name: 'Surveillance vocale', routingMode: 'BROADCAST', creatorRoles: ['EMPLOYEE'], closureMode: 'AUTO', autoCloseAfterMinutes: 1440 });
+    expect(created.status).toBe(201);
+    const broadcastId = created.body.id as string;
+    const members = await request(app.getHttpServer())
+      .put(`/api/admin/categories/${broadcastId}/recipients`)
+      .set('Cookie', superadmin)
+      .set('Origin', TEST_ORIGIN)
+      .send({ userIds: [surveillantId] });
+    expect(members.status).toBe(200);
+
+    reply = () => ({ categoryId: broadcastId, recipientId: surveillantId, priority: 'NORMAL', title: 'Élève malade en salle 12' });
+    const res = await suggest('Surveillance : un élève est malade en salle 12.');
+    expect(res.status).toBe(200);
+    expect(received!.categories.map((c) => c.id)).not.toContain(broadcastId);
+    expect(res.body.suggestion).not.toHaveProperty('categoryId');
+    expect(res.body.suggestion).not.toHaveProperty('recipientId');
+    expect(JSON.stringify(res.body)).not.toContain(broadcastId);
+  });
+
   it('demandes similaires : visibles seulement, transmises réduites à titre, catégorie et priorité (010, T006)', async () => {
     const photocopies = await categoryId(prisma, CATEGORIES.photocopies);
     const reprographieId = await userId(prisma, 'reprographie');

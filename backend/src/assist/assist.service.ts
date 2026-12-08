@@ -286,8 +286,9 @@ export class AssistService {
     return [...SCHOOL_VOCABULARY, ...recipients.flat().map((r) => r.displayName), ...categories.map((c) => c.name)];
   }
 
+  /** Catégories du formulaire « Nouvelle demande » : jamais une catégorie diffusée (022), que le formulaire ne peut pas envoyer. */
   private async creatableCategories(user: AuthenticatedUser, ctx: RequestContext): Promise<CategoryWithMembers[]> {
-    const categories = (await this.policies.categories({ active: true, kind: 'WORK' })).filter((c) =>
+    const categories = (await this.policies.categories({ active: true, kind: 'WORK', routingMode: { not: 'BROADCAST' } })).filter((c) =>
       canCreateInCategory(user, toPolicyCategory(c)),
     );
     if (categories.length === 0) {
