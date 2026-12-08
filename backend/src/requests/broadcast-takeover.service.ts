@@ -79,6 +79,9 @@ export class BroadcastTakeoverService {
     if (!result.ok) return this.lost(user, request.id, dto.clientId, ctx);
 
     if (!(await ownFreeFiles(this.prisma, user.id, request.id, [dto.voiceFileId], ['VOICE']))) {
+      // Renvoi simultané de l'original, validé entre-temps : son vocal vient d'être rattaché au message.
+      const late = await this.replay(user, request.id, dto.clientId, ctx);
+      if (late) return late;
       throw fieldError('voiceFileId', 'Message vocal introuvable. Enregistrez-le de nouveau.');
     }
     const voice = await this.prisma.file.findUniqueOrThrow({ where: { id: dto.voiceFileId }, select: { durationSeconds: true } });
