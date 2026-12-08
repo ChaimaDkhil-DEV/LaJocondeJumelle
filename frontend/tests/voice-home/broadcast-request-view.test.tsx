@@ -110,15 +110,15 @@ function detail(over: Partial<RequestDetail> = {}): RequestDetail {
   };
 }
 
-/** Enseignante, demande envoyée, personne ne l'a prise : elle peut l'annuler. */
-const REQUESTER_WAITING = detail({ allowedActions: ['CANCEL', 'CHANGE_PRIORITY'] });
-/** Karim a répondu par vocal à 10:03. */
+/** Enseignante, demande envoyée, personne ne l'a prise : elle peut l'annuler (priorité figée à NORMAL, D1). */
+const REQUESTER_WAITING = detail({ allowedActions: ['CANCEL'] });
+/** Karim a répondu par vocal à 10:03 ; clôture automatique (AUTO) : rien à faire pour l'enseignante. */
 const REQUESTER_TAKEN = detail({
   status: 'ACCEPTED',
   assignee: KARIM,
   version: 2,
   timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN },
-  allowedActions: ['CHANGE_PRIORITY'],
+  allowedActions: [],
 });
 /** Un membre voit la demande libre : il peut la prendre. */
 const MEMBER_OPEN = detail({ allowedActions: ['TAKE'], canWriteInThread: true });
@@ -188,7 +188,9 @@ function setup(s: Setup) {
         return next();
       }
       if (url === '/api/requests/r1/actions' && method === 'POST') {
-        calls.actions.push(JSON.parse(init?.body as string) as Record<string, unknown>);
+        const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+        calls.actions.push(body);
+        if (body.action === 'CLOSE') return json(200, detail({ status: 'CLOSED', assignee: KARIM, allowedActions: [], version: 3 }));
         return json(200, detail({ status: 'CANCELLED', allowedActions: [], version: 2 }));
       }
       if (url.startsWith('/api/requests?')) return json(200, { items: [], nextCursor: null });
@@ -259,6 +261,7 @@ describe('« Ma demande » (enseignante)', () => {
     expect(screen.getByText('Vous → Surveillance · 10:02')).toBeVisible();
     expect(screen.getByText('Message vocal · 0:07')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Annuler la demande' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Changer la priorité' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Retour à l’accueil' })).toBeVisible();
     // Ni le fil ni l'historique de la fiche habituelle.
     expect(screen.queryByLabelText('Votre message')).toBeNull();
@@ -307,10 +310,42 @@ describe('« Ma demande » (enseignante)', () => {
     setup({ me: TEACHER, details: [done], messages: [KARIM_REPLY] });
 
     expect(await screen.findByRole('button', { name: 'Clôturer' })).toBeEnabled();
+    // Statut réel (M6) : « Terminée », plus « Prise en charge ».
+    expect(screen.getByText('Terminée')).toBeVisible();
+    expect(screen.queryByText('Prise en charge')).toBeNull();
+    expect(screen.queryByText(/s’occupe de votre demande/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Renvoyer à corriger' })).toBeEnabled();
     // Demande en lecture seule : pas de bouton grisé « Annuler la demande » ni « Changer la priorité ».
     expect(screen.queryByRole('button', { name: 'Annuler la demande' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Changer la priorité' })).toBeNull();
+  });
+
+  it('prise en charge, clôture par l’enseignante (R17) : « Clôturer » envoie CLOSE, la demande affiche « Clôturée »', async () => {
+    const closable = detail({ ...REQUESTER_TAKEN, allowedActions: ['CLOSE'] });
+    const closed = detail({ ...REQUESTER_TAKEN, status: 'CLOSED', allowedActions: [], version: 3 });
+    const { calls } = setup({ me: TEACHER, details: [closable, closed], messages: [KARIM_REPLY] });
+
+    expect(await screen.findByText('Karim s’occupe de votre demande.')).toBeVisible();
+    await u().click(await screen.findByRole('button', { name: 'Clôturer' }));
+    await waitFor(() => expect(calls.actions).toEqual([{ action: 'CLOSE', version: 2 }]));
+    expect(await screen.findByText('Clôturée')).toBeVisible();
+    expect(screen.queryByText('Prise en charge')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clôturer' })).toBeNull();
+  });
+
+  it('« En cours » chez le preneur : toujours « Prise en charge »', async () => {
+    setup({ me: TEACHER, details: [detail({ ...REQUESTER_TAKEN, status: 'IN_PROGRESS', allowedActions: [] })], messages: [KARIM_REPLY] });
+    expect(await screen.findByText('Karim s’occupe de votre demande.')).toBeVisible();
+    expect(screen.getByText('Prise en charge')).toBeVisible();
+  });
+
+  it.each([
+    ['CLOSED', 'Clôturée'],
+    ['TO_CORRECT', 'À corriger'],
+  ] as const)('statut réel après la prise (%s → « %s »), jamais « Prise en charge »', async (status, label) => {
+    setup({ me: TEACHER, details: [detail({ ...REQUESTER_TAKEN, status, allowedActions: [] })], messages: [KARIM_REPLY] });
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.queryByText('Prise en charge')).toBeNull();
   });
 
   it('prise en charge sans action permise : aucun bouton d’action', async () => {

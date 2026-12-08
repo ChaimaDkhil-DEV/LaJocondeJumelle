@@ -36,6 +36,9 @@ export function broadcastScreen(detail: RequestDetail, me: Me): BroadcastScreen 
 /** Statuts après lesquels la demande n'est plus « prise en charge » : elle porte son statut. */
 export const ENDED: ReadonlySet<RequestStatus> = new Set(['CANCELLED', 'REJECTED', 'CLOSED']);
 
+/** « Ma demande » : « Prise en charge » tant que le preneur la traite ; ensuite (terminée, à corriger, clôturée…), son statut réel. */
+const IN_HANDS: ReadonlySet<RequestStatus> = new Set(['ACCEPTED', 'IN_PROGRESS']);
+
 const cardSx = { bgcolor: 'background.paper', color: 'text.primary', border: 1, borderColor: 'divider', borderRadius: '20px', p: 2.5, display: 'grid', gap: 1.5 } as const;
 
 function Card({ children, label }: { children: ReactNode; label?: string }) {
@@ -137,7 +140,7 @@ function Replies({ detail, me }: { detail: RequestDetail; me: Me }) {
 function RequesterScreen({ detail, me }: { detail: RequestDetail; me: Me }) {
   const navigate = useNavigate();
   const agent = detail.assignee;
-  const taken = agent !== null && !ENDED.has(detail.status);
+  const taken = agent !== null && IN_HANDS.has(detail.status);
   return (
     <>
       <Title>{t('Ma demande')}</Title>
