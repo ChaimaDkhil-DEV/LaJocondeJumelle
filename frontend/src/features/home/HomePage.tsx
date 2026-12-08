@@ -12,7 +12,8 @@ const DashboardPage = lazy(() => import('../admin/DashboardPage').then((m) => ({
 
 /**
  * Page d'accueil (`/`) : le tableau de bord de supervision pour le super administrateur (seul rôle
- * autorisé par `/api/admin/dashboard`), l'accueil de l'enseignant (016 : scan, demandes rapides, suivi),
+ * autorisé par `/api/admin/dashboard`), l'accueil de l'enseignant ou du surveillant (016 : scan, demandes rapides,
+ * suivi),
  * « Mes demandes » pour tous les autres rôles.
  */
 export function HomePage() {
