@@ -102,6 +102,13 @@ describe('Demande diffusée — création (D1, D6)', () => {
     expect(withTitle.body.priority).toBe('NORMAL');
   });
 
+  it('une description envoyée par l’API est ignorée : la demande diffusée n’est qu’un vocal (M2)', async () => {
+    const res = await sendVoice({ description: 'Texte que le formulaire vocal n’envoie jamais' });
+    expect(res.status).toBe(201);
+    expect(res.body.description).toBeNull();
+    await expect(prisma.request.findUniqueOrThrow({ where: { id: res.body.id } })).resolves.toMatchObject({ description: null });
+  });
+
   it('notifie chaque membre actif sauf le demandeur (VOICE_REQUEST_NEW), même s’il est lui-même membre', async () => {
     const res = await sendVoice();
     expect(res.status).toBe(201);

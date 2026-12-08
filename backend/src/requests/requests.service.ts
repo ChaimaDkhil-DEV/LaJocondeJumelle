@@ -106,6 +106,8 @@ export class RequestsService {
     if (!broadcast && !dto.title) throw fieldError('title', 'Le titre est obligatoire.');
     const title = broadcast ? `Message vocal — ${category.name}`.slice(0, 120) : (dto.title as string);
     const priority = broadcast ? 'NORMAL' : dto.priority;
+    // Une demande diffusée n'est qu'un vocal (D1) : une description envoyée par l'API n'est pas conservée.
+    const description = broadcast ? null : (dto.description ?? null);
     const recipientId = await this.routedRecipient(user, category, dto.recipientId);
 
     const voice = dto.voiceFileId ? await this.ownProvisionalVoice(user, dto.voiceFileId) : null;
@@ -128,7 +130,7 @@ export class RequestsService {
           status: 'DRAFT',
           rules,
           hasVoice: voice !== null,
-          hasDescription: Boolean(dto.description),
+          hasDescription: Boolean(description),
           assigneeId: null,
           autoCloseAt: null,
         },
@@ -155,7 +157,7 @@ export class RequestsService {
             reference: formatReference(number, now),
             clientId: dto.clientId,
             title,
-            description: dto.description ?? null,
+            description,
             voiceFileId: voice?.id ?? null,
             categoryId: category.id,
             priority,
