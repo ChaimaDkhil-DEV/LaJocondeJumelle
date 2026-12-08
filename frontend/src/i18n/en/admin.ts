@@ -264,6 +264,8 @@ export const admin: Record<string, string> = {
   "Rôle": "Role",
   "Vous ne pouvez pas modifier votre propre rôle.": "You cannot change your own role.",
   "Destinataire des catégories": "Recipient of categories",
+  "Le groupe Surveillants donne accès à la section « Surveillance » et aux gardes ; le groupe Enseignants, à « Mon assiduité ».":
+    "The Supervisors group gives access to the « Supervision » section and to guard duties; the Teachers group, to « My attendance ».",
   "Sans catégorie, ce compte peut créer des demandes mais ne peut ni en recevoir ni être affecté.": "Without a category, this account can create requests but cannot receive them or be assigned.",
   "Ce compte pourra recevoir les demandes de ces catégories et y être affecté par leurs admins.": "This account can receive requests from these categories and be assigned to them by their admins.",
   "Étage (surveillant)": "Floor (supervisor)",

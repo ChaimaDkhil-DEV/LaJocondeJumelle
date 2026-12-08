@@ -23,6 +23,12 @@ const USERS = [
   { id: 'e2', username: 'technicien', displayName: 'Technicien', jobTitle: null, role: 'EMPLOYEE', active: true, mustChangePassword: true, createdAt: '2026-10-13T08:00:00.000Z', recipientCategories: [] },
 ];
 
+const GROUPS = [
+  { id: 'g-ens', name: 'Enseignants', active: true, systemKey: 'TEACHERS', members: [], memberCount: 0, availableCount: 0 },
+  { id: 'g-old', name: 'Ancien groupe', active: false, systemKey: null, members: [], memberCount: 0, availableCount: 0 },
+  { id: 'g-sup', name: 'Surveillants', active: true, systemKey: 'SUPERVISORS', members: [], memberCount: 0, availableCount: 0 },
+];
+
 const RULES = (['NORMAL', 'URGENT'] as const).map((priority) => ({
   priority,
   validationMinutes: null,
@@ -86,6 +92,7 @@ function setup(path: string, handler: Handler = () => undefined, me: unknown = S
       if (url === '/api/auth/me') return json(200, me);
       if (url.startsWith('/api/admin/users?') && method === 'GET') return json(200, { items: USERS, nextCursor: null });
       if (url === '/api/admin/categories' && method === 'GET') return json(200, [CATEGORY]);
+      if (url === '/api/admin/coverage/groups' && method === 'GET') return json(200, GROUPS);
       if (url === '/api/admin/settings' && method === 'GET') return json(200, SETTINGS);
       if (url === '/api/admin/role-permissions' && method === 'GET')
         return json(200, { EMPLOYEE: ['PRIORITY_CHANGE_OWN', 'REQUEST_CREATE'], ADMIN: ['REQUEST_CREATE'] });
@@ -239,6 +246,48 @@ describe('Comptes', () => {
         url: '/api/admin/users',
         body: { username: 'agent', displayName: 'Agent', role: 'EMPLOYEE', recipientCategoryIds: ['c1'] },
       }),
+    );
+  });
+
+  // 2026-12-08 : sans champ « Groupes », un surveillant créé par ce formulaire n'était pas dans le groupe Surveillants,
+  // donc sans la section « Surveillance ».
+  it('place le nouveau compte dans les groupes choisis ; seuls les groupes actifs sont proposés', async () => {
+    const { calls } = setup('/admin/comptes', (url, method) =>
+      url === '/api/admin/users' && method === 'POST'
+        ? json(201, { user: { ...USERS[3], id: 'n3', username: 'sarra', displayName: 'Sarra', groups: [{ id: 'g-sup', name: 'Surveillants' }] }, temporaryPassword: 'Provisoire-9012ijkl' })
+        : undefined,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Nouveau compte' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau compte' });
+    await userEvent.type(within(dialog).getByLabelText(/Identifiant/), 'sarra');
+    await userEvent.type(within(dialog).getByLabelText(/Nom affiché/), 'Sarra');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Groupes' }));
+    expect(await screen.findByRole('option', { name: 'Enseignants' })).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'Ancien groupe' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: 'Surveillants' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Créer le compte' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST')).toMatchObject({
+        url: '/api/admin/users',
+        body: { username: 'sarra', displayName: 'Sarra', role: 'EMPLOYEE', groupIds: ['g-sup'] },
+      }),
+    );
+  });
+
+  it('modification : groupes du compte préremplis, groupes ajoutés envoyés', async () => {
+    const technicien = { ...USERS[3], groups: [{ id: 'g-sup', name: 'Surveillants' }] };
+    const { calls } = setup('/admin/comptes', (url, method) => {
+      if (url.startsWith('/api/admin/users?') && method === 'GET') return json(200, { items: [...USERS.slice(0, 3), technicien], nextCursor: null });
+      return url === '/api/admin/users/e2' && method === 'PATCH' ? json(200, technicien) : undefined;
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier le compte de Technicien' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier : Technicien' });
+    expect(within(dialog).getByRole('button', { name: 'Surveillants' })).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Groupes' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Enseignants' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toMatchObject({ url: '/api/admin/users/e2', body: { groupIds: ['g-sup', 'g-ens'] } }),
     );
   });
 

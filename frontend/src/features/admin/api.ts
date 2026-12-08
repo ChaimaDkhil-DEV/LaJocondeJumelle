@@ -17,6 +17,8 @@ export interface AdminUser {
   recipientCategories: Array<{ id: string; name: string }>;
   /** Affectations : étage de rattachement d'un surveillant (004). */
   floor?: { id: string; name: string } | null;
+  /** Groupes actifs du compte (Surveillants, Enseignants…) : section « Surveillance », gardes. */
+  groups?: Array<{ id: string; name: string }>;
 }
 
 /** Employé de la liste en lecture seule (011) : six informations, sans identifiant de connexion. */

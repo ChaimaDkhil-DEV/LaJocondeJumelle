@@ -66,6 +66,17 @@ export class CreateUserDto {
   @ValidateIf((_o, v) => v !== null)
   @IsUUID('all', { message: 'Étage inconnu.' })
   floorId?: string | null;
+  /**
+   * Groupes d'employés actifs du compte (Surveillants, Enseignants…) : ils donnent accès à la section « Surveillance »
+   * et aux gardes, comme la colonne `groupes` de l'import. Modification : remplace les groupes actifs du compte ; ceux
+   * d'un groupe désactivé restent. Absent : inchangés.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ArrayUnique()
+  @IsUUID('all', { each: true, message: 'Groupe inconnu.' })
+  groupIds?: string[];
 }
 
 export class UpdateUserDto {
@@ -107,6 +118,17 @@ export class UpdateUserDto {
   @ValidateIf((_o, v) => v !== null)
   @IsUUID('all', { message: 'Étage inconnu.' })
   floorId?: string | null;
+  /**
+   * Groupes d'employés actifs du compte (Surveillants, Enseignants…) : ils donnent accès à la section « Surveillance »
+   * et aux gardes, comme la colonne `groupes` de l'import. Modification : remplace les groupes actifs du compte ; ceux
+   * d'un groupe désactivé restent. Absent : inchangés.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ArrayUnique()
+  @IsUUID('all', { each: true, message: 'Groupe inconnu.' })
+  groupIds?: string[];
 }
 
 /** GET /admin/users : liste paginée (curseur opaque, voir `users.service.ts`). */

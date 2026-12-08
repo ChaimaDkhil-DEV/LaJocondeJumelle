@@ -126,7 +126,13 @@ No export (out of scope).
 - `GET|POST /admin/floors`, `PATCH /admin/floors/:id` (name, position, active) — audit
   `FLOOR_CHANGED`. Response with `supervisorCount` and `warning: "NO_SUPERVISOR"` if 0 (FR-006a).
 - `POST|PATCH /admin/coverage/classes` — **modified**: `floorId` required.
-- `POST|PATCH /admin/users` — **modified**: `floorId` optional (supervisor).
+- `POST|PATCH /admin/users` — **modified**: `floorId` optional (supervisor). *(Added 2026-12-08)*
+  `groupIds` optional: the account's active employee groups, as the `groupes` column of the CSV
+  import. Without it, an account created from the form was in no group, so a supervisor had
+  no « Surveillance » section. Unknown or inactive group: `400 VALIDATION_ERROR` on `groupIds`.
+  PATCH replaces the account's active-group memberships; a membership in an inactive group stays;
+  absent: unchanged. Audited in `USER_CREATED` / `USER_UPDATED` (`groupIds`). Responses include
+  `groups: [{ id, name }]` (active groups, sorted by name).
 - `GET|PATCH /admin/settings` — new `coverage*` keys (data-model §3).
 - Groups: a group with a `systemKey` can be neither deleted nor deactivated (`409 SYSTEM_GROUP`).
 
