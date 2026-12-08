@@ -172,6 +172,8 @@ export const voiceHome = {
   /** Demande prise en charge : vert foncé (texte, bouton « Répondre ») et son fond clair. */
   taken: '#0F5132',
   takenLight: '#DAEEE1',
+  /** Réponse vocale d'un membre (« Répondre en vocal » et son enregistreur) : blanc dessus ≥ 4,5:1. */
+  reply: '#17653D',
   /** Bouton dont la catégorie n'est pas disponible : gris neutre, texte ≥ 4,5:1. */
   disabled: { background: '#C9D3E0', text: '#2D3748' },
   /** Anneau de focus clavier sur les boutons pleins. */

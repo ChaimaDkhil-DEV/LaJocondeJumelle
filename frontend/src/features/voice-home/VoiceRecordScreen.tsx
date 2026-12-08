@@ -36,7 +36,7 @@ const ink = voiceHome.surface;
 const focusRing = { '&.Mui-focusVisible, &:focus-visible': { outline: `3px solid ${ink}`, outlineOffset: '3px' } };
 
 /** Barres de la forme d'onde ; immobiles si l'utilisatrice réduit les animations ou si rien n'est enregistré. */
-function Waveform({ animated }: { animated: boolean }) {
+export function Waveform({ animated }: { animated: boolean }) {
   return (
     <Box
       aria-hidden="true"
@@ -64,7 +64,7 @@ function Waveform({ animated }: { animated: boolean }) {
 }
 
 /** Aide quand le navigateur a refusé le micro : où le réautoriser sur iPhone et sur Android. */
-function MicBlocked() {
+export function MicBlocked() {
   return (
     <Box role="alert" sx={{ maxWidth: 360, textAlign: 'left' }}>
       <Typography component="p" sx={{ fontSize: fontSize.lg, fontWeight: font.semibold, mb: 1 }}>
@@ -84,7 +84,7 @@ function MicBlocked() {
   );
 }
 
-function ScreenButton({ primary, accent, ...props }: { primary?: boolean; accent: string } & React.ComponentProps<typeof Button>) {
+export function ScreenButton({ primary, accent, ...props }: { primary?: boolean; accent: string } & React.ComponentProps<typeof Button>) {
   return (
     <Button
       fullWidth

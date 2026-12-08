@@ -55,4 +55,29 @@ export const home: Record<string, string> = {
   'Votre message n’a pas pu être envoyé pour le moment. Il est conservé dans la boîte d’envoi de l’accueil : vous pourrez le renvoyer plus tard.':
     'Your message could not be sent for now. It is kept in the outbox on the home page: you can send it again later.',
   'Votre message n’a pas pu être envoyé pour le moment. Réessayez.': 'Your message could not be sent for now. Try again.',
+  // Broadcast request screens (022): "Ma demande", "Nouvelle demande", summary, voice reply.
+  'Ma demande': 'My request',
+  'Nouvelle demande': 'New request',
+  'Demandes': 'Requests',
+  'État de la demande': 'Request status',
+  'Prise en charge': 'Taken over',
+  '{name} s’occupe de votre demande.': '{name} is taking care of your request.',
+  'Message vocal · {duration}': 'Voice message · {duration}',
+  'Vous → {category} · {time}': 'You → {category} · {time}',
+  'Réponse de {name} · {time}': 'Reply from {name} · {time}',
+  '{category} · {time}': '{category} · {time}',
+  'Impossible de charger la réponse.': 'Unable to load the reply.',
+  'En répondant, vous prenez cette demande en charge.': 'By replying, you take this request over.',
+  'Répondre en vocal': 'Reply by voice',
+  'Prise en charge par {name} à {time}': 'Taken over by {name} at {time}',
+  'Prise en charge par {name}': 'Taken over by {name}',
+  'Aucune action de votre part.': 'Nothing for you to do.',
+  'Déjà prise en charge par {name} à {time}': 'Already taken over by {name} at {time}',
+  'Déjà prise en charge par {name}': 'Already taken over by {name}',
+  'Déjà prise en charge par un collègue.': 'Already taken over by a colleague.',
+  'Cette demande n’est plus disponible.': 'This request is no longer available.',
+  'Votre réponse a été refusée (trop longue ou illisible). Enregistrez-la de nouveau.':
+    'Your reply was refused (too long or unreadable). Record it again.',
+  'Votre réponse n’a pas pu être envoyée. Touchez « Réessayer » : le message est conservé.':
+    'Your reply could not be sent. Tap “Try again”: the message is kept.',
 };
