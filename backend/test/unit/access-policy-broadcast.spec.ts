@@ -204,8 +204,9 @@ describe('visibleRequestsWhere — diffusion', () => {
     expect(where.match(/"NOT":\{"rulesSnapshot":\{"path":\["broadcast"\],"equals":true\}\}/g)).toHaveLength(2);
   });
 
-  it('la consultation ADMIN reste limitée à DIRECT et PEER', () => {
-    expect(JSON.stringify(visibleRequestsWhere(admin))).toContain('"routingMode":{"in":["DIRECT","PEER"]}');
-    expect(JSON.stringify(visibleRequestsWhere(admin))).not.toContain('"in":["DIRECT","PEER","BROADCAST"]');
+  it('la consultation ADMIN suit isObserver : toute catégorie hors VIA_ADMIN, demandes diffusées exclues par l’instantané', () => {
+    const where = JSON.stringify(visibleRequestsWhere(admin));
+    expect(where).toContain('"routingMode":{"in":["DIRECT","PEER","BROADCAST"]}');
+    expect(where).not.toContain('VIA_ADMIN');
   });
 });

@@ -12,6 +12,9 @@ const NOT_BROADCAST: Prisma.RequestWhereInput = {
   OR: [{ rulesSnapshot: { path: ['broadcast'], equals: Prisma.AnyNull } }, { NOT: BROADCAST }],
 };
 
+/** Modes où l'administration consulte sans agir (isObserver : tout sauf VIA_ADMIN). */
+const OBSERVED_MODES: RoutingMode[] = ['DIRECT', 'PEER', 'BROADCAST'];
+
 /**
  * Équivalent SQL (filtre Prisma) de canReadRequest, pour les listes, la recherche et les compteurs :
  * - brouillons : auteur uniquement ;
@@ -47,13 +50,14 @@ export function visibleRequestsWhere(user: Pick<PolicyUser, 'id' | 'role' | 'act
             requesterId: { not: user.id },
           },
           // Administration seulement : une ligne restée sur un compte rétrogradé ne donne aucun accès.
-          // Admins de la catégorie, et consultation des demandes directes et entre enseignants en lecture seule —
-          // jamais une demande diffusée (D5 : un admin non membre n'en voit rien). L'instantané décide, pas le mode
-          // actuel de la catégorie, qui peut avoir changé depuis l'envoi.
+          // Admins de la catégorie, et consultation en lecture seule hors « via l'administration » — exactement
+          // isObserver : catégorie DIRECT, PEER ou BROADCAST (une ancienne demande directe reste consultable si sa
+          // catégorie passe en diffusion, FR-009). Jamais une demande diffusée (D5 : un admin non membre n'en voit
+          // rien) : l'instantané décide, pas le mode actuel de la catégorie, qui peut avoir changé depuis l'envoi.
           ...(user.role === 'ADMIN'
             ? [
                 { AND: [NOT_BROADCAST, { category: { managers: { some: { userId: user.id } } } }] },
-                { AND: [NOT_BROADCAST, { category: { routingMode: { in: ['DIRECT', 'PEER'] as RoutingMode[] } } }] },
+                { AND: [NOT_BROADCAST, { category: { routingMode: { in: OBSERVED_MODES } } }] },
               ]
             : []),
         ],

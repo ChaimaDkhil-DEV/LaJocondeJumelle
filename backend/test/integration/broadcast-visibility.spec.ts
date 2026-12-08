@@ -387,7 +387,7 @@ describe('Demande diffusée — visibilité et accès à l’audio (D5)', () => 
       expect((await listed('surveillant')).map((r) => r.id)).toContain(id);
     });
 
-    it('DIRECT → BROADCAST : une ancienne demande (instantané sans clé broadcast) reste listée à son admin', async () => {
+    it('DIRECT → BROADCAST : une ancienne demande (instantané sans clé broadcast) reste listée et lisible par l’administration', async () => {
       const category = await newCategory('Directe devenue diffusion', 'DIRECT', [ids.surveillant2]);
       const id = await insertBroadcast(category.id, 'D-2026-900011', null, { description: 'x', legacy: true, assigneeId: ids.surveillant2 });
       expect((await listed('admin')).map((r) => r.id)).toContain(id);
@@ -399,6 +399,18 @@ describe('Demande diffusée — visibilité et accès à l’audio (D5)', () => 
       expect(detail.body).not.toHaveProperty('broadcastView');
       // Pas diffusée : le destinataire de la catégorie qui n'est pas l'affecté ne la voit pas.
       expect((await listed('surveillant')).map((r) => r.id)).not.toContain(id);
+
+      // Admin qui n'est pas admin de la catégorie : la consultation (isObserver) suit l'instantané, liste et
+      // détail d'accord (FR-009) ; une demande diffusée de la même catégorie lui reste fermée (D5).
+      await prisma.categoryManager.deleteMany({ where: { categoryId: category.id } });
+      expect((await listed('admin')).map((r) => r.id)).toContain(id);
+      const observed = await get('admin', `/api/requests/${id}`);
+      expect(observed.status).toBe(200);
+      expect(observed.body).not.toHaveProperty('broadcastView');
+      const diffused = await insertBroadcast(category.id, 'D-2026-900012', null, { description: 'x' });
+      expect((await listed('admin')).map((r) => r.id)).not.toContain(diffused);
+      expect((await get('admin', `/api/requests/${diffused}`)).status).toBe(404);
+      expect((await listed('surveillant2')).map((r) => r.id)).toContain(diffused);
     });
   });
 });
