@@ -259,4 +259,46 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
       }
     });
   });
+
+  describe('expéditeur administrateur ou super administrateur : la règle du demandeur prime (D5)', () => {
+    const detail = async (who: string, id: string) =>
+      (await api().get(`/api/requests/${id}`).set('Cookie', cookies[who]).expect(200)).body;
+    const fileStatus = async (who: string, id: string) => (await api().get(`/api/files/${id}`).set('Cookie', cookies[who])).status;
+
+    it.each(['admin', 'superadmin'])('%s membre de l’Administration : vue complète, audio, annulation, puis prise par un enseignant', async (who) => {
+      await setMembers(categories.ADMINISTRATION!, ['admin', 'reprographie', 'superadmin']);
+      try {
+        const sent = await sendVoice(who, categories.TEACHING!);
+        expect(sent.status).toBe(201);
+        expect(sent.body.broadcastView).toBe('FULL');
+        expect(sent.body.voice).not.toBeNull();
+        const row = await prisma.request.findUniqueOrThrow({ where: { id: sent.body.id } });
+        expect(await fileStatus(who, row.voiceFileId!)).toBe(200);
+        // Avant la prise : l'expéditeur peut annuler, comme l'enseignante d'avant R20.
+        expect((await detail(who, sent.body.id)).allowedActions).toContain('CANCEL');
+
+        const replyVoice = await uploadVoice('autre');
+        const taken = await api()
+          .post(`/api/requests/${sent.body.id}/reply-and-take`)
+          .set('Cookie', cookies.autre)
+          .set('Origin', TEST_ORIGIN)
+          .send({ voiceFileId: replyVoice, clientId: randomUUID() });
+        expect(taken.status).toBe(201);
+
+        // Après la prise : toujours FULL pour l'expéditeur (jamais SUMMARY ni 404), réponse vocale audible, notifié.
+        const after = await detail(who, sent.body.id);
+        expect(after.broadcastView).toBe('FULL');
+        expect(after.voice).not.toBeNull();
+        expect(await fileStatus(who, row.voiceFileId!)).toBe(200);
+        expect(await fileStatus(who, replyVoice)).toBe(200);
+        const notified = await prisma.notification.findFirst({ where: { requestId: sent.body.id, type: 'VOICE_REQUEST_TAKEN' } });
+        expect(notified?.userId).toBe(ids[who]);
+        // L'enseignant qui n'a pas pris : résumé seulement, sans audio.
+        expect((await detail('enseignante', sent.body.id)).broadcastView).toBe('SUMMARY');
+        expect(await fileStatus('enseignante', replyVoice)).toBe(404);
+      } finally {
+        await setMembers(categories.ADMINISTRATION!, ['admin', 'reprographie']);
+      }
+    });
+  });
 });
