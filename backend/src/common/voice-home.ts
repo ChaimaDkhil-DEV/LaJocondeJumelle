@@ -9,8 +9,11 @@ export const HOME_BUTTON_ORDER: readonly HomeButton[] = ['ADMINISTRATION', 'SURV
 /** Boutons des enseignants et des surveillants : vers les trois équipes. */
 const STAFF_BUTTONS: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'];
 
-/** Boutons de l'administration (R20, précisé le 2026-12-09) : Surveillance, Femme de ménage et Enseignement. */
-const ADMINISTRATION_BUTTONS: readonly HomeButton[] = ['SURVEILLANCE', 'CLEANING', 'TEACHING'];
+/**
+ * Boutons de l'administration (R20, précisé le 2026-12-09) : les quatre. « Administration » sert aux échanges entre
+ * membres (l'expéditeur n'est jamais destinataire de sa propre demande).
+ */
+const ADMINISTRATION_BUTTONS: readonly HomeButton[] = HOME_BUTTON_ORDER;
 
 export interface VoiceHomeAudienceInput {
   role: Role;
@@ -23,8 +26,8 @@ export interface VoiceHomeAudienceInput {
 /**
  * Boutons de l'accueil vocal d'un compte (022, R20 du 2026-12-09), dans l'ordre d'affichage :
  * - employé du groupe Enseignants ou Surveillants : Administration, Surveillance, Femme de ménage ;
- * - membre de la catégorie Administration, quel que soit son rôle (hors parent) : Surveillance, Femme de ménage,
- *   Enseignement (pas Administration : on n'appelle pas sa propre équipe) ;
+ * - membre de la catégorie Administration, quel que soit son rôle (hors parent) : les quatre, dont Administration
+ *   pour s'adresser aux autres membres ;
  * - les deux : l'union. Aucun bouton : pas d'accueil vocal (l'accueil habituel du compte).
  */
 export function voiceHomeAudience(input: VoiceHomeAudienceInput): HomeButton[] {

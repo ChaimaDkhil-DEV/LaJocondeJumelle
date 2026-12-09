@@ -1171,7 +1171,7 @@ A broadcast request goes `SENT → CLOSED` at the takeover (every other request 
 - **Audience (R20)**: `backend/src/common/voice-home.ts` is the single place that decides an account's buttons
   (`voiceHomeAudience`, pure; `voiceHomeButtonsOf`, reads the groups and the Administration membership): `EMPLOYEE` of the
   Teachers or Supervisors group → `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`; active recipient of the active broadcast
-  category holding `ADMINISTRATION`, any role but `PARENT` → `SURVEILLANCE`, `CLEANING`, `TEACHING`; both → the union. It feeds three places:
+  category holding `ADMINISTRATION`, any role but `PARENT` → the four buttons (« Administration » between members); both → the union. It feeds three places:
   `MeResponse.voiceHomeButtons` (`auth.controller.ts`), `GET /api/categories/home-buttons` (only the caller's buttons,
   with `available`: category active, broadcast, at least one other active member, caller allowed to create), and
   `RequestsService.create` (a broadcast category with a `homeButton` outside the caller's buttons → `403 FORBIDDEN`;
