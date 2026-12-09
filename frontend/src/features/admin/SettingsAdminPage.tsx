@@ -351,7 +351,7 @@ function SettingsForm({ settings }: { settings: AdminSettings }) {
             control={<Checkbox checked={draft.teacherVoiceHomeEnabled} onChange={(e) => set({ teacherVoiceHomeEnabled: e.target.checked })} />}
             label={t('Accueil vocal des enseignants')}
           />
-          <FormHelperText>{t('Remplace les boutons « Nouvelle demande » de l’accueil des enseignants par trois boutons d’envoi d’un message vocal.')}</FormHelperText>
+          <FormHelperText>{t('Accueil à grands boutons d’envoi d’un message vocal : Administration, Surveillance et Femme de ménage pour les enseignants et les surveillants ; Enseignement pour les membres de la catégorie Administration.')}</FormHelperText>
         </FormControl>
       )}
       <PushWindowFields draft={draft} errors={errors} set={set} />

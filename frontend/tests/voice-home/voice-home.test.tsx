@@ -11,7 +11,7 @@ import { createAppTheme } from '../../src/app/theme';
 import { voiceHome } from '../../src/design/tokens';
 import { hasVoiceHome } from '../../src/features/home/access';
 import { VoiceHome } from '../../src/features/voice-home/VoiceHome';
-import { voiceRecordPath } from '../../src/features/voice-home/api';
+import { homeButtonFromParam, voiceRecordPath } from '../../src/features/voice-home/api';
 
 /**
  * 022 (Task 8) : accueil vocal de l'enseignant derrière le réglage `teacherVoiceHomeEnabled` : trois grands boutons,
@@ -52,8 +52,22 @@ const TEACHER: Me = {
   mustChangePassword: false,
   isTeacher: true,
   isSupervisor: false,
+  voiceHomeButtons: ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'],
 };
 const SUPERVISOR: Me = { ...TEACHER, isTeacher: false, isSupervisor: true, displayName: 'M. Surveillant' };
+/** R20 : administratrice membre de la catégorie Administration : le seul bouton « Enseignement ». */
+const ADMIN_MEMBER: Me = {
+  ...TEACHER,
+  id: 'u3',
+  username: 'samira',
+  displayName: 'Mme Belkhodja',
+  role: 'ADMIN',
+  isTeacher: false,
+  voiceHomeButtons: ['TEACHING'],
+};
+/** R20 : enseignant aussi membre de l'Administration : les quatre boutons. */
+const TEACHER_MEMBER: Me = { ...TEACHER, voiceHomeButtons: ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING'] };
+const TEACHING_AVAILABLE = [{ button: 'TEACHING', categoryId: 'c4', available: true }];
 
 const ALL_AVAILABLE = [
   { button: 'ADMINISTRATION', categoryId: 'c1', available: true },
@@ -167,13 +181,22 @@ const BUTTON_LABELS = ['Administration', 'Surveillance', 'Femme de ménage'];
 describe('hasVoiceHome', () => {
   const on = { ...DEFAULT_CLIENT_SETTINGS, teacherVoiceHomeEnabled: true };
 
-  it('vrai seulement pour un employé enseignant, réglage allumé', () => {
+  it('vrai quand le serveur donne au compte au moins un bouton, réglage allumé (R20)', () => {
     expect(hasVoiceHome(TEACHER, on)).toBe(true);
     expect(hasVoiceHome(TEACHER, DEFAULT_CLIENT_SETTINGS)).toBe(false);
-    expect(hasVoiceHome(SUPERVISOR, on)).toBe(false);
-    expect(hasVoiceHome({ ...TEACHER, role: 'ADMIN' }, on)).toBe(false);
-    expect(hasVoiceHome({ ...TEACHER, role: 'SUPER_ADMIN' }, on)).toBe(false);
-    expect(hasVoiceHome({ ...TEACHER, role: 'PARENT' }, on)).toBe(false);
+    // R20 (2026-12-09) : le surveillant a désormais l'accueil vocal (avant : son accueil à grands boutons).
+    expect(hasVoiceHome(SUPERVISOR, on)).toBe(true);
+    expect(hasVoiceHome(ADMIN_MEMBER, on)).toBe(true);
+    expect(hasVoiceHome({ ...ADMIN_MEMBER, role: 'SUPER_ADMIN' }, on)).toBe(true);
+    expect(hasVoiceHome(ADMIN_MEMBER, DEFAULT_CLIENT_SETTINGS)).toBe(false);
+  });
+
+  it('faux sans bouton : administrateur hors Administration, agent d’entretien, parent, profil ancien sans la liste', () => {
+    expect(hasVoiceHome({ ...TEACHER, role: 'ADMIN', voiceHomeButtons: [] }, on)).toBe(false);
+    expect(hasVoiceHome({ ...TEACHER, role: 'SUPER_ADMIN', voiceHomeButtons: [] }, on)).toBe(false);
+    expect(hasVoiceHome({ ...TEACHER, isTeacher: false, voiceHomeButtons: [] }, on)).toBe(false);
+    expect(hasVoiceHome({ ...TEACHER, role: 'PARENT', voiceHomeButtons: [] }, on)).toBe(false);
+    expect(hasVoiceHome({ ...TEACHER, voiceHomeButtons: undefined }, on)).toBe(false);
     expect(hasVoiceHome(undefined, on)).toBe(false);
   });
 
@@ -186,7 +209,7 @@ describe('Couleurs de l’accueil vocal', () => {
   it('reprend exactement les valeurs de la maquette', () => {
     expect(voiceHome.background).toBe('#E8F0F8');
     expect(voiceHome.text).toBe('#14213D');
-    expect(voiceHome.buttons).toEqual({ ADMINISTRATION: '#0A12B8', SURVEILLANCE: '#A8420C', CLEANING: '#862A91' });
+    expect(voiceHome.buttons).toEqual({ ADMINISTRATION: '#0A12B8', SURVEILLANCE: '#A8420C', CLEANING: '#862A91', TEACHING: '#0B6B5E' });
   });
 
   it.each(Object.entries(voiceHome.buttons))('blanc sur %s ≥ 4,5:1', (_name, color) => {
@@ -210,6 +233,14 @@ describe('voiceRecordPath', () => {
     expect(voiceRecordPath('ADMINISTRATION')).toBe('/vocal/administration');
     expect(voiceRecordPath('SURVEILLANCE')).toBe('/vocal/surveillance');
     expect(voiceRecordPath('CLEANING')).toBe('/vocal/cleaning');
+    expect(voiceRecordPath('TEACHING')).toBe('/vocal/enseignement');
+  });
+
+  it('le paramètre de route redonne le bouton ; une adresse inconnue ne donne rien', () => {
+    expect(homeButtonFromParam('enseignement')).toBe('TEACHING');
+    expect(homeButtonFromParam('surveillance')).toBe('SURVEILLANCE');
+    expect(homeButtonFromParam('teaching')).toBeNull();
+    expect(homeButtonFromParam(undefined)).toBeNull();
   });
 });
 
@@ -277,6 +308,38 @@ describe('VoiceHome', () => {
     expect(screen.queryByText('Impossible de charger vos boutons.')).toBeNull();
   });
 
+  it('membre de l’Administration (R20) : un seul bouton, « Enseignement », qui ouvre /vocal/enseignement', async () => {
+    const { router } = renderHome({ me: ADMIN_MEMBER, buttons: () => json(200, TEACHING_AVAILABLE) });
+    expect(screen.getByText('Mme Belkhodja')).toBeVisible();
+    const section = screen.getByRole('region', { name: 'De qui avez-vous besoin ?' });
+    const buttons = within(section).getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName('Enseignement');
+    await waitFor(() => expect(buttons[0]).toBeEnabled());
+    expect(bg(buttons[0])).toBe('#0B6B5E');
+    expect(fg(buttons[0])).toBe('#FFFFFF');
+    await userEvent.click(buttons[0]);
+    expect(router.state.location.pathname).toBe('/vocal/enseignement');
+  });
+
+  it('enseignant aussi membre de l’Administration : quatre boutons, Enseignement en dernier', async () => {
+    renderHome({ me: TEACHER_MEMBER, buttons: () => json(200, [...ALL_AVAILABLE, ...TEACHING_AVAILABLE]) });
+    const section = screen.getByRole('region', { name: 'De qui avez-vous besoin ?' });
+    const names = within(section)
+      .getAllByRole('button')
+      .map((b) => b.textContent?.trim());
+    expect(names).toEqual([...BUTTON_LABELS, 'Enseignement']);
+    await waitFor(() => within(section).getAllByRole('button').forEach((b) => expect(b).toBeEnabled()));
+  });
+
+  it('les boutons affichés sont ceux du compte, même avant la réponse du serveur (désactivés pendant le chargement)', () => {
+    renderHome({ me: ADMIN_MEMBER, buttons: () => new Promise<Response>(() => undefined) });
+    const section = screen.getByRole('region', { name: 'De qui avez-vous besoin ?' });
+    const buttons = within(section).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Enseignement']);
+    expect(buttons[0]).toBeDisabled();
+  });
+
   it('la boîte d’envoi reste visible', async () => {
     outbox.set('o1', {
       id: 'o1',
@@ -321,15 +384,53 @@ describe('Accueil selon le réglage et le compte', () => {
     expect(urls).not.toContain('/api/categories/home-buttons');
   });
 
-  it('surveillant seul, réglage allumé : garde son accueil', async () => {
+  it('surveillant seul, réglage allumé : l’accueil vocal (R20 ; avant, son accueil à grands boutons)', async () => {
     renderApp('/', { me: SUPERVISOR });
+    expect(await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Demande urgente/ })).toBeNull();
+    // Le scan reste dans l'en-tête, avec la logique du surveillant.
+    expect(within(screen.getAllByRole('banner')[0]).getByRole('button', { name: /Scanner un QR code/ })).toBeVisible();
+  });
+
+  it('surveillant seul, réglage éteint : son accueil à grands boutons (#188), inchangé', async () => {
+    renderApp('/', { me: SUPERVISOR, flag: false });
     expect(await screen.findByRole('region', { name: 'Suivi de mes demandes' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'De qui avez-vous besoin ?' })).toBeNull();
     expect(screen.getByRole('link', { name: /Demande urgente/ })).toBeVisible();
   });
 
-  it('administrateur enseignant, réglage allumé : pas d’accueil vocal', async () => {
-    renderApp('/', { me: { ...TEACHER, role: 'ADMIN' } });
+  it('administrateur enseignant hors Administration (aucun bouton), réglage allumé : pas d’accueil vocal', async () => {
+    renderApp('/', { me: { ...TEACHER, role: 'ADMIN', voiceHomeButtons: [] } });
+    expect(await screen.findByRole('heading', { name: 'Mes demandes' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'De qui avez-vous besoin ?' })).toBeNull();
+  });
+
+  it('administratrice membre de l’Administration : accueil vocal « Enseignement » ; « Accueil » et « Mes demandes » au menu', async () => {
+    renderApp('/', { me: ADMIN_MEMBER, buttons: () => json(200, TEACHING_AVAILABLE) });
+    expect(await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Enseignement' })).toBeVisible();
+    await userEvent.click(within(screen.getAllByRole('banner')[0]).getByRole('button', { name: 'Ouvrir le menu' }));
+    const drawer = await screen.findByRole('presentation');
+    const home = within(drawer).getByRole('link', { name: 'Accueil' });
+    expect(home).toHaveAttribute('href', '/');
+    expect(home).toHaveAttribute('aria-current', 'page');
+    const requests = within(drawer).getByRole('link', { name: 'Mes demandes' });
+    expect(requests).toHaveAttribute('href', '/demandes');
+    expect(requests).not.toHaveAttribute('aria-current');
+    // Son espace de travail et l'administration restent au menu.
+    expect(within(drawer).getByRole('link', { name: 'Espace de travail' })).toBeVisible();
+  });
+
+  it('administratrice membre, sans groupe : pas d’icône QR (le scan de présence n’est pas pour elle)', async () => {
+    renderApp('/', { me: ADMIN_MEMBER, buttons: () => json(200, TEACHING_AVAILABLE) });
+    await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' });
+    const bar = within(screen.getAllByRole('banner')[0]);
+    expect(bar.getByRole('button', { name: /Notifications/ })).toBeVisible();
+    expect(bar.queryByRole('button', { name: /Scanner un QR code/ })).toBeNull();
+  });
+
+  it('administratrice membre, réglage éteint : « Mes demandes » à l’accueil, comme avant', async () => {
+    renderApp('/', { me: ADMIN_MEMBER, flag: false });
     expect(await screen.findByRole('heading', { name: 'Mes demandes' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'De qui avez-vous besoin ?' })).toBeNull();
   });

@@ -133,7 +133,7 @@ export class PushDispatcher {
           reference: req.reference,
           className: req.coverage?.class.name ?? null,
           categoryName: req.category.name,
-          // Nouvelle demande : l'enseignante qui l'a envoyée ; prise en charge : l'agent qui s'en occupe.
+          // Nouvelle demande : la personne qui l'a envoyée (son nom, jamais « l'enseignant » : R20) ; prise en charge : l'agent.
           who: notification.type === 'VOICE_REQUEST_TAKEN' ? (req.assignee?.displayName ?? null) : req.requester.displayName,
           seconds: req.voiceFile?.durationSeconds != null ? Number(req.voiceFile.durationSeconds) : null,
         }),

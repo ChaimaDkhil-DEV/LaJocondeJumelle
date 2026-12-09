@@ -32,11 +32,12 @@ export const ROUTING_HINTS: Record<RoutingMode, string> = {
   BROADCAST: t('La demande part à tous les membres de la catégorie ; le premier qui répond en vocal la prend en charge.'),
 };
 
-/** Boutons de l'accueil enseignant (022, D3), dans l'ordre d'affichage. */
+/** Boutons de l'accueil vocal (022, D3 ; « Enseignement » depuis R20), dans l'ordre d'affichage. */
 export const HOME_BUTTON_LABELS: Record<HomeButton, string> = {
   ADMINISTRATION: t('Administration'),
   SURVEILLANCE: t('Surveillance'),
   CLEANING: t('Femme de ménage'),
+  TEACHING: t('Enseignement'),
 };
 
 export const CLOSURE_LABELS: Record<ClosureMode, string> = {

@@ -168,7 +168,8 @@ export const voiceHome = {
   divider: '#D3DCE8',
   /** Texte secondaire (indication, « Bonjour ») sur le fond de page : ≥ 4,5:1. */
   textSecondary: '#4A5568',
-  buttons: { ADMINISTRATION: '#0A12B8', SURVEILLANCE: '#A8420C', CLEANING: '#862A91' },
+  /** Couleur de chaque bouton (blanc dessus ≥ 4,5:1) ; « Enseignement » (R20) : vert sarcelle foncé. */
+  buttons: { ADMINISTRATION: '#0A12B8', SURVEILLANCE: '#A8420C', CLEANING: '#862A91', TEACHING: '#0B6B5E' },
   /** Demande prise en charge : vert foncé (texte, bouton « Répondre ») et son fond clair. */
   taken: '#0F5132',
   takenLight: '#DAEEE1',

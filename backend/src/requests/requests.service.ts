@@ -6,6 +6,7 @@ import { readAssistToken, type AssistTokenPayload } from '../common/assist-token
 import { AppException } from '../common/errors';
 import { buildPage, decodeCursor, parseLimit, type Page } from '../common/pagination';
 import { PrismaService } from '../common/prisma.service';
+import { voiceHomeButtonsOf } from '../common/voice-home';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG } from '../config/config.module';
 import { FileStorageService } from '../files/file-storage.service';
@@ -93,6 +94,11 @@ export class RequestsService {
     if (!canCreateInCategory(user, policyCategory)) throw new AppException('FORBIDDEN');
 
     const broadcast = category.routingMode === 'BROADCAST';
+    // Bouton de l'accueil vocal (022, R20) : seul son public y envoie (enseignants et surveillants vers les trois
+    // équipes, membres de l'Administration vers « Enseignement »). Diffusée sans bouton : règle inchangée.
+    if (broadcast && category.homeButton && !(await voiceHomeButtonsOf(this.prisma, user)).includes(category.homeButton)) {
+      throw new AppException('FORBIDDEN');
+    }
     if (dto.asDraft && broadcast) throw fieldError('asDraft', 'Un message vocal ne peut pas être enregistré en brouillon.');
     if (dto.asDraft && !(await this.settings.get('draftsEnabled'))) {
       throw fieldError('asDraft', 'Les brouillons sont désactivés.');

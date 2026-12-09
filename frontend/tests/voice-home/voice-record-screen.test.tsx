@@ -51,7 +51,11 @@ const TEACHER: Me = {
   mustChangePassword: false,
   isTeacher: true,
   isSupervisor: false,
+  // Boutons de l'accueil vocal donnés par le serveur (R20) : ceux d'un enseignant.
+  voiceHomeButtons: ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'],
 };
+/** R20 : administratrice membre de la catégorie Administration ; son seul bouton est « Enseignement ». */
+const ADMIN_MEMBER: Me = { ...TEACHER, id: 'u3', role: 'ADMIN', isTeacher: false, voiceHomeButtons: ['TEACHING'] };
 
 const ALL_AVAILABLE = [
   { button: 'ADMINISTRATION', categoryId: 'c1', available: true },
@@ -321,6 +325,19 @@ describe('Écran d’enregistrement vocal', () => {
       expect(outbox.size).toBe(0);
     });
 
+    it('« Enseignement » (R20) : /vocal/enseignement, couleur #0B6B5E, envoi à sa catégorie', async () => {
+      const { calls, router } = await opened('/vocal/enseignement', {
+        me: ADMIN_MEMBER,
+        buttons: [{ button: 'TEACHING', categoryId: 'c4', available: true }],
+      });
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Message vocal pour Enseignement');
+      expect(getComputedStyle(screen.getByTestId('voice-record-screen')).backgroundColor).toBe('rgb(11, 107, 94)');
+      await advance(3_000);
+      await user().click(screen.getByRole('button', { name: 'Envoyer' }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/demandes/r1'));
+      expect(calls.requests[0]).toMatchObject({ categoryId: 'c4' });
+    });
+
     it('envoie la catégorie reliée au bouton choisi', async () => {
       const { calls, router } = await opened('/vocal/cleaning');
       await advance(3_000);
@@ -564,7 +581,10 @@ describe('Écran d’enregistrement vocal', () => {
       ['bouton non disponible', '/vocal/surveillance', { buttons: [{ button: 'SURVEILLANCE', categoryId: 'c2', available: false }] }],
       ['bouton sans catégorie reliée', '/vocal/surveillance', { buttons: [{ button: 'SURVEILLANCE', categoryId: null, available: false }] }],
       ['accueil vocal éteint', '/vocal/surveillance', { settings: { teacherVoiceHomeEnabled: false } }],
-      ['compte non enseignant', '/vocal/surveillance', { me: { ...TEACHER, isTeacher: false, isSupervisor: true } }],
+      // R20 : le surveillant a l'accueil vocal ; c'est le compte sans bouton qui n'y accède pas.
+      ['compte sans accueil vocal', '/vocal/surveillance', { me: { ...TEACHER, isTeacher: false, voiceHomeButtons: [] } }],
+      // R20 : le serveur ne liste pas « Enseignement » pour un enseignant hors de l'Administration.
+      ['bouton hors du public du compte', '/vocal/enseignement', {}],
     ] as const)('%s : retour à l’accueil sans enregistrer', async (_name, path, setup) => {
       const { router } = renderScreen(path, setup as Setup);
 

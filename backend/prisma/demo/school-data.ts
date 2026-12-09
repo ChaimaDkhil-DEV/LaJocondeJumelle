@@ -312,16 +312,26 @@ export const CATEGORIES: readonly CategorySeed[] = [
   },
 ];
 
+/** Membres de démonstration de chaque catégorie de l'accueil vocal. */
+const HOME_CATEGORY_RECIPIENTS: Record<HomeButton, StaffKind[]> = {
+  ADMINISTRATION: ['headSupervisor', 'bursar'],
+  SURVEILLANCE: ['supervisor'],
+  CLEANING: ['technician'],
+  // Mêmes membres que le groupe Enseignants du jeu de démonstration (seed-demo.ts).
+  TEACHING: ['teacher', 'specialist'],
+};
+
 /**
- * Catégories diffusées reliées aux trois boutons de l'accueil vocal des enseignants (022, D3), créées par le jeu de
- * démonstration comme par `npm run -w backend categories:accueil-vocal` mais avec des membres plausibles. Elles ne
- * servent pas aux scénarios de demandes (CATEGORIES) : leurs demandes se créent à la voix.
+ * Catégories diffusées reliées aux quatre boutons de l'accueil vocal (022, D3 ; « Enseignement » depuis R20), créées
+ * par le jeu de démonstration comme par `npm run -w backend categories:accueil-vocal` mais avec des membres plausibles.
+ * « Enseignement » a pour membres les enseignants (groupe Enseignants : titulaires et spécialistes), comme la commande.
+ * Elles ne servent pas aux scénarios de demandes (CATEGORIES) : leurs demandes se créent à la voix.
  */
 export const HOME_CATEGORIES: ReadonlyArray<{ homeButton: HomeButton; name: string; recipients: StaffKind[] }> =
   TEACHER_VOICE_CATEGORIES.map(({ homeButton, name }) => ({
     homeButton,
     name,
-    recipients: { ADMINISTRATION: ['headSupervisor', 'bursar'], SURVEILLANCE: ['supervisor'], CLEANING: ['technician'] }[homeButton] as StaffKind[],
+    recipients: HOME_CATEGORY_RECIPIENTS[homeButton],
   }));
 
 /** Consignes de l'assistance (009), rédigées par la direction ; servent de sources aux propositions. */

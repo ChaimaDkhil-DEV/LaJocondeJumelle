@@ -26,7 +26,7 @@ d'une personne ») qui reste vraie pour tous les autres types :
 | Champ | Type | Contenu |
 |---|---|---|
 | `category` | `VOICE_REQUEST_NEW` | Nom de la catégorie (« Surveillance ») |
-| `who` | les deux | `VOICE_REQUEST_NEW` : nom de l'enseignant qui a envoyé le message ; `VOICE_REQUEST_TAKEN` : nom de l'agent qui s'occupe de la demande |
+| `who` | les deux | `VOICE_REQUEST_NEW` : nom de la personne qui a envoyé le message (enseignant, surveillant ou, depuis R20 de 022, membre de l'Administration vers les enseignants) ; `VOICE_REQUEST_TAKEN` : nom de l'agent qui s'occupe de la demande |
 | `seconds` | `VOICE_REQUEST_NEW` | Durée du message vocal, en secondes entières |
 
 Le format reste `v: 1` ; `place` (référence) et `url` (`/demandes/<requestId>`) sont inchangés. Si un des champs nécessaires manque,

@@ -99,11 +99,13 @@ enum RoutingMode {
   BROADCAST
 }
 
-/// Gros bouton de l'accueil vocal enseignant (022) : au plus une catégorie par bouton.
+/// Gros bouton de l'accueil vocal (022) : au plus une catégorie par bouton.
 enum HomeButton {
   ADMINISTRATION
   SURVEILLANCE
   CLEANING
+  /// « Enseignement » (R20, 0035) : pour les membres de la catégorie Administration, vers les enseignants.
+  TEACHING
 }
 
 enum ClosureMode {

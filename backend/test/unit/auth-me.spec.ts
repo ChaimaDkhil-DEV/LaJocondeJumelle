@@ -39,10 +39,19 @@ describe('toMeResponse', () => {
       isTeacher: true,
       isSupervisor: false,
       voiceRequestMember: false,
+      voiceHomeButtons: [],
     });
   });
 
   it('renvoie l’appartenance à une catégorie diffusée (022)', () => {
     expect(toMeResponse(user(), { isTeacher: false, isSupervisor: true }, true).voiceRequestMember).toBe(true);
+  });
+
+  it('renvoie les boutons de l’accueil vocal du compte (022, R20), vides par défaut', () => {
+    expect(toMeResponse(user()).voiceHomeButtons).toEqual([]);
+    expect(toMeResponse(user(), { isTeacher: true, isSupervisor: false }, true, ['ADMINISTRATION', 'TEACHING']).voiceHomeButtons).toEqual([
+      'ADMINISTRATION',
+      'TEACHING',
+    ]);
   });
 });
