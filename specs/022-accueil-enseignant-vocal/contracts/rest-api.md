@@ -28,6 +28,12 @@ category is `BROADCAST`:
 - The voice is capped at `min(120, voiceMaxSeconds)` seconds, plus the 2 s tolerance of the upload; longer, or of
   unknown duration → `400 VALIDATION_ERROR` on `voiceFileId` (« Message vocal trop long (2 minutes au plus). »).
 - `recipientId` must be absent (`422 RECIPIENT_NOT_ALLOWED`); `asDraft` is refused (`400`, field `asDraft`).
+- **R20**: if the category has a `homeButton`, that button must be one of the caller's buttons
+  (`MeResponse.voiceHomeButtons`, below), otherwise `403 FORBIDDEN` (the code of the « cannot create in this category »
+  check), nothing written. A teacher outside the Administration category cannot send to « Enseignement »; a member of
+  the Administration category who is neither teacher nor supervisor cannot send to the three other buttons. A broadcast
+  category without a `homeButton` keeps the previous rule (`canCreateInCategory` only). A resend of an already created
+  `clientId` still returns `200` with the existing request (checked first).
 - `title` is optional and defaults to `Message vocal — <category>` (120 characters at most); `priority` is forced
   to `NORMAL` and can never be changed afterwards (`CHANGE_PRIORITY` is never in `allowedActions`;
   `PATCH /api/requests/:id/priority` → `403 FORBIDDEN`). A `description` is ignored (stored `null`).
@@ -112,20 +118,37 @@ as `FULL`): `404` for anyone else, super administrator included.
 
 ### `GET /api/categories/home-buttons`
 
-Any authenticated account. Always three entries, in the order `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`:
+Any authenticated account. Since R20, **only the caller's buttons** (`MeResponse.voiceHomeButtons`), in the order
+`ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`, `TEACHING`; an empty array for an account without a voice home (before R20:
+always the three first entries, whoever the caller):
 
 ```ts
-Array<{ button: 'ADMINISTRATION' | 'SURVEILLANCE' | 'CLEANING'; categoryId: string | null; available: boolean }>
+Array<{ button: 'ADMINISTRATION' | 'SURVEILLANCE' | 'CLEANING' | 'TEACHING'; categoryId: string | null; available: boolean }>
 ```
 
 `available` is true when the linked category exists, is active, is `BROADCAST`, the caller may create requests in it,
 and it has at least one active member other than the caller. Otherwise the button is shown disabled
-(« Pas encore disponible »).
+(« Pas encore disponible »). `categoryId` is `null` when no category holds the button.
 
 ### `GET /api/auth/me` — `MeResponse.voiceRequestMember`
 
 `boolean`: the account is an active recipient of an active work category in broadcast mode. Drives the
 « Demandes vocales » menu entry and the push invitation card.
+
+### `GET /api/auth/me` (and `POST /api/auth/login`) — `MeResponse.voiceHomeButtons` (R20)
+
+`Array<'ADMINISTRATION' | 'SURVEILLANCE' | 'CLEANING' | 'TEACHING'>`, in display order, computed by the server:
+
+| Account | Buttons |
+|---|---|
+| `EMPLOYEE` in the Teachers or Supervisors group | `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING` |
+| Active recipient of the active broadcast work category whose `homeButton` is `ADMINISTRATION` (any role but `PARENT`) | `TEACHING` |
+| Both | the four |
+| Anyone else (cleaning staff, administrator or super administrator outside that category, parent) | `[]` |
+
+The interface shows the voice home when this list is not empty and `teacherVoiceHomeEnabled` is on; it draws exactly
+these buttons (disabled until `home-buttons` answers). The same list gates `home-buttons` and the creation rule above.
+`isTeacher` / `isSupervisor` keep their meaning (menus, scan).
 
 ## Administration (super administrator)
 
@@ -133,15 +156,17 @@ and it has at least one active member other than the caller. Otherwise the butto
   `assignmentMode: 'MANUAL'`; `closureMode: 'MANAGER'`, a B circuit, an automatic assignee and a final validation are
   refused (`400 VALIDATION_ERROR` on the field). The other closure modes are accepted but have no effect: the takeover
   closes a broadcast request (R18). New optional field `homeButton: 'ADMINISTRATION' | 'SURVEILLANCE' |
-  'CLEANING' | null`, allowed only with `BROADCAST` (field `homeButton`), unique across categories
+  'CLEANING' | 'TEACHING' | null` (`TEACHING`, « Enseignement », since R20), allowed only with `BROADCAST` (field `homeButton`), unique across categories
   (« Ce bouton est déjà relié à la catégorie {nom}. »). `homeButton` is returned by `GET /api/admin/categories`.
   `PUT /api/admin/categories/:id/recipients` chooses the members as for any category.
 - Setting `teacherVoiceHomeEnabled` (boolean, default `true` since R19 of 2026-12-08): `PUT /api/admin/settings { teacherVoiceHomeEnabled }`,
-  read by `GET /api/admin/settings` and, for every account, `GET /api/settings/client`. It only affects accounts of
-  the Teachers group with the `EMPLOYEE` role.
+  read by `GET /api/admin/settings` and, for every account, `GET /api/settings/client`. Since R20 it affects every
+  account with a non-empty `voiceHomeButtons` (before: accounts of the Teachers group with the `EMPLOYEE` role).
 - Command (no route): `npm run -w backend categories:accueil-vocal` — in production
   `node dist/cli/teacher-voice-categories.js` — creates the missing categories « Administration », « Surveillance »,
-  « Femme de ménage » (broadcast, no member, linked to their button). Idempotent; never changes an existing row.
+  « Femme de ménage » (broadcast, no member, linked to their button) and, since R20, « Enseignement » (`TEACHING`), whose
+  members at creation are the active users of the active Teachers group. Idempotent; never changes an existing row (nor
+  its members: teachers added later are added by hand in « Catégories »).
 
 ## Notifications
 

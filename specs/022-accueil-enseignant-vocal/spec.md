@@ -26,7 +26,8 @@ reply takes it (server-side atomic); the others see « Déjà prise en charge »
   (`@fontsource/inter`), the atomic conditional-update pattern of 018 (`request-ownership.service.ts`).
 - Constraints from the user: reuse what exists; delete no feature nor data; nothing changes for other roles
   except what is described; existing categories keep their behaviour; supervisor-only accounts keep their home
-  (#188); the new home sits behind a `Setting`, **on by default** since R19 (2026-12-08; it was off by default).
+  (#188) — **superseded by R20** (2026-12-09: supervisors and members of the Administration category get the voice
+  home too); the new home sits behind a `Setting`, **on by default** since R19 (2026-12-08; it was off by default).
 
 ## Decisions (approved 2026-12-08)
 
@@ -143,6 +144,43 @@ The ADMIN read-only consultation of `DIRECT`/`PEER` categories does **not** exte
 
 Screens 3, 5 and 6-detail render inside `/demandes/:id` when the category is `BROADCAST` (push links unchanged).
 
+## R20 — The same voice home for everyone, and the « Enseignement » button (decided 2026-12-09)
+
+User decision: « Tous les utilisateurs doivent avoir la même interface d'accueil ; les surveillants ont Administration,
+Femme de ménage, Surveillance ; l'administration a un autre bouton « Enseignement », même concept, comme la maquette. »
+« Enseignement » goes to **all teachers; the first teacher who replies by voice takes it** — exactly the existing
+broadcast mechanism (D1, D2, R18).
+
+- **Audiences**, computed by the server (`backend/src/common/voice-home.ts`), in the display order ADMINISTRATION,
+  SURVEILLANCE, CLEANING, TEACHING:
+  - `EMPLOYEE` in the Teachers group (`isTeacher`) or the Supervisors group (`isSupervisor`): ADMINISTRATION,
+    SURVEILLANCE, CLEANING;
+  - active recipient of the active, work, `BROADCAST` category whose `homeButton = ADMINISTRATION`, **any role** (an
+    `ADMIN` such as the head of school life, an employee, a super administrator): TEACHING;
+  - both: the union. Everyone else (cleaning staff, direction or super administrator outside the Administration
+    category, parents): no button, no voice home, their home unchanged.
+- **Voice home shown** when `teacherVoiceHomeEnabled` is on and the account's list (`MeResponse.voiceHomeButtons`) is not
+  empty. Supervisors therefore move from the #188 big-button home to the voice home (the #188 home stays when the
+  setting is off). An `ADMIN` member of the Administration category gets the voice home instead of « Mes demandes »:
+  « Accueil » heads the menu, « Mes demandes », « Espace de travail » and « Administrateur » stay in it. A super
+  administrator member gets the voice home on `/` and the dashboard moves to `/tableau-de-bord` (same menu entry
+  « Tableau de bord »). The header QR icon (attendance scan) is shown to teachers and supervisors only.
+- **New button TEACHING** « Enseignement »: `HomeButton.TEACHING` (migration `0035_voice_teaching_button`, with
+  `down.sql`), colour `#0B6B5E` (white text ≥ 4.5:1), lucide icon `GraduationCap`, same button component and size,
+  record route `/vocal/enseignement` (the three others keep `/vocal/administration`, `/vocal/surveillance`,
+  `/vocal/cleaning`), admin form label « Enseignement ».
+- **Server-side rights**: `GET /api/categories/home-buttons` returns only the caller's buttons (same `available` rule);
+  `POST /api/requests` in a broadcast category that has a `homeButton` outside the caller's buttons is refused with
+  `403 FORBIDDEN` (the code of the « cannot create in this category » check). Broadcast categories without a button and
+  every non-broadcast flow: unchanged.
+- **Command and demo**: `categories:accueil-vocal` creates four categories; when it **creates** « Enseignement » its
+  members are the active users of the active Teachers group (an existing row is never modified, members included).
+  The demo seed does the same. `creatorRoles: ['EMPLOYEE']` suffices: `ADMIN` creates with `REQUEST_CREATE`, the super
+  administrator always may.
+- **Wording**: the sender may now be a supervisor or an administrator. The member and requester screens and the push
+  texts already use the sender's name (« [Nom] a envoyé un message vocal »), never « l'enseignant(e) »: unchanged. The
+  admin helper texts that said « accueil des enseignants » / « les enseignants ne pourront pas envoyer » are neutral now.
+
 ## Data model — migration `0034_voice_broadcast`
 
 - `ALTER TYPE "RoutingMode" ADD VALUE 'BROADCAST'`;
@@ -158,7 +196,8 @@ mode (stated at the top of the file). No `Setting` row is needed (default in cod
 
 - **FR-001** With the flag off, every screen and API behaves as before 022.
 - **FR-002** With the flag on, `isTeacher` employees see the voice home; supervisor-only accounts and other roles
-  see their current home.
+  see their current home. *Revised by R20*: every account with a non-empty `voiceHomeButtons` (teachers, supervisors,
+  members of the Administration category) sees the voice home; the others keep their home.
 - **FR-003** A `BROADCAST` request reaches every active member (bell, realtime, push within the window).
 - **FR-004** Exactly one member can take a request; concurrent replies yield one `201` and `409`s.
 - **FR-005** Audio access follows D5 on the server.
@@ -192,9 +231,14 @@ mode (stated at the top of the file). No `Setting` row is needed (default in cod
 
 ## Deployment configuration
 
-VAPID keys (`PUSH_VAPID_*`), valid HTTPS, backup then `prisma migrate deploy` (service `migrate`), on the school
-server merge master into the production branch then `deploy/deploy.sh --no-pull`; create the three categories,
-choose their members (their closure rule has no effect: a voice request is closed at takeover, R18).
+VAPID keys (`PUSH_VAPID_*`), valid HTTPS, backup then `prisma migrate deploy` (service `migrate`, applies `0034` and,
+since R20, `0035_voice_teaching_button`), on the school server merge master into the production branch then
+`deploy/deploy.sh --no-pull`; run `node dist/cli/teacher-voice-categories.js`, which creates the **four** categories
+(« Enseignement » pre-filled with the active teachers; the three others without members), then choose the members of
+Administration, Surveillance and Femme de ménage (their closure rule has no effect: a voice request is closed at
+takeover, R18). Since R20, supervisors and the members of the Administration category also get the voice home on
+deployment (setting on): fill the Administration category before, or turn the setting off first. Rolling back R20:
+`0035/down.sql` (unlink the « Enseignement » category first, see the file header), before `0034/down.sql`.
 `teacherVoiceHomeEnabled` is on by default (R19): from the deployment on, teachers get the voice home, and a button
 stays « Pas encore disponible » until its category exists and has members. Create the categories and their members
 right after the migration; to postpone the switch, turn the setting off in « Réglages » first.

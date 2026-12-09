@@ -1099,7 +1099,9 @@ by `TimetableModule`). Writes emit `timetable:updated` (no data) to active admin
 
 A teacher on a phone records a voice message for a team (Administration, Surveillance, Femme de ménage); every
 member of that team is notified; the first member who replies by voice takes the request; the others see who took
-it. Design documents: `specs/022-accueil-enseignant-vocal/` (contract: `contracts/rest-api.md`).
+it. Since R20 (2026-12-09) supervisors get the same home, and the members of the Administration category get an
+« Enseignement » button that reaches every teacher the same way. Design documents: `specs/022-accueil-enseignant-vocal/`
+(contract: `contracts/rest-api.md`).
 
 ### Routing mode `BROADCAST`
 
@@ -1164,20 +1166,35 @@ A broadcast request goes `SENT → CLOSED` at the takeover (every other request 
 
 ### Home buttons, setting and command
 
-- `Category.homeButton` (`HomeButton`: `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`), nullable and unique, editable only
-  for broadcast categories (admin « Catégories » form). `GET /api/categories/home-buttons` returns the three buttons in
-  that order with `available` (category active, broadcast, at least one other active member, caller allowed to create).
-- Setting `teacherVoiceHomeEnabled` (default `true` since R19, « Réglages »; the e2e stack sets it to `false`), exposed by `GET /api/settings/client`; it only
-  affects `EMPLOYEE` accounts of the Teachers group. `MeResponse.voiceRequestMember` tells whether the account is a member
-  of an active broadcast category (« Demandes vocales » menu entry, push invitation card).
+- `Category.homeButton` (`HomeButton`: `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`, `TEACHING` since R20), nullable and
+  unique, editable only for broadcast categories (admin « Catégories » form).
+- **Audience (R20)**: `backend/src/common/voice-home.ts` is the single place that decides an account's buttons
+  (`voiceHomeAudience`, pure; `voiceHomeButtonsOf`, reads the groups and the Administration membership): `EMPLOYEE` of the
+  Teachers or Supervisors group → `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`; active recipient of the active broadcast
+  category holding `ADMINISTRATION`, any role but `PARENT` → `TEACHING`; both → the union. It feeds three places:
+  `MeResponse.voiceHomeButtons` (`auth.controller.ts`), `GET /api/categories/home-buttons` (only the caller's buttons,
+  with `available`: category active, broadcast, at least one other active member, caller allowed to create), and
+  `RequestsService.create` (a broadcast category with a `homeButton` outside the caller's buttons → `403 FORBIDDEN`;
+  without a button: unchanged).
+- Setting `teacherVoiceHomeEnabled` (default `true` since R19, « Réglages »; the e2e stack sets it to `false`), exposed by
+  `GET /api/settings/client`; since R20 it affects every account with buttons (before: `EMPLOYEE` teachers only).
+  `MeResponse.voiceRequestMember` tells whether the account is a member of an active broadcast category (« Demandes
+  vocales » menu entry, push invitation card).
 - Command `npm run -w backend categories:accueil-vocal` (`backend/src/cli/teacher-voice-categories.ts`; production:
-  `node dist/cli/teacher-voice-categories.js`) creates the three categories if no category holds the button. Idempotent,
-  never modifies an existing row; members are then chosen in the admin screen.
-- Data: migration `0034_voice_broadcast` (additive, with `down.sql`; its prerequisites are listed in the file header).
+  `node dist/cli/teacher-voice-categories.js`) creates the four categories if no category holds the button. Idempotent,
+  never modifies an existing row; « Enseignement » is created with the active teachers as members, the other members are
+  chosen in the admin screen. The demo seed creates the same four, with plausible members.
+- Data: migrations `0034_voice_broadcast` and `0035_voice_teaching_button` (additive, each with `down.sql`; prerequisites
+  in the file headers; roll back 0035 before 0034).
 
 ### Screens (`frontend/src/features/voice-home/`)
 
-- `/`: `VoiceHome` (greeting, three buttons) replaces the teacher home when the setting is on; `/vocal/:button`:
+- `/`: `VoiceHome` (greeting, the account's buttons from `Me.voiceHomeButtons`) replaces the account's home when the
+  setting is on and the list is not empty (`features/home/access.ts`, `hasVoiceHome`): teachers, supervisors (their
+  #188 home when the setting is off), members of the Administration category (an `ADMIN` keeps « Mes demandes »,
+  « Espace de travail » and « Administrateur » in the menu; a super administrator finds the dashboard at
+  `/tableau-de-bord`). The header QR icon is for teachers and supervisors only. `/vocal/:button` (`enseignement` for
+  `TEACHING`):
   `VoiceRecordScreen`, full screen in the category colour, recording starts on mount, « Envoyer » / « Annuler »; a failed
   send keeps the audio and offers « Réessayer », network failures go to the existing outbox (same `clientId`).
 - `/demandes/:id` renders `BroadcastRequestView` for broadcast requests: « Ma demande » (requester), « Nouvelle demande »
