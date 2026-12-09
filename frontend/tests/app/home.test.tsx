@@ -153,6 +153,20 @@ describe('Page d’accueil', () => {
       await waitFor(() => expect(within(mainNav()).getByRole('link', { name: 'Tableau de bord' })).toHaveAttribute('aria-current', 'page'));
     });
 
+    it('l’ancienne adresse /admin/tableau-de-bord mène à /tableau-de-bord, vue conservée', async () => {
+      const { router } = renderAt('/admin/tableau-de-bord?vue=delais', MEMBER, true);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Tableau de bord' }, { timeout: 10_000 })).toBeVisible();
+      expect(router.state.location.pathname).toBe('/tableau-de-bord');
+      expect(router.state.location.search).toBe('?vue=delais');
+    });
+
+    it('réglage éteint : l’ancienne adresse mène à l’accueil (le tableau de bord), vue conservée', async () => {
+      const { router } = renderAt('/admin/tableau-de-bord?vue=delais', MEMBER);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Tableau de bord' }, { timeout: 10_000 })).toBeVisible();
+      expect(router.state.location.pathname).toBe('/');
+      expect(router.state.location.search).toBe('?vue=delais');
+    });
+
     it('réglage éteint : le tableau de bord reste l’accueil, comme avant', async () => {
       renderAt('/', MEMBER);
       expect(await screen.findByRole('heading', { level: 1, name: 'Tableau de bord' }, { timeout: 10_000 })).toBeVisible();

@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { ensureTeacherVoiceCategories, TEACHER_VOICE_CATEGORIES } from '../../src/cli/teacher-voice-categories';
+import { creationMessage, ensureTeacherVoiceCategories, TEACHER_VOICE_CATEGORIES } from '../../src/cli/teacher-voice-categories';
 import { resetDatabase } from '../utils/test-db';
 
 /**
@@ -183,6 +183,42 @@ describe('ensureTeacherVoiceCategories', () => {
     await expect(prisma.user.count()).resolves.toBe(1);
   });
 
+  describe('message de la commande : ce qui s’est passé pendant cette exécution', () => {
+    it('Enseignement créée avec des enseignants : le nombre ajouté', () => {
+      const text = creationMessage({ created: ['Administration', 'Enseignement'], teachingMembers: 2 });
+      expect(text).toContain('Administration, Enseignement');
+      expect(text).toMatch(/« Enseignement » a pour membres les 2 enseignants actifs/);
+      expect(text).toMatch(/Administration › Catégories/);
+    });
+
+    it('un seul enseignant : au singulier', () => {
+      expect(creationMessage({ created: ['Enseignement'], teachingMembers: 1 })).toMatch(/« Enseignement » a pour membre le seul enseignant actif/);
+    });
+
+    it('Enseignement créée sans enseignant : le dit et demande de les ajouter à la main', () => {
+      const text = creationMessage({ created: ['Enseignement'], teachingMembers: 0 });
+      expect(text).toMatch(/« Enseignement » est créée sans membre : aucun enseignant actif/);
+      expect(text).toMatch(/ajoutez[- ]les à la main/i);
+      expect(text).not.toMatch(/a pour membres/);
+    });
+
+    it('Enseignement non créée pendant cette exécution : rien n’est affirmé sur ses membres', () => {
+      const text = creationMessage({ created: ['Surveillance'] });
+      expect(text).toContain('Surveillance');
+      expect(text).not.toMatch(/Enseignement/);
+    });
+
+    it('rien à créer', () => {
+      expect(creationMessage({ created: [] })).toMatch(/rien à créer/i);
+    });
+
+    it('ensureTeacherVoiceCategories rapporte le nombre de membres d’Enseignement, seulement s’il l’a créée', async () => {
+      await expect(ensureTeacherVoiceCategories(prisma)).resolves.toMatchObject({ teachingMembers: 0 });
+      const second = await ensureTeacherVoiceCategories(prisma);
+      expect(second).not.toHaveProperty('teachingMembers');
+    });
+  });
+
   it('la ligne de commande réelle crée les catégories puis n’en crée plus', () => {
     const TSX = require.resolve('tsx/cli', { paths: [BACKEND] });
     const run = () =>
@@ -190,6 +226,8 @@ describe('ensureTeacherVoiceCategories', () => {
     const first = run();
     expect(first.status).toBe(0);
     expect(first.stdout).toContain('Administration');
+    // Base vide : aucun enseignant, la commande le dit au lieu d'annoncer des membres.
+    expect(first.stdout).toMatch(/aucun enseignant actif/);
     const second = run();
     expect(second.status).toBe(0);
     expect(second.stdout).toMatch(/rien à créer/i);

@@ -24,8 +24,18 @@ async function activeTeacherIds(prisma: PrismaClient): Promise<string[]> {
  * désactivée ou sous un autre nom) n'est pas recréé et ses membres ne changent pas ; si le nom est pris par une
  * autre catégorie, la nouvelle s'appelle « {nom} (accueil vocal) ».
  */
-export async function ensureTeacherVoiceCategories(prisma: PrismaClient): Promise<{ created: string[] }> {
+export interface TeacherVoiceCategoriesResult {
+  /** Noms des catégories créées pendant cette exécution, dans l'ordre des boutons. */
+  created: string[];
+  /** Seulement si « Enseignement » a été créée pendant cette exécution : nombre d'enseignants mis comme membres. */
+  teachingMembers?: number;
+  /** Seulement dans ce cas : son nom réel (« Enseignement », ou le nom de repli). */
+  teachingName?: string;
+}
+
+export async function ensureTeacherVoiceCategories(prisma: PrismaClient): Promise<TeacherVoiceCategoriesResult> {
   const created: string[] = [];
+  const teaching: Pick<TeacherVoiceCategoriesResult, 'teachingMembers' | 'teachingName'> = {};
   for (const { name, homeButton } of TEACHER_VOICE_CATEGORIES) {
     if (await prisma.category.findUnique({ where: { homeButton }, select: { id: true } })) continue;
     const taken = await prisma.category.findFirst({ where: { name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
@@ -51,6 +61,7 @@ export async function ensureTeacherVoiceCategories(prisma: PrismaClient): Promis
         },
       });
       created.push(finalName);
+      if (homeButton === 'TEACHING') Object.assign(teaching, { teachingMembers: members.length, teachingName: finalName });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
       // Une exécution concurrente a relié le bouton entre-temps : on ne touche à rien. Sinon, c'est le nom qui est pris
@@ -60,7 +71,29 @@ export async function ensureTeacherVoiceCategories(prisma: PrismaClient): Promis
       }
     }
   }
-  return { created };
+  return { created, ...teaching };
+}
+
+/**
+ * Message de la commande, fidèle à cette exécution : catégories créées, membres effectivement ajoutés à
+ * « Enseignement » (zéro : à ajouter à la main), catégories créées sans membre.
+ */
+export function creationMessage(result: TeacherVoiceCategoriesResult): string {
+  const { created, teachingMembers, teachingName = 'Enseignement' } = result;
+  if (created.length === 0) return 'Les quatre boutons de l’accueil vocal sont déjà reliés à une catégorie : rien à créer.\n';
+  const lines = [`Catégories créées : ${created.join(', ')}.`];
+  if (teachingMembers !== undefined) {
+    lines.push(
+      teachingMembers === 0
+        ? `« ${teachingName} » est créée sans membre : aucun enseignant actif dans le groupe Enseignants. Ajoutez-les à la main dans Administration › Catégories.`
+        : teachingMembers === 1
+          ? `« ${teachingName} » a pour membre le seul enseignant actif (groupe Enseignants).`
+          : `« ${teachingName} » a pour membres les ${teachingMembers} enseignants actifs (groupe Enseignants).`,
+    );
+  }
+  const empty = created.filter((name) => teachingMembers === undefined || name !== teachingName);
+  if (empty.length > 0) lines.push(`Sans membre, à compléter dans Administration › Catégories : ${empty.join(', ')}.`);
+  return `${lines.join('\n')}\n`;
 }
 
 /**
@@ -71,12 +104,7 @@ async function main(): Promise<void> {
   assertNoEnvFileInProduction();
   const prisma = new PrismaClient();
   try {
-    const { created } = await ensureTeacherVoiceCategories(prisma);
-    process.stdout.write(
-      created.length > 0
-        ? `Catégories créées : ${created.join(', ')}. « Enseignement » a pour membres les enseignants actifs ; les autres sont sans membre : à compléter dans Administration › Catégories.\n`
-        : 'Les quatre boutons de l’accueil vocal sont déjà reliés à une catégorie : rien à créer.\n',
-    );
+    process.stdout.write(creationMessage(await ensureTeacherVoiceCategories(prisma)));
   } finally {
     await prisma.$disconnect();
   }

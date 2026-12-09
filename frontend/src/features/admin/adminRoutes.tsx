@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, type RouteObject } from 'react-router';
+import { useClientSettingsState } from '../../api/settings';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
 import { t } from '../../i18n';
 import { useCurrentUser } from '../auth/useCurrentUser';
+import { hasVoiceHome, hasVoiceHomeButtons } from '../home/access';
 import { ClassesAdminPage } from '../coverage/ClassesAdminPage';
 import { CoverageDashboardPage } from '../coverage/CoverageDashboardPage';
 import { FloorsAdminPage } from '../coverage/FloorsAdminPage';
@@ -23,10 +25,18 @@ import { TeacherClassesAdminPage } from '../parent-communications/TeacherClasses
 import { TimetableAdminPage } from '../timetable/TimetableAdminPage';
 import { UsersAdminPage } from './UsersAdminPage';
 
-/** Ancienne adresse du tableau de bord, devenu la page d'accueil : la vue choisie (`?vue=`) est conservée. */
+/**
+ * Ancienne adresse du tableau de bord : vers sa vraie adresse pour ce compte, la vue choisie (`?vue=`) conservée.
+ * C'est l'accueil `/`, sauf si l'accueil est l'accueil vocal (super administrateur membre de l'Administration, 022 R20) :
+ * alors `/tableau-de-bord`.
+ */
 function DashboardMoved() {
   const { search } = useLocation();
-  return <Navigate to={{ pathname: '/', search }} replace />;
+  const me = useCurrentUser();
+  const { settings, isPending: settingsPending } = useClientSettingsState();
+  if (me.isPending || (hasVoiceHomeButtons(me.data) && settingsPending)) return <LoadingState />;
+  const pathname = hasVoiceHome(me.data, settings) ? '/tableau-de-bord' : '/';
+  return <Navigate to={{ pathname, search }} replace />;
 }
 
 /** Section réservée au super administrateur : pour l'admin, message sans monter la page (aucun appel /api/admin). */
