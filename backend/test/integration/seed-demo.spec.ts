@@ -72,13 +72,22 @@ describe('Seed de démonstration', () => {
     }
   });
 
-  it('accueil vocal (022) : trois catégories diffusées reliées à leurs boutons, avec des membres actifs', async () => {
+  it('accueil vocal (022, R20) : quatre catégories diffusées reliées à leurs boutons, avec des membres actifs', async () => {
     const rows = await prisma.category.findMany({ where: { homeButton: { not: null } }, include: { recipients: { include: { user: true } } } });
     expect(Object.fromEntries(rows.map((r) => [r.homeButton, r.name]))).toEqual({
       ADMINISTRATION: 'Administration',
       SURVEILLANCE: 'Surveillance',
       CLEANING: 'Femme de ménage',
+      TEACHING: 'Enseignement',
     });
+    // « Enseignement » (R20) : exactement les enseignants actifs (groupe Enseignants), comme la commande le fait.
+    const teachers = await prisma.user.findMany({
+      where: { active: true, groupMemberships: { some: { group: { systemKey: 'TEACHERS', active: true } } } },
+      select: { id: true },
+    });
+    const teaching = rows.find((r) => r.homeButton === 'TEACHING')!;
+    expect(teaching.recipients.map((r) => r.userId).sort()).toEqual(teachers.map((t) => t.id).sort());
+    expect(teachers.length).toBeGreaterThan(1);
     for (const row of rows) {
       expect(row).toMatchObject({ routingMode: 'BROADCAST', circuit: 'A_DIRECT', closureMode: 'AUTO', assignmentMode: 'MANUAL', kind: 'WORK', active: true });
       expect(row.recipients.length).toBeGreaterThan(0);

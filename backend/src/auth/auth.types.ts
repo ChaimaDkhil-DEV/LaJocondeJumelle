@@ -1,4 +1,4 @@
-import type { Permission, Role } from '@prisma/client';
+import type { HomeButton, Permission, Role } from '@prisma/client';
 import type { PolicyUser } from '../common/authorization';
 import type { GroupFlags } from '../common/group-flags';
 
@@ -31,6 +31,11 @@ export interface MeResponse {
   isSupervisor: boolean;
   /** Destinataire actif d'une catégorie de travail active en diffusion (022) : menu « Demandes vocales ». */
   voiceRequestMember: boolean;
+  /**
+   * Boutons de l'accueil vocal du compte (022, R20), dans l'ordre d'affichage ; vide : pas d'accueil vocal. L'accueil
+   * vocal s'affiche si la liste n'est pas vide et que le réglage `teacherVoiceHomeEnabled` est allumé.
+   */
+  voiceHomeButtons: HomeButton[];
 }
 
 declare module 'express-serve-static-core' {
@@ -43,6 +48,7 @@ export function toMeResponse(
   user: AuthenticatedUser,
   flags: GroupFlags = { isTeacher: false, isSupervisor: false },
   voiceRequestMember = false,
+  voiceHomeButtons: HomeButton[] = [],
 ): MeResponse {
   return {
     id: user.id,
@@ -55,5 +61,6 @@ export function toMeResponse(
     isTeacher: flags.isTeacher,
     isSupervisor: flags.isSupervisor,
     voiceRequestMember,
+    voiceHomeButtons,
   };
 }

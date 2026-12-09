@@ -84,6 +84,17 @@ describe('Catégories diffusées — administration (022)', () => {
       expect((await create({ homeButton: 'CANTINE' })).status).toBe(400);
     });
 
+    it('accepte le bouton « Enseignement » (TEACHING, R20), exposé par la liste ; puis le libère', async () => {
+      const res = await create({ name: 'Enseignement (test)', homeButton: 'TEACHING' });
+      expect(res.status).toBe(201);
+      expect(res.body.homeButton).toBe('TEACHING');
+      const list = await api().get('/api/admin/categories').set('Cookie', superadmin);
+      expect(list.body.find((c: { id: string }) => c.id === res.body.id)?.homeButton).toBe('TEACHING');
+      // Un second « Enseignement » est refusé, comme pour les autres boutons.
+      expect((await create({ homeButton: 'TEACHING' })).status).toBe(400);
+      await send('patch', `/api/admin/categories/${res.body.id}`, { homeButton: null }).expect(200);
+    });
+
     it.each([
       ['un circuit B demandé avec la diffusion', { circuit: 'B_ADMIN_VALIDATION' }, 'circuit'],
       ['une affectation automatique', { assignmentMode: 'AUTO' }, 'assignmentMode'],
@@ -279,8 +290,9 @@ describe('Catégories diffusées — administration (022)', () => {
       await setMembers(cat.body.id, [ids.surveillant, ids.surveillant2]);
       const res = await get(enseignante);
       expect(res.body[0]).toEqual({ button: 'ADMINISTRATION', categoryId: cat.body.id, available: false });
-      // Un compte à qui la catégorie est ouverte la voit disponible (l'administrateur peut créer partout).
-      expect((await get(superadmin)).body[0]).toEqual({ button: 'ADMINISTRATION', categoryId: cat.body.id, available: true });
+      // Avant R20, le super administrateur (qui peut créer partout) le voyait disponible ; depuis R20 (2026-12-09), il
+      // n'a aucun bouton tant qu'il n'est pas membre de la catégorie Administration.
+      expect((await get(superadmin)).body).toEqual([]);
       const refused = await api()
         .post('/api/requests')
         .set('Cookie', enseignante)

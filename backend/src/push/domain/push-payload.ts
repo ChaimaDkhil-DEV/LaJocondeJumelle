@@ -18,7 +18,7 @@ export interface PushPayload {
   url: string;
   /** VOICE_REQUEST_NEW : nom de la catégorie. */
   category?: string;
-  /** VOICE_REQUEST_NEW : l'enseignant ; VOICE_REQUEST_TAKEN : l'agent qui s'occupe de la demande. */
+  /** VOICE_REQUEST_NEW : qui a envoyé le vocal (enseignant, surveillant ou membre de l'Administration, R20) ; VOICE_REQUEST_TAKEN : l'agent qui s'occupe de la demande. */
   who?: string;
   /** VOICE_REQUEST_NEW : durée du message vocal, en secondes entières. */
   seconds?: number;

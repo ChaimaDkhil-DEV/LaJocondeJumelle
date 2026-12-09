@@ -25,9 +25,13 @@ export const DEFAULT_COVERAGE_DEADLINES: DeadlineDurations = {
   arrivalMinutes: 5,
 };
 
-/** Les trois catégories diffusées reliées aux boutons de l'accueil vocal des enseignants (022, D3). */
+/**
+ * Les quatre catégories diffusées reliées aux boutons de l'accueil vocal (022, D3) : trois équipes pour les enseignants
+ * et les surveillants, et « Enseignement » (R20) pour les membres de la catégorie Administration, vers les enseignants.
+ */
 export const TEACHER_VOICE_CATEGORIES: ReadonlyArray<{ name: string; homeButton: HomeButton }> = [
   { name: 'Administration', homeButton: 'ADMINISTRATION' },
   { name: 'Surveillance', homeButton: 'SURVEILLANCE' },
   { name: 'Femme de ménage', homeButton: 'CLEANING' },
+  { name: 'Enseignement', homeButton: 'TEACHING' },
 ];

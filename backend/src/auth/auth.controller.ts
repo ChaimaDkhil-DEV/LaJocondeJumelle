@@ -11,6 +11,7 @@ import { CurrentAuth, CurrentUser } from './current-user.decorator';
 import { LoginThrottlerGuard } from './login-throttler.guard';
 import { Public } from './public.decorator';
 import { groupFlagsOf, isVoiceRequestMember } from '../common/group-flags';
+import { isAdministrationMember, voiceHomeAudience } from '../common/voice-home';
 import { PrismaService } from '../common/prisma.service';
 import { clientIp } from '../common/request-info';
 import { SESSION_COOKIE } from './session.guard';
@@ -78,10 +79,18 @@ export class AuthController {
     return this.profile(user);
   }
 
-  /** Profil de la session : groupes à clé système et appartenance à une catégorie diffusée (deux lectures). */
+  /**
+   * Profil de la session : groupes à clé système, appartenance à une catégorie diffusée et à la catégorie
+   * Administration (boutons de l'accueil vocal, R20) : trois lectures.
+   */
   private async profile(user: AuthenticatedUser): Promise<MeResponse> {
-    const [flags, voiceRequestMember] = await Promise.all([groupFlagsOf(this.prisma, user.id), isVoiceRequestMember(this.prisma, user.id)]);
-    return toMeResponse(user, flags, voiceRequestMember);
+    const [flags, voiceRequestMember, administrationMember] = await Promise.all([
+      groupFlagsOf(this.prisma, user.id),
+      isVoiceRequestMember(this.prisma, user.id),
+      isAdministrationMember(this.prisma, user.id),
+    ]);
+    const buttons = user.active ? voiceHomeAudience({ role: user.role, ...flags, administrationMember }) : [];
+    return toMeResponse(user, flags, voiceRequestMember, buttons);
   }
 
   @Post('password')

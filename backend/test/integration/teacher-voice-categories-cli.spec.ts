@@ -4,7 +4,10 @@ import { resolve } from 'node:path';
 import { ensureTeacherVoiceCategories, TEACHER_VOICE_CATEGORIES } from '../../src/cli/teacher-voice-categories';
 import { resetDatabase } from '../utils/test-db';
 
-/** 022 (D3) — commande de création des trois catégories de l'accueil vocal : idempotente, sans toucher à l'existant. */
+/**
+ * 022 (D3, R20) — commande de création des quatre catégories de l'accueil vocal : idempotente, sans toucher à
+ * l'existant. « Enseignement » (R20) est créée avec les enseignants actifs pour membres ; les trois autres, sans membre.
+ */
 describe('ensureTeacherVoiceCategories', () => {
   const prisma = new PrismaClient();
   const BACKEND = resolve(__dirname, '../..');
@@ -19,14 +22,14 @@ describe('ensureTeacherVoiceCategories', () => {
     await prisma.$disconnect();
   });
 
-  it('crée « Administration », « Surveillance » et « Femme de ménage », diffusées, reliées à leur bouton', async () => {
+  it('crée « Administration », « Surveillance », « Femme de ménage » et « Enseignement », diffusées, reliées à leur bouton', async () => {
     const result = await ensureTeacherVoiceCategories(prisma);
-    expect(result.created).toEqual(['Administration', 'Surveillance', 'Femme de ménage']);
+    expect(result.created).toEqual(['Administration', 'Surveillance', 'Femme de ménage', 'Enseignement']);
 
     const rows = await everything();
-    expect(rows.map((r) => r.name).sort()).toEqual(['Administration', 'Femme de ménage', 'Surveillance']);
+    expect(rows.map((r) => r.name).sort()).toEqual(['Administration', 'Enseignement', 'Femme de ménage', 'Surveillance']);
     const byButton = Object.fromEntries(rows.map((r) => [r.homeButton, r.name]));
-    expect(byButton).toEqual({ ADMINISTRATION: 'Administration', SURVEILLANCE: 'Surveillance', CLEANING: 'Femme de ménage' });
+    expect(byButton).toEqual({ ADMINISTRATION: 'Administration', SURVEILLANCE: 'Surveillance', CLEANING: 'Femme de ménage', TEACHING: 'Enseignement' });
     for (const row of rows) {
       expect(row).toMatchObject({
         kind: 'WORK',
@@ -39,7 +42,7 @@ describe('ensureTeacherVoiceCategories', () => {
         assignmentMode: 'MANUAL',
         finalValidation: false,
       });
-      // Sans membre : l'administration les choisit ensuite (le formulaire le signale).
+      // Sans membre : l'administration les choisit ensuite (le formulaire le signale). Aucun enseignant ici.
       expect(row.recipients).toEqual([]);
       expect(row.managers).toEqual([]);
       expect(row.deadlineRules.map((d) => d.priority).sort()).toEqual(['NORMAL', 'URGENT']);
@@ -47,8 +50,63 @@ describe('ensureTeacherVoiceCategories', () => {
     }
   });
 
-  it('la liste des catégories attendues est celle des trois boutons', () => {
-    expect(TEACHER_VOICE_CATEGORIES.map((c) => c.homeButton)).toEqual(['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING']);
+  it('la liste des catégories attendues est celle des quatre boutons', () => {
+    expect(TEACHER_VOICE_CATEGORIES.map((c) => c.homeButton)).toEqual(['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING']);
+    expect(TEACHER_VOICE_CATEGORIES.find((c) => c.homeButton === 'TEACHING')?.name).toBe('Enseignement');
+  });
+
+  describe('« Enseignement » (R20) : les enseignants actifs pour membres, à la création seulement', () => {
+    const user = (username: string, active = true) =>
+      prisma.user.create({ data: { username, displayName: username, role: 'EMPLOYEE', passwordHash: 'x', active } });
+    const group = (systemKey: 'TEACHERS' | 'SUPERVISORS', userIds: string[], active = true) =>
+      prisma.employeeGroup.create({
+        data: { name: systemKey, systemKey, active, members: { create: userIds.map((userId) => ({ userId })) } },
+      });
+    const membersOf = async (name: string) =>
+      (await prisma.category.findUniqueOrThrow({ where: { name }, include: { recipients: { include: { user: true } } } })).recipients
+        .map((r) => r.user.username)
+        .sort();
+
+    it('membres : les comptes actifs du groupe Enseignants, ni les inactifs ni les surveillants', async () => {
+      const [t1, t2, gone, watcher] = await Promise.all([user('prof1'), user('prof2'), user('ancien', false), user('surv')]);
+      await group('TEACHERS', [t1.id, t2.id, gone.id]);
+      await group('SUPERVISORS', [watcher.id]);
+      await ensureTeacherVoiceCategories(prisma);
+      expect(await membersOf('Enseignement')).toEqual(['prof1', 'prof2']);
+      // Les trois autres restent sans membre.
+      for (const name of ['Administration', 'Surveillance', 'Femme de ménage']) expect(await membersOf(name)).toEqual([]);
+    });
+
+    it('groupe Enseignants désactivé : Enseignement est créée sans membre', async () => {
+      const t1 = await user('prof1');
+      await group('TEACHERS', [t1.id], false);
+      await ensureTeacherVoiceCategories(prisma);
+      expect(await membersOf('Enseignement')).toEqual([]);
+    });
+
+    it('une seconde exécution n’ajoute pas les nouveaux enseignants : la ligne existante n’est jamais modifiée', async () => {
+      const t1 = await user('prof1');
+      const teachers = await group('TEACHERS', [t1.id]);
+      await ensureTeacherVoiceCategories(prisma);
+      const t2 = await user('prof2');
+      await prisma.employeeGroupMember.create({ data: { groupId: teachers.id, userId: t2.id } });
+      const before = await everything();
+      await expect(ensureTeacherVoiceCategories(prisma)).resolves.toEqual({ created: [] });
+      expect(await everything()).toEqual(before);
+      expect(await membersOf('Enseignement')).toEqual(['prof1']);
+    });
+
+    it('un bouton TEACHING déjà relié (autre nom) n’est pas recréé ni modifié', async () => {
+      const t1 = await user('prof1');
+      await group('TEACHERS', [t1.id]);
+      const mine = await prisma.category.create({
+        data: { name: 'Professeurs', circuit: 'A_DIRECT', routingMode: 'BROADCAST', creatorRoles: ['EMPLOYEE'], closureMode: 'AUTO', homeButton: 'TEACHING' },
+      });
+      const result = await ensureTeacherVoiceCategories(prisma);
+      expect(result.created).toEqual(['Administration', 'Surveillance', 'Femme de ménage']);
+      await expect(prisma.category.findUniqueOrThrow({ where: { id: mine.id } })).resolves.toEqual(mine);
+      await expect(prisma.categoryRecipient.count({ where: { categoryId: mine.id } })).resolves.toBe(0);
+    });
   });
 
   it('est idempotent : la seconde exécution ne crée rien et ne change rien', async () => {
@@ -73,7 +131,7 @@ describe('ensureTeacherVoiceCategories', () => {
       },
     });
     const result = await ensureTeacherVoiceCategories(prisma);
-    expect(result.created).toEqual(['Surveillance', 'Femme de ménage']);
+    expect(result.created).toEqual(['Surveillance', 'Femme de ménage', 'Enseignement']);
     await expect(prisma.category.findUniqueOrThrow({ where: { id: mine.id } })).resolves.toEqual(mine);
     await expect(prisma.category.count({ where: { name: 'Administration' } })).resolves.toBe(0);
   });
@@ -89,7 +147,7 @@ describe('ensureTeacherVoiceCategories', () => {
     const before = await everything();
 
     const result = await ensureTeacherVoiceCategories(prisma);
-    expect(result.created).toEqual(['Administration', 'Surveillance (accueil vocal)', 'Femme de ménage (accueil vocal)']);
+    expect(result.created).toEqual(['Administration', 'Surveillance (accueil vocal)', 'Femme de ménage (accueil vocal)', 'Enseignement']);
     const after = await everything();
     for (const row of before) expect(after).toContainEqual(row);
     await expect(prisma.category.findUniqueOrThrow({ where: { id: taken.id } })).resolves.toMatchObject({ routingMode: 'DIRECT', homeButton: null });
@@ -114,10 +172,10 @@ describe('ensureTeacherVoiceCategories', () => {
     await ensureTeacherVoiceCategories(prisma);
     await prisma.category.update({ where: { name: 'Surveillance' }, data: { active: false } });
     await expect(ensureTeacherVoiceCategories(prisma)).resolves.toEqual({ created: [] });
-    await expect(prisma.category.count()).resolves.toBe(3);
+    await expect(prisma.category.count()).resolves.toBe(4);
   });
 
-  it('ne crée aucun journal d’audit ni de membre, et ne touche ni aux réglages ni aux comptes', async () => {
+  it('ne crée aucun journal d’audit ni de membre hors enseignants, et ne touche ni aux réglages ni aux comptes', async () => {
     await prisma.user.create({ data: { username: 'agent', displayName: 'Agent', role: 'EMPLOYEE', passwordHash: 'x' } });
     await ensureTeacherVoiceCategories(prisma);
     await expect(prisma.categoryRecipient.count()).resolves.toBe(0);

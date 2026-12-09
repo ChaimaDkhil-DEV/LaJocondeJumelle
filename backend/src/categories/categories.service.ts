@@ -1,20 +1,21 @@
 import { Injectable } from '@nestjs/common';
-import type { HomeButton } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { AppException } from '../common/errors';
+import { PrismaService } from '../common/prisma.service';
+import { voiceHomeButtonsOf } from '../common/voice-home';
 import { isCoverageAdmin } from '../coverage/domain/coverage-policy';
 import { canCreateInCategory } from '../requests/domain/access-policy';
 import { RequestPolicyLoader, toPolicyCategory } from '../requests/request-policy.loader';
 import type { CategoryOption, HomeButtonOption, RecipientOption } from './categories.controller';
 
-/** Ordre d'affichage des boutons de l'accueil enseignant. */
-const HOME_BUTTONS: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'];
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class CategoriesService {
-  constructor(private readonly policies: RequestPolicyLoader) {}
+  constructor(
+    private readonly policies: RequestPolicyLoader,
+    private readonly prisma: PrismaService,
+  ) {}
 
   /**
    * Catégories actives proposées dans « Nouvelle demande ». Travail : création possible
@@ -42,15 +43,17 @@ export class CategoriesService {
   }
 
   /**
-   * Les trois boutons de l'accueil enseignant (022, D3). Un bouton est disponible si sa catégorie existe, est
-   * active, diffusée, si l'appelant peut y créer une demande (canCreateInCategory : rôle créateur, droit de
-   * création) et si elle compte au moins un membre actif autre que lui : qui est seul membre ne peut pas
-   * s'écrire à lui-même.
+   * Les boutons de l'accueil vocal de l'appelant (022, D3 ; R20 : seulement ceux de son public, dans l'ordre
+   * d'affichage, liste vide sans accueil vocal). Un bouton est disponible si sa catégorie existe, est active,
+   * diffusée, si l'appelant peut y créer une demande (canCreateInCategory : rôle créateur, droit de création) et si
+   * elle compte au moins un membre actif autre que lui : qui est seul membre ne peut pas s'écrire à lui-même.
    */
   async homeButtons(user: AuthenticatedUser): Promise<HomeButtonOption[]> {
-    const rows = await this.policies.categories({ homeButton: { not: null } });
+    const audience = await voiceHomeButtonsOf(this.prisma, user);
+    if (audience.length === 0) return [];
+    const rows = await this.policies.categories({ homeButton: { in: audience } });
     return Promise.all(
-      HOME_BUTTONS.map(async (button): Promise<HomeButtonOption> => {
+      audience.map(async (button): Promise<HomeButtonOption> => {
         const row = rows.find((r) => r.homeButton === button);
         if (!row) return { button, categoryId: null, available: false };
         const eligible = row.kind === 'WORK' && row.routingMode === 'BROADCAST' && canCreateInCategory(user, toPolicyCategory(row));
