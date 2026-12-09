@@ -31,7 +31,7 @@ category is `BROADCAST`:
 - **R20**: if the category has a `homeButton`, that button must be one of the caller's buttons
   (`MeResponse.voiceHomeButtons`, below), otherwise `403 FORBIDDEN` (the code of the « cannot create in this category »
   check), nothing written. A teacher outside the Administration category cannot send to « Enseignement »; a member of
-  the Administration category who is neither teacher nor supervisor cannot send to the three other buttons. A broadcast
+  the Administration category who is neither teacher nor supervisor cannot send to « Administration ». A broadcast
   category without a `homeButton` keeps the previous rule (`canCreateInCategory` only). A resend of an already created
   `clientId` still returns `200` with the existing request (checked first).
 - `title` is optional and defaults to `Message vocal — <category>` (120 characters at most); `priority` is forced
@@ -142,7 +142,7 @@ and it has at least one active member other than the caller. Otherwise the butto
 | Account | Buttons |
 |---|---|
 | `EMPLOYEE` in the Teachers or Supervisors group | `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING` |
-| Active recipient of the active broadcast work category whose `homeButton` is `ADMINISTRATION` (any role but `PARENT`) | `TEACHING` |
+| Active recipient of the active broadcast work category whose `homeButton` is `ADMINISTRATION` (any role but `PARENT`) | `SURVEILLANCE`, `CLEANING`, `TEACHING` |
 | Both | the four |
 | Anyone else (cleaning staff, administrator or super administrator outside that category, parent) | `[]` |
 

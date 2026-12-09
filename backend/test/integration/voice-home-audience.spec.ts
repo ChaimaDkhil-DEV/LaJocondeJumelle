@@ -83,9 +83,9 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
       expect((await me('surveillant')).voiceHomeButtons).toEqual(['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING']);
     });
 
-    it('membre de la catégorie Administration, employé ou administrateur : Enseignement', async () => {
-      expect((await me('admin')).voiceHomeButtons).toEqual(['TEACHING']);
-      expect((await me('reprographie')).voiceHomeButtons).toEqual(['TEACHING']);
+    it('membre de la catégorie Administration, employé ou administrateur : Surveillance, Femme de ménage, Enseignement', async () => {
+      expect((await me('admin')).voiceHomeButtons).toEqual(['SURVEILLANCE', 'CLEANING', 'TEACHING']);
+      expect((await me('reprographie')).voiceHomeButtons).toEqual(['SURVEILLANCE', 'CLEANING', 'TEACHING']);
     });
 
     it('enseignant aussi membre de l’Administration : les quatre boutons, dans l’ordre', async () => {
@@ -122,7 +122,7 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
         .set('Origin', TEST_ORIGIN)
         .send({ username: 'reprographie', password: SEED_PASSWORD })
         .expect(200);
-      expect(res.body.user.voiceHomeButtons).toEqual(['TEACHING']);
+      expect(res.body.user.voiceHomeButtons).toEqual(['SURVEILLANCE', 'CLEANING', 'TEACHING']);
     });
   });
 
@@ -136,8 +136,12 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
       ]);
     });
 
-    it('membre de l’Administration (ADMIN ou employé) : Enseignement seul, disponible', async () => {
-      const expected = [{ button: 'TEACHING', categoryId: categories.TEACHING, available: true }];
+    it('membre de l’Administration (ADMIN ou employé) : Surveillance, Femme de ménage et Enseignement, disponibles', async () => {
+      const expected = [
+        { button: 'SURVEILLANCE', categoryId: categories.SURVEILLANCE, available: true },
+        { button: 'CLEANING', categoryId: categories.CLEANING, available: true },
+        { button: 'TEACHING', categoryId: categories.TEACHING, available: true },
+      ];
       expect(await homeButtons('admin')).toEqual(expected);
       expect(await homeButtons('reprographie')).toEqual(expected);
     });
@@ -159,7 +163,11 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
     it('Enseignement non relié : le bouton est là, indisponible', async () => {
       await prisma.category.update({ where: { id: categories.TEACHING }, data: { homeButton: null } });
       try {
-        expect(await homeButtons('admin')).toEqual([{ button: 'TEACHING', categoryId: null, available: false }]);
+        expect((await homeButtons('admin')).find((b: { button: string }) => b.button === 'TEACHING')).toEqual({
+          button: 'TEACHING',
+          categoryId: null,
+          available: false,
+        });
       } finally {
         await prisma.category.update({ where: { id: categories.TEACHING }, data: { homeButton: 'TEACHING' } });
       }
@@ -225,15 +233,16 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
       expect(res.body.error.code).toBe('FORBIDDEN');
     });
 
-    it('membre de l’Administration sans groupe : Surveillance et Femme de ménage refusées', async () => {
-      for (const who of ['admin', 'reprographie']) {
-        for (const button of ['SURVEILLANCE', 'CLEANING'] as const) {
-          const res = await sendVoice(who, categories[button]!);
-          expect(res.status).toBe(403);
-          expect(res.body.error.code).toBe('FORBIDDEN');
-        }
+    it('membre de l’Administration sans groupe : Surveillance et Femme de ménage acceptées, Administration refusée', async () => {
+      for (const button of ['SURVEILLANCE', 'CLEANING'] as const) {
+        const res = await sendVoice('admin', categories[button]!);
+        expect(res.status).toBe(201);
       }
-      await expect(prisma.request.count({ where: { categoryId: { in: [categories.SURVEILLANCE!, categories.CLEANING!] } } })).resolves.toBe(0);
+      const before = await prisma.request.count({ where: { categoryId: categories.ADMINISTRATION! } });
+      const refused = await sendVoice('reprographie', categories.ADMINISTRATION!);
+      expect(refused.status).toBe(403);
+      expect(refused.body.error.code).toBe('FORBIDDEN');
+      await expect(prisma.request.count({ where: { categoryId: categories.ADMINISTRATION! } })).resolves.toBe(before);
     });
 
     it('un surveillant envoie toujours à ses trois boutons', async () => {
