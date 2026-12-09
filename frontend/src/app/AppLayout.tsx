@@ -169,14 +169,26 @@ const COMMUNICATIONS_ITEM: NavItem = {
   matches: (p) => p.startsWith('/communications'),
 };
 
-/** Entrées de navigation selon le rôle, les groupes et les permissions ; le serveur vérifie chaque route. */
-export function navItemsFor(me: Me | undefined): NavItem[] {
+/** Tableau de bord à sa propre adresse, quand l'accueil `/` est l'accueil vocal (super administrateur membre, R20). */
+const MOVED_DASHBOARD_ITEM: NavItem = {
+  ...DASHBOARD_ITEM,
+  to: '/tableau-de-bord',
+  matches: (p) => p === '/tableau-de-bord',
+};
+
+/**
+ * Entrées de navigation selon le rôle, les groupes et les permissions ; le serveur vérifie chaque route. `voiceHome` :
+ * l'accueil `/` est l'accueil vocal (022, R20) : « Accueil » en tête, le tableau de bord à sa propre adresse, et
+ * « Mes demandes » ne désigne plus l'accueil.
+ */
+export function navItemsFor(me: Me | undefined, voiceHome = false): NavItem[] {
   if (me?.role === 'PARENT') return [PARENT_MESSAGES_ITEM];
   const superAdmin = me?.role === 'SUPER_ADMIN';
-  const teacherHome = hasTeacherHome(me);
+  const teacherHome = hasTeacherHome(me) || voiceHome;
   return [
-    ...(superAdmin ? [DASHBOARD_ITEM] : []),
-    ...(teacherHome ? [TEACHER_HOME_ITEM] : []),
+    ...(voiceHome ? [TEACHER_HOME_ITEM] : []),
+    ...(superAdmin ? [voiceHome ? MOVED_DASHBOARD_ITEM : DASHBOARD_ITEM] : []),
+    ...(teacherHome && !voiceHome ? [TEACHER_HOME_ITEM] : []),
     requestsItem(!superAdmin && !teacherHome),
     ...NAV_ITEMS,
     ...(me?.voiceRequestMember ? [VOICE_REQUESTS_ITEM] : []),
@@ -370,7 +382,9 @@ export function AppLayout() {
   // Appareil déjà abonné au push (014) : session et dernière utilisation transmises à chaque ouverture.
   usePushSync();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const navItems = navItemsFor(me.data);
+  const navItems = navItemsFor(me.data, !settingsPending && hasVoiceHome(me.data, settings));
+  // Scan du QR code dans l'en-tête de l'accueil vocal : enseignants et surveillants seulement (pointage, présence).
+  const headerScan = voiceVariant && hasTeacherHome(me.data);
 
   function handleLogout(): void {
     logout.mutate(undefined, { onSettled: () => navigate('/connexion', { replace: true }) });
@@ -409,7 +423,7 @@ export function AppLayout() {
             >
               <Brand />
               <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                {voiceVariant && <HeaderQrScan />}
+                {headerScan && <HeaderQrScan />}
                 <NotificationCenter />
               </Box>
             </Box>
@@ -465,7 +479,7 @@ export function AppLayout() {
                 <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                   <VoiceBrand />
                 </Box>
-                <HeaderQrScan sx={VOICE_ICON_SX} />
+                {headerScan && <HeaderQrScan sx={VOICE_ICON_SX} />}
                 <NotificationCenter buttonSx={VOICE_ICON_SX} />
               </Box>
             ) : (

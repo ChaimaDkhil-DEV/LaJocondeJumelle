@@ -343,7 +343,7 @@ export function CategoryFormDialog({ open, category, onClose, onSaved }: Categor
                   value={values.homeButton}
                   onChange={(e) => set({ homeButton: e.target.value as HomeButton | '' })}
                   error={Boolean(errors.homeButton)}
-                  helperText={errors.homeButton ?? t('Le bouton de l’accueil des enseignants qui envoie un vocal à cette catégorie ; un bouton ne mène qu’à une catégorie.')}
+                  helperText={errors.homeButton ?? t('Le bouton de l’accueil vocal qui envoie un vocal à cette catégorie ; un bouton ne mène qu’à une catégorie. « Enseignement » est le bouton des membres de la catégorie Administration.')}
                   slotProps={{ select: { displayEmpty: true } }}
                 >
                   <MenuItem value="">{t('Aucun')}</MenuItem>
@@ -457,7 +457,7 @@ export function CategoryFormDialog({ open, category, onClose, onSaved }: Categor
                 )}
               />
               {values.routingMode === 'BROADCAST' && values.recipients.length === 0 && (
-                <Alert severity="warning">{t('Aucun membre : les enseignants ne pourront pas envoyer de demande à cette catégorie.')}</Alert>
+                <Alert severity="warning">{t('Aucun membre : personne ne pourra envoyer de demande à cette catégorie.')}</Alert>
               )}
               {circuitB && values.assignmentMode === 'AUTO' && (
                 <TextField

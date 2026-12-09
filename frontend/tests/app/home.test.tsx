@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CLIENT_SETTINGS } from '../../src/api/settings';
 import { routes } from '../../src/app/routes';
 
 /** Page d'accueil : tableau de bord pour le super administrateur, « Mes demandes » pour les autres rôles. */
@@ -35,7 +36,7 @@ const EMPLOYEE = {
 const SUPER_ADMIN = { ...EMPLOYEE, id: 'sa', username: 'superadmin', displayName: 'Super administrateur', role: 'SUPER_ADMIN' };
 const ADMIN = { ...EMPLOYEE, id: 'ad', username: 'admin', displayName: 'Admin', role: 'ADMIN' };
 
-function renderAt(path: string, me: unknown) {
+function renderAt(path: string, me: unknown, voiceHomeOn = false) {
   // Barre latérale de bureau (point de rupture « md »).
   vi.stubGlobal(
     'matchMedia',
@@ -57,6 +58,8 @@ function renderAt(path: string, me: unknown) {
       urls.push(url);
       if (url === '/api/auth/me') return json(200, me);
       if (url.includes('/api/notifications')) return json(200, { items: [], nextCursor: null, unreadTotal: 0 });
+      if (voiceHomeOn && url === '/api/settings/client') return json(200, { ...DEFAULT_CLIENT_SETTINGS, teacherVoiceHomeEnabled: true });
+      if (voiceHomeOn && url === '/api/categories/home-buttons') return json(200, [{ button: 'TEACHING', categoryId: 'c4', available: true }]);
       return json(404, { error: { code: 'NOT_FOUND', message: 'Élément introuvable.' } });
     }),
   );
@@ -128,5 +131,39 @@ describe('Page d’accueil', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Tableau de bord' }, { timeout: 10_000 })).toBeVisible();
     expect(router.state.location.pathname).toBe('/');
     expect(router.state.location.search).toBe('?vue=delais');
+  });
+
+  describe('super administrateur membre de l’Administration (022, R20) : accueil vocal', () => {
+    const MEMBER = { ...SUPER_ADMIN, voiceHomeButtons: ['TEACHING'] };
+
+    it('l’accueil est l’accueil vocal ; le tableau de bord reste au menu, à sa propre adresse', async () => {
+      renderAt('/', MEMBER, true);
+      expect(await screen.findByRole('heading', { name: 'De qui avez-vous besoin ?' })).toBeVisible();
+      const dashboard = within(mainNav()).getByRole('link', { name: 'Tableau de bord' });
+      expect(dashboard).toHaveAttribute('href', '/tableau-de-bord');
+      expect(dashboard).not.toHaveAttribute('aria-current');
+      expect(within(mainNav()).getByRole('link', { name: 'Accueil' })).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('/tableau-de-bord : le tableau de bord, entrée du menu en évidence', async () => {
+      const { urls } = renderAt('/tableau-de-bord', MEMBER, true);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Tableau de bord' }, { timeout: 10_000 })).toBeVisible();
+      expect(urls.some((u) => u.startsWith('/api/admin/dashboard/'))).toBe(true);
+      // Réglages lus : l'entrée pointe vers sa propre adresse, en évidence.
+      await waitFor(() => expect(within(mainNav()).getByRole('link', { name: 'Tableau de bord' })).toHaveAttribute('aria-current', 'page'));
+    });
+
+    it('réglage éteint : le tableau de bord reste l’accueil, comme avant', async () => {
+      renderAt('/', MEMBER);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Tableau de bord' }, { timeout: 10_000 })).toBeVisible();
+      expect(within(mainNav()).getByRole('link', { name: 'Tableau de bord' })).toHaveAttribute('href', '/');
+    });
+  });
+
+  it('/tableau-de-bord pour un autre rôle : retour à l’accueil, sans appel /api/admin', async () => {
+    const { urls, router } = renderAt('/tableau-de-bord', EMPLOYEE);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mes demandes' })).toBeVisible();
+    expect(router.state.location.pathname).toBe('/');
+    expect(urls.some((u) => u.startsWith('/api/admin'))).toBe(false);
   });
 });

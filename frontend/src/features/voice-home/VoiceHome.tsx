@@ -9,7 +9,7 @@ import { font, fontSize, voiceHome } from '../../design/tokens';
 import { t } from '../../i18n';
 import { OutboxPanel } from '../outbox/OutboxPanel';
 import { PushInviteCard } from '../push/PushInviteCard';
-import { HOME_BUTTONS, useHomeButtons, voiceRecordPath, type HomeButton } from './api';
+import { useHomeButtons, voiceHomeButtonsOf, voiceRecordPath, type HomeButton } from './api';
 import { HOME_BUTTON_FACES } from './buttonLabels';
 
 /** Grand bouton plein : icône blanche et libellé ; désactivé (gris) tant que sa catégorie n'est pas disponible. */
@@ -60,16 +60,19 @@ function VoiceButton({ button, enabled, unavailable, onOpen }: { button: HomeBut
 }
 
 /**
- * Accueil vocal de l'enseignant (022, maquette 1), derrière le réglage `teacherVoiceHomeEnabled` : salutation, trois
- * grands boutons (Administration, Surveillance, Femme de ménage) qui ouvrent chacun l'enregistrement d'un message
- * vocal envoyé à toute la catégorie. Le scan du QR code et les notifications sont dans l'en-tête (AppLayout) ; la
- * boîte d'envoi reste visible. Pendant le chargement ou en cas d'erreur, les boutons restent affichés, désactivés.
+ * Accueil vocal (022, maquette 1), derrière le réglage `teacherVoiceHomeEnabled` : salutation et grands boutons qui
+ * ouvrent chacun l'enregistrement d'un message vocal envoyé à toute la catégorie. Les boutons sont ceux du compte
+ * (`me.voiceHomeButtons`, R20) : Administration, Surveillance, Femme de ménage pour les enseignants et les surveillants,
+ * Enseignement pour les membres de la catégorie Administration. Le scan du QR code (enseignants, surveillants) et les
+ * notifications sont dans l'en-tête (AppLayout) ; la boîte d'envoi reste visible. Pendant le chargement ou en cas
+ * d'erreur, les boutons restent affichés, désactivés.
  */
 export function VoiceHome({ me }: { me: Me }) {
   const navigate = useNavigate();
   const buttons = useHomeButtons();
   const headingId = useId();
   const stateOf = (button: HomeButton) => buttons.data?.find((b) => b.button === button);
+  const mine = voiceHomeButtonsOf(me);
   return (
     <Box sx={{ maxWidth: 560, mx: 'auto', color: voiceHome.text }}>
       <Box sx={{ bgcolor: voiceHome.surface, borderRadius: '24px', px: 2.5, py: 2, mb: 3 }}>
@@ -88,9 +91,9 @@ export function VoiceHome({ me }: { me: Me }) {
         {t('De qui avez-vous besoin ?')}
       </Typography>
 
-      {/* Une seule hauteur de ligne : les trois boutons restent égaux même si l'un porte une ligne de plus. */}
+      {/* Une seule hauteur de ligne : les boutons restent égaux même si l'un porte une ligne de plus. */}
       <Box component="section" aria-labelledby={headingId} sx={{ display: 'grid', gridAutoRows: '1fr', gap: 2 }}>
-        {HOME_BUTTONS.map((button) => {
+        {mine.map((button) => {
           const state = stateOf(button);
           return (
             <VoiceButton
@@ -112,7 +115,7 @@ export function VoiceHome({ me }: { me: Me }) {
         {t('Touchez un bouton pour envoyer un message vocal')}
       </Typography>
 
-      {/* L'enseignante reçoit les « prise en charge » : même invitation que les membres. */}
+      {/* Qui envoie reçoit les « prise en charge » : même invitation que les membres. */}
       <Box sx={{ mt: 3, '&:empty': { display: 'none' } }}>
         <PushInviteCard />
       </Box>

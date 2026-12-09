@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
-import type { Priority, Role } from '../../api/types';
+import type { HomeButton, Priority, Role } from '../../api/types';
 import type { RoutingMode } from '../requests/types';
 import type { AccountsImportReport } from './csvImport';
 
@@ -54,8 +54,8 @@ export interface Member {
   displayName: string;
 }
 
-/** Boutons de l'accueil enseignant (022, D3). */
-export type HomeButton = 'ADMINISTRATION' | 'SURVEILLANCE' | 'CLEANING';
+/** Boutons de l'accueil vocal (022, D3 ; TEACHING depuis R20) : type partagé avec l'API. */
+export type { HomeButton } from '../../api/types';
 
 export interface AdminCategory {
   id: string;

@@ -49,7 +49,7 @@ const DIRECT = {
 const BROADCAST = { ...DIRECT, id: 'c2', name: 'Surveillance', routingMode: 'BROADCAST', homeButton: 'SURVEILLANCE', recipients: [{ id: 'e1', displayName: 'Surveillant' }] };
 
 const FIELD = 'Bouton de l’accueil enseignant';
-const NO_MEMBER = 'Aucun membre : les enseignants ne pourront pas envoyer de demande à cette catégorie.';
+const NO_MEMBER = 'Aucun membre : personne ne pourra envoyer de demande à cette catégorie.';
 
 function setup(categories: unknown[], handler: Handler = () => undefined) {
   const calls: Call[] = [];
@@ -114,14 +114,20 @@ describe('Catégories — bouton de l’accueil enseignant (022)', () => {
     expect(within(dialog).queryByText(HINT)).not.toBeInTheDocument();
   });
 
-  it('propose aucun, Administration, Surveillance et Femme de ménage, et envoie le choix', async () => {
+  it('propose aucun, Administration, Surveillance, Femme de ménage et Enseignement (R20), et envoie le choix', async () => {
     const created = { ...BROADCAST, id: 'c3', name: 'Accueil', homeButton: 'CLEANING', recipients: [] };
     const { calls } = setup([DIRECT], (url, method) => (url === '/api/admin/categories' && method === 'POST' ? json(201, created) : undefined));
     const dialog = await openNew();
     await userEvent.type(within(dialog).getByLabelText(/Nom de la catégorie/), 'Accueil');
     await userEvent.click(within(dialog).getByRole('radio', { name: 'À tous les membres' }));
     await userEvent.click(within(dialog).getByRole('combobox', { name: FIELD }));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Aucun', 'Administration', 'Surveillance', 'Femme de ménage']);
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      'Aucun',
+      'Administration',
+      'Surveillance',
+      'Femme de ménage',
+      'Enseignement',
+    ]);
     await userEvent.click(screen.getByRole('option', { name: 'Femme de ménage' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer la catégorie' }));
 
@@ -132,6 +138,19 @@ describe('Catégories — bouton de l’accueil enseignant (022)', () => {
       body: { name: 'Accueil', routingMode: 'BROADCAST', circuit: 'A_DIRECT', assignmentMode: 'MANUAL', homeButton: 'CLEANING' },
     });
     expect((writes(calls)[0].body as { closureMode: string }).closureMode).not.toBe('MANAGER');
+  });
+
+  it('« Enseignement » s’envoie comme TEACHING', async () => {
+    const created = { ...BROADCAST, id: 'c4', name: 'Enseignement', homeButton: 'TEACHING', recipients: [] };
+    const { calls } = setup([DIRECT], (url, method) => (url === '/api/admin/categories' && method === 'POST' ? json(201, created) : undefined));
+    const dialog = await openNew();
+    await userEvent.type(within(dialog).getByLabelText(/Nom de la catégorie/), 'Enseignement');
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'À tous les membres' }));
+    await userEvent.click(within(dialog).getByRole('combobox', { name: FIELD }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Enseignement' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer la catégorie' }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0].body).toMatchObject({ routingMode: 'BROADCAST', homeButton: 'TEACHING' });
   });
 
   it('une catégorie qui n’est pas diffusée n’envoie aucun bouton', async () => {

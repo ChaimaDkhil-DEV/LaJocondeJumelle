@@ -10,7 +10,7 @@ import { CoveragePage } from '../features/coverage/CoveragePage';
 import { CoverageStatsPage } from '../features/coverage/CoverageStatsPage';
 import { CreateCoveragePage } from '../features/coverage/CreateCoveragePage';
 import { EmptyClassPage } from '../features/coverage/EmptyClassPage';
-import { HomePage } from '../features/home/HomePage';
+import { DashboardRoute, HomePage } from '../features/home/HomePage';
 import { TrackingListPage } from '../features/home/TrackingListPage';
 import { TeacherRequestPage } from '../features/coverage/TeacherRequestPage';
 import { QrEntryPage } from '../features/attendance/QrEntryPage';
@@ -53,6 +53,8 @@ export const routes: RouteObject[] = [
     children: [
       // Accueil : tableau de bord (super administrateur) ou « Mes demandes » (autres rôles).
       { index: true, element: <HomePage /> },
+      // Tableau de bord du super administrateur dont l'accueil est l'accueil vocal (022, R20).
+      { path: 'tableau-de-bord', element: <DashboardRoute /> },
       { path: 'demandes', element: <RequestListPage /> },
       { path: 'demandes/nouvelle', element: <CreateRequestPage /> },
       // « Demandes vocales » (022) : messages diffusés aux catégories de l'utilisateur ; avant « demandes/:id ».
