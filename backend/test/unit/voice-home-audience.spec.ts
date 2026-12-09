@@ -19,9 +19,9 @@ describe('voiceHomeAudience', () => {
     expect(voiceHomeAudience({ role: 'EMPLOYEE', ...none, isTeacher: true, isSupervisor: true })).toEqual(STAFF);
   });
 
-  it('membre de la catégorie Administration, quel que soit le rôle : Enseignement', () => {
+  it('membre de la catégorie Administration, quel que soit le rôle : les quatre boutons (dont Administration, entre eux)', () => {
     for (const role of ['EMPLOYEE', 'ADMIN', 'SUPER_ADMIN'] as const) {
-      expect(voiceHomeAudience({ role, ...none, administrationMember: true })).toEqual(['TEACHING']);
+      expect(voiceHomeAudience({ role, ...none, administrationMember: true })).toEqual(['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING']);
     }
   });
 

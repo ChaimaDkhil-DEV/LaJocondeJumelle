@@ -156,7 +156,9 @@ broadcast mechanism (D1, D2, R18).
   - `EMPLOYEE` in the Teachers group (`isTeacher`) or the Supervisors group (`isSupervisor`): ADMINISTRATION,
     SURVEILLANCE, CLEANING;
   - active recipient of the active, work, `BROADCAST` category whose `homeButton = ADMINISTRATION`, **any role** (an
-    `ADMIN` such as the head of school life, an employee, a super administrator): TEACHING;
+    `ADMIN` such as the head of school life, an employee, a super administrator): the four buttons
+    (clarified by the user on 2026-12-09: « l'admin doit avoir aussi Surveillance, Femme de ménage » and « les membres
+    administrateurs peuvent échanger entre eux »: « Administration » reaches the other members, never the sender);
   - both: the union. Everyone else (cleaning staff, direction or super administrator outside the Administration
     category, parents): no button, no voice home, their home unchanged.
 - **Voice home shown** when `teacherVoiceHomeEnabled` is on and the account's list (`MeResponse.voiceHomeButtons`) is not
