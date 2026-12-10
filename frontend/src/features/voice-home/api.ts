@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 import type { HomeButton, Me } from '../../api/types';
+import { adminKeys } from '../admin/api';
+import { ME_QUERY_KEY } from '../auth/useCurrentUser';
+import { coverageAdminKeys, type AdminGroup } from '../coverage/adminApi';
 
 export type { HomeButton };
 
@@ -90,22 +93,40 @@ export function useVoiceDirectory(button: GroupHomeButton) {
 }
 
 /**
- * Crée un groupe vide relié à la catégorie, ou renomme un groupe (super administrateur, vérifié par le serveur).
- * Le renommage n'envoie que le nom : les membres ne changent pas. Renvoie l'identifiant du groupe.
+ * Vrais membres d'un groupe (super administrateur), relus à chaque ouverture : les enregistrer remplace toute la liste,
+ * une copie périmée retirerait quelqu'un. `members` absent : pas encore lus.
  */
-export function useNameGroup(button: GroupHomeButton) {
+export function useGroupMembers(id: string) {
+  const query = useQuery({
+    queryKey: coverageAdminKeys.groups,
+    queryFn: () => apiFetch<AdminGroup[]>('/api/admin/coverage/groups'),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+  const group = query.isFetchedAfterMount && query.isSuccess ? query.data.find((g) => g.id === id) : undefined;
+  return { members: group?.members, failed: query.isFetchedAfterMount && !query.isFetching && !group, refetch: () => void query.refetch() };
+}
+
+/**
+ * Crée un groupe relié à la catégorie, ou modifie un groupe (super administrateur, vérifié par le serveur). Sans
+ * `memberIds` (renommage), les membres ne changent pas ; avec, ils entrent aussi dans la catégorie s'il le faut.
+ * Renvoie l'identifiant du groupe.
+ */
+export function useSaveHomeGroup(button: GroupHomeButton) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, name }: { id?: string; name: string }): Promise<string | undefined> => {
+    mutationFn: async ({ id, name, memberIds }: { id?: string; name: string; memberIds?: string[] }): Promise<string | undefined> => {
+      const people = memberIds?.length ? { memberIds, addToCategory: true } : memberIds && { memberIds };
       const all = id
-        ? await apiFetch<{ id: string; name: string }[]>(`/api/admin/coverage/groups/${id}`, { method: 'PATCH', body: { name } })
-        : await apiFetch<{ id: string; name: string }[]>('/api/admin/coverage/groups', { method: 'POST', body: { name, homeButton: button, memberIds: [] } });
+        ? await apiFetch<{ id: string; name: string }[]>(`/api/admin/coverage/groups/${id}`, { method: 'PATCH', body: { name, ...people } })
+        : await apiFetch<{ id: string; name: string }[]>('/api/admin/coverage/groups', { method: 'POST', body: { name, homeButton: button, memberIds: [], ...people } });
       return id ?? all.find((g) => g.name === name)?.id;
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: directoryKey(button) }),
-        queryClient.invalidateQueries({ queryKey: ['coverage', 'admin', 'groups'] }),
-      ]),
+    onSuccess: () => {
+      // Comptes, catégories et boutons dépendent aussi des personnes ajoutées à la catégorie (soi-même compris).
+      for (const queryKey of [coverageAdminKeys.groups, adminKeys.users, adminKeys.categories, ME_QUERY_KEY]) void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: ['categories', 'home-buttons'], exact: true });
+      return queryClient.invalidateQueries({ queryKey: directoryKey(button) });
+    },
   });
 }

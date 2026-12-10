@@ -60,8 +60,22 @@ const DIRECTORY = {
   ],
 };
 
+/** Comptes du personnel (GET /api/admin/users) : Samir et Leïla sont dans la catégorie, Nadia non. */
+const inCategory = [{ id: 'c1', name: 'Administration' }];
+const STAFF = [
+  { id: 'p-nadia', displayName: 'Nadia Gharbi', jobTitle: 'Comptable', role: 'EMPLOYEE', active: true, recipientCategories: [] },
+  { id: 'p-samir', displayName: 'Samir Ben Salah', jobTitle: 'Directeur', role: 'ADMIN', active: true, recipientCategories: inCategory },
+  { id: 'p-leila', displayName: 'Leïla Trabelsi', jobTitle: null, role: 'ADMIN', active: true, recipientCategories: inCategory },
+  { id: 'p-parti', displayName: 'Ancien Employé', jobTitle: null, role: 'EMPLOYEE', active: false, recipientCategories: [] },
+];
+/** Membres complets du groupe : Nadia en fait partie sans être dans la catégorie, la page ne la montre donc pas. */
+const ADMIN_GROUPS = [
+  { id: 'g-dir', name: 'Direction', homeButton: 'ADMINISTRATION', members: [{ id: 'p-samir', displayName: 'Samir Ben Salah' }, { id: 'p-nadia', displayName: 'Nadia Gharbi' }] },
+];
+
 interface Setup {
   me?: Me;
+  staff?: () => Response;
   directory?: () => unknown;
   /** Réponses successives de POST /api/requests (la dernière est répétée). */
   responses?: (() => Response | Promise<Response>)[];
@@ -91,6 +105,8 @@ function renderPage(path = '/vocal/administration', setup: Setup = {}) {
         requests.push(JSON.parse(init.body as string) as Record<string, unknown>);
         return (responses.length > 1 ? responses.shift()! : responses[0]!)();
       }
+      if (url.startsWith('/api/admin/users')) return setup.staff ? setup.staff() : json(200, { items: STAFF, nextCursor: null });
+      if (url === '/api/admin/coverage/groups' && method === 'GET') return json(200, ADMIN_GROUPS);
       if (url.startsWith('/api/admin/coverage/groups')) {
         const body = JSON.parse(init.body as string) as Record<string, unknown>;
         groupCalls.push({ method, url, body });
@@ -443,8 +459,11 @@ describe('Groupes : réservés au super administrateur', () => {
     ['enseignante', TEACHER],
     ['surveillant', { ...TEACHER, isTeacher: false, isSupervisor: true }],
     ['administratrice', { ...TEACHER, role: 'ADMIN' as const }],
-  ])('%s : ni « + Groupe » ni « Nom »', async (_name, me) => {
-    await opened(undefined, { me });
+  ])('%s : ni « + Groupe », ni « Nom », ni « Choisir les personnes »', async (_name, me) => {
+    const { urls } = await opened(undefined, { me });
+    await user().click(group(/Direction/));
+    expect(screen.queryByRole('button', { name: 'Choisir les personnes' })).toBeNull();
+    expect(urls.filter((url) => url.includes('/api/admin/'))).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Créer un groupe' })).toBeNull();
     expect(screen.queryByRole('button', { name: /renommer le groupe/i })).toBeNull();
   });
@@ -470,7 +489,88 @@ describe('Groupes : réservés au super administrateur', () => {
     expect(groupCalls).toEqual([
       { method: 'POST', url: '/api/admin/coverage/groups', body: { name: 'Archives', homeButton: 'ADMINISTRATION', memberIds: [] } },
     ]);
-    expect(screen.getByText(/depuis leur compte/)).toBeVisible();
+    // Le groupe vide propose aussitôt d'y mettre des personnes.
+    expect(screen.getByText('Aucune personne dans ce groupe')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Choisir les personnes' })).toBeEnabled();
+  });
+
+  it('« + Groupe » avec des personnes : une seule demande ; prévient pour celles qui entrent aussi dans la catégorie', async () => {
+    const { groupCalls } = await opened(undefined, { me: SUPER_ADMIN, groups: () => json(201, [{ id: 'g-new', name: 'Archives' }]) });
+    const u = user();
+    await u.click(screen.getByRole('button', { name: 'Créer un groupe' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau groupe' });
+    await u.type(within(dialog).getByLabelText(/Nom du groupe/), 'Archives');
+    await u.click(within(dialog).getByRole('combobox', { name: 'Personnes du groupe' }));
+    // Les personnes de la catégorie d'abord, puis le reste du personnel ; jamais un compte désactivé.
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Leïla Trabelsi', 'Samir Ben SalahDirecteur', 'Nadia GharbiComptable']);
+    expect(within(screen.getByRole('group', { name: 'Reste du personnel' })).getAllByRole('option')).toHaveLength(1);
+    await u.click(screen.getByRole('option', { name: /Samir/ }));
+    expect(within(dialog).queryByText(/aussi dans la catégorie/)).toBeNull();
+    await u.click(screen.getByRole('option', { name: /Nadia/ }));
+    const notice = within(dialog).getByText(/aussi dans la catégorie/);
+    expect(notice).toHaveTextContent('Nadia Gharbi');
+    expect(notice).not.toHaveTextContent('Samir');
+    expect(notice).toHaveTextContent(/bouton « Enseignement »/);
+    await u.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    await waitFor(() =>
+      expect(groupCalls).toEqual([
+        {
+          method: 'POST',
+          url: '/api/admin/coverage/groups',
+          body: { name: 'Archives', homeButton: 'ADMINISTRATION', memberIds: ['p-samir', 'p-nadia'], addToCategory: true },
+        },
+      ]),
+    );
+  });
+
+  it('« Choisir les personnes » d’un groupe existant : part de ses vrais membres, même absents de la page', async () => {
+    const { groupCalls } = await opened(undefined, { me: SUPER_ADMIN });
+    const u = user();
+    expect(screen.queryByRole('button', { name: 'Choisir les personnes' })).toBeNull(); // « Tous »
+    await u.click(group(/Direction/));
+    await u.click(screen.getByRole('button', { name: 'Choisir les personnes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Personnes du groupe Direction' });
+    await u.click(await within(dialog).findByRole('combobox', { name: 'Personnes du groupe' }));
+    expect(within(dialog).queryByLabelText(/Nom du groupe/)).toBeNull();
+    await u.click(await screen.findByRole('option', { name: /Leïla/ }));
+    await u.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() =>
+      expect(groupCalls).toEqual([
+        {
+          method: 'PATCH',
+          url: '/api/admin/coverage/groups/g-dir',
+          body: { name: 'Direction', memberIds: ['p-samir', 'p-nadia', 'p-leila'], addToCategory: true },
+        },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('groupe supprimé pendant que la fenêtre est ouverte : modification refusée, jamais un nouveau groupe', async () => {
+    let directory = DIRECTORY;
+    const { groupCalls } = await opened(undefined, { me: SUPER_ADMIN, directory: () => directory, groups: () => apiError(404, 'NOT_FOUND', 'Élément introuvable.') });
+    const u = user();
+    await u.click(group(/Direction/));
+    await u.click(screen.getByRole('button', { name: /renommer le groupe/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'Renommer le groupe' });
+    directory = { ...DIRECTORY, groups: DIRECTORY.groups.slice(1) };
+    act(() => void window.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Groupes', hidden: true })).queryByText('Direction')).toBeNull());
+    await u.type(within(dialog).getByLabelText(/Nom du groupe/), ' bis');
+    await u.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect(await within(dialog).findByText('Élément introuvable.')).toBeVisible();
+    expect(groupCalls.map((c) => c.method)).toEqual(['PATCH']);
+  });
+
+  it('liste du personnel illisible : le groupe peut quand même être créé, vide', async () => {
+    const { groupCalls } = await opened(undefined, { me: SUPER_ADMIN, staff: () => apiError(500, 'INTERNAL') });
+    const u = user();
+    await u.click(screen.getByRole('button', { name: 'Créer un groupe' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau groupe' });
+    expect(await within(dialog).findByText('Impossible de charger le personnel.')).toBeVisible();
+    await u.type(within(dialog).getByLabelText(/Nom du groupe/), 'Archives');
+    await u.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    await waitFor(() => expect(groupCalls).toHaveLength(1));
   });
 
   it('« Nom » renomme le groupe choisi sans toucher à ses membres ; désactivé sur « Tous »', async () => {

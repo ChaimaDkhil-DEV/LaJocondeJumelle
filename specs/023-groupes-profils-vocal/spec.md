@@ -19,7 +19,7 @@ the category and address only the right group or person.
 ## Decisions by the user (2026-12-10)
 
 - **U1** Membership is chosen when the super administrator creates the employee's account: category **and** group.
-  No member picker is added to the new page.
+  ~~No member picker is added to the new page.~~ Revised by U9.
 - **U2** The voice home is for all staff, never for parents. The buttons depend on the role as decided on 2026-12-09
   (022, R20).
 - **U3** « Enseignement » stays as it is, with its current recording screen.
@@ -29,6 +29,8 @@ the category and address only the right group or person.
 - **U7** A reply no longer closes the discussion: it shows who replied, that is, who took charge. Replaces 022 R18.
 - **U8** The super administrator sees all statistics and listens to all voice messages. Replaces « super admin: no audio »
   in 022 D5.
+- **U9** (2026-12-10, after the merge of #196) When the super administrator creates a group from the category page, they
+  also assign its people there. The account form still works.
 
 ## Approaches
 
@@ -92,8 +94,14 @@ Neither: the whole category, as today.
 
 ### D4 — Managing groups (super administrator)
 
-- « + Groupe » asks for a name and creates an empty group linked to the category. « Nom » renames the selected group
-  and is disabled on « Tous ».
+- « + Groupe » asks for a name and, optionally, the people (U9), and creates a group linked to the category. « Nom »
+  renames the selected group and is disabled on « Tous ».
+- « Choisir les personnes », shown for a selected group, edits the people of an existing group. Builder's call: the default
+  groups are created empty and need the same thing.
+- People are chosen among all active staff, those of the category first. Builder's call: someone outside the category is
+  added to it in the same transaction (`addToCategory`), otherwise they would not appear in the group; the window says so
+  before saving, since they then receive the messages sent to « Tous » and, for Administration, get « Enseignement ».
+  Removing someone from a group never removes them from the category.
 - Existing routes `POST` / `PATCH /api/admin/coverage/groups` (`SuperAdminGuard`, audit `GROUP_CHANGED`), extended:
   optional `homeButton`; `memberIds` optional on `PATCH` so that a rename cannot overwrite members.
 - « Groupes » page: new field « Catégorie de l’accueil » to link an existing group.

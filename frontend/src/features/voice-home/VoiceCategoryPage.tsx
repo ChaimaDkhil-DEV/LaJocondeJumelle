@@ -13,7 +13,7 @@ import { font, fontSize, voiceHome } from '../../design/tokens';
 import { isPlural, t } from '../../i18n';
 import { directoryKey, useVoiceDirectory, type DirectoryProfile, type GroupHomeButton, type VoiceDirectory } from './api';
 import { HOME_BUTTON_FACES } from './buttonLabels';
-import { GroupNameDialog } from './GroupNameDialog';
+import { GroupDialog, type GroupDialogMode } from './GroupDialog';
 import type { VoiceTarget } from './useSendVoiceRequest';
 import { VoiceMessageBar, type SendLock } from './VoiceMessageBar';
 
@@ -166,7 +166,7 @@ function Directory({ button, canManageGroups, directory, sending, onLockChange }
   const tint = voiceHome.tints[button];
   const [group, setGroup] = useState<Choice | null>(null);
   const [person, setPerson] = useState<Choice | null>(null);
-  const [dialog, setDialog] = useState<'create' | 'rename' | null>(null);
+  const [dialog, setDialog] = useState<{ mode: GroupDialogMode; group?: Choice } | null>(null);
 
   const currentGroup = group ? directory.groups.find((g) => g.id === group.id) : undefined;
   const members = new Set(currentGroup?.memberIds);
@@ -211,10 +211,10 @@ function Directory({ button, canManageGroups, directory, sending, onLockChange }
           after={
             canManageGroups && (
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
-                <ButtonBase focusRipple aria-label={t('Créer un groupe')} disabled={sending} onClick={() => setDialog('create')} sx={{ ...manageSx, border: `1px dashed ${color}` }}>
+                <ButtonBase focusRipple aria-label={t('Créer un groupe')} disabled={sending} onClick={() => setDialog({ mode: 'create' })} sx={{ ...manageSx, border: `1px dashed ${color}` }}>
                   {t('+ Groupe')}
                 </ButtonBase>
-                <ButtonBase focusRipple aria-label={t('Nom : renommer le groupe')} disabled={sending || !currentGroup} onClick={() => setDialog('rename')} sx={{ ...manageSx, border: `1px solid ${color}` }}>
+                <ButtonBase focusRipple aria-label={t('Nom : renommer le groupe')} disabled={sending || !currentGroup} onClick={() => setDialog({ mode: 'rename', group: currentGroup })} sx={{ ...manageSx, border: `1px solid ${color}` }}>
                   {t('Nom')}
                 </ButtonBase>
               </Box>
@@ -240,18 +240,25 @@ function Directory({ button, canManageGroups, directory, sending, onLockChange }
         <Column
           title={t('Profils')}
           after={
-            shown.length === 0 && (
-              <Box sx={{ bgcolor: voiceHome.surface, borderRadius: '16px', p: 2, display: 'grid', gap: 1, fontSize: fontSize.sm }}>
-                <Typography component="p" sx={{ fontSize: 'inherit', fontWeight: font.semibold }}>
-                  {group ? t('Aucune personne dans ce groupe') : t('Aucune personne dans cette catégorie')}
-                </Typography>
-                {canManageGroups && (
-                  <Typography component="p" sx={{ fontSize: 'inherit', color: voiceHome.textSecondary }}>
-                    {t('Ajoutez des personnes depuis leur compte : champs « Destinataire des catégories » et « Groupes ».')}
+            <>
+              {shown.length === 0 && (
+                <Box sx={{ bgcolor: voiceHome.surface, borderRadius: '16px', p: 2, display: 'grid', gap: 1, fontSize: fontSize.sm }}>
+                  <Typography component="p" sx={{ fontSize: 'inherit', fontWeight: font.semibold }}>
+                    {group ? t('Aucune personne dans ce groupe') : t('Aucune personne dans cette catégorie')}
                   </Typography>
-                )}
-              </Box>
-            )
+                  {canManageGroups && !group && (
+                    <Typography component="p" sx={{ fontSize: 'inherit', color: voiceHome.textSecondary }}>
+                      {t('Touchez « + Groupe » pour créer un groupe et choisir ses personnes.')}
+                    </Typography>
+                  )}
+                </Box>
+              )}
+              {canManageGroups && currentGroup && (
+                <ButtonBase focusRipple disabled={sending} onClick={() => setDialog({ mode: 'people', group: currentGroup })} sx={{ ...manageSx, width: '100%', mt: 1, px: 1, border: `1px dashed ${color}` }}>
+                  {t('Choisir les personnes')}
+                </ButtonBase>
+              )}
+            </>
           }
         >
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
@@ -293,13 +300,16 @@ function Directory({ button, canManageGroups, directory, sending, onLockChange }
       </Box>
 
       {dialog && (
-        <GroupNameDialog
+        <GroupDialog
+          mode={dialog.mode}
           button={button}
-          group={dialog === 'rename' ? currentGroup : undefined}
+          categoryId={directory.categoryId}
+          // Groupe retenu à l'ouverture : s'il disparaît entre-temps, le serveur refuse ; jamais une création à la place.
+          group={dialog.group}
           onClose={() => setDialog(null)}
           onSaved={(saved) => {
             setDialog(null);
-            if (dialog === 'create' && saved) selectGroup(saved);
+            if (dialog.mode === 'create' && saved) selectGroup(saved);
           }}
         />
       )}

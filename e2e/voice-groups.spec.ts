@@ -162,7 +162,7 @@ test.describe('023 — groupes et profils de l’accueil vocal', () => {
       }
     });
 
-    test(`${size} : le super administrateur crée puis renomme un groupe, visible de tous`, async ({ browser }, testInfo) => {
+    test(`${size} : le super administrateur crée un groupe avec ses personnes, puis le renomme, visible de tous`, async ({ browser }, testInfo) => {
       test.slow();
       const name = `Archives ${viewport.width} ${stamp}`;
       const boss = await openAs(browser, testInfo, 'superadmin', viewport);
@@ -172,8 +172,33 @@ test.describe('023 — groupes et profils de l’accueil vocal', () => {
         await boss.page.getByRole('button', { name: 'Créer un groupe' }).click();
         const dialog = boss.page.getByRole('dialog', { name: 'Nouveau groupe' });
         await dialog.getByLabel(/Nom du groupe/).fill(name);
+        // Deux personnes choisies dans la même fenêtre : une de la catégorie, une autre qui y entre en même temps.
+        await dialog.getByRole('combobox', { name: 'Personnes du groupe' }).click();
+        const listed = boss.page.getByRole('group', { name: 'Dans la catégorie Administration' }).getByRole('option').first();
+        const outside = boss.page.getByRole('group', { name: 'Reste du personnel' }).getByRole('option').first();
+        await listed.click();
+        await outside.click();
+        await checkScreen(boss.page, 'choix des personnes');
+        const cut = await dialog.evaluate((d) => [d, ...d.querySelectorAll('*')].filter((e) => e.matches('[role=dialog], .MuiDialogContent-root') && e.scrollWidth > e.clientWidth).length);
+        expect(cut, 'champs coupés dans la fenêtre').toBe(0);
+        await boss.page.screenshot({ path: testInfo.outputPath(`choix-${viewport.width}.png`) });
+        await dialog.getByLabel(/Nom du groupe/).click(); // ferme la liste
+        await expect(dialog.getByText(/ajoutées aussi dans la catégorie/)).toBeVisible();
+        await checkScreen(boss.page, 'nouveau groupe');
+        await boss.page.screenshot({ path: testInfo.outputPath(`nouveau-groupe-${viewport.width}.png`) });
         await dialog.getByRole('button', { name: 'Créer' }).click();
         await expect(boss.page.getByTestId('voice-target')).toHaveText(`Envoyer à : Groupe ${name}`);
+        await expect(profiles(boss.page).getByRole('button')).toHaveCount(2);
+        // Groupe existant : la même liste, déjà remplie ; on y enlève une personne.
+        await boss.page.getByRole('button', { name: 'Choisir les personnes' }).click();
+        const people = boss.page.getByRole('dialog', { name: `Personnes du groupe ${name}` });
+        await people.getByRole('combobox', { name: 'Personnes du groupe' }).click();
+        await boss.page.getByRole('option', { selected: true }).first().click();
+        await boss.page.keyboard.press('Escape');
+        await people.getByRole('button', { name: 'Enregistrer' }).click();
+        await expect(people).toBeHidden();
+        await expect(profiles(boss.page).getByRole('button')).toHaveCount(1);
+        await boss.page.screenshot({ path: testInfo.outputPath(`groupe-${viewport.width}.png`) });
         await boss.page.getByRole('button', { name: /renommer le groupe/ }).click();
         const rename = boss.page.getByRole('dialog', { name: 'Renommer le groupe' });
         await rename.getByLabel(/Nom du groupe/).fill(`${name} bis`);
@@ -184,6 +209,12 @@ test.describe('023 — groupes et profils de l’accueil vocal', () => {
         await teacher.page.goto('/vocal/administration');
         await expect(groups(teacher.page).getByRole('button', { name: new RegExp(`${name} bis`) })).toBeVisible();
       } finally {
+        // La personne ajoutée à la catégorie en ressort : les autres scénarios comptent ses membres.
+        const administration = setup?.created[BUTTONS.findIndex((b) => b.button === 'ADMINISTRATION')];
+        if (setup && administration) {
+          const data = { userIds: await userIds(boss.context.request, MEMBERS) };
+          await ok(await boss.context.request.put(`/api/admin/categories/${administration.id}/recipients`, { headers: { Origin: setup.origin }, data }), 'membres remis');
+        }
         await boss.context.close();
         await teacher.context.close();
       }
