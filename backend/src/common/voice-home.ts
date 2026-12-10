@@ -1,41 +1,32 @@
 import type { HomeButton, Prisma, PrismaClient, Role } from '@prisma/client';
-import { groupFlagsOf } from './group-flags';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** Ordre d'affichage des boutons de l'accueil vocal (022, D3 ; « Enseignement » depuis R20). */
 export const HOME_BUTTON_ORDER: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING'];
 
-/** Boutons des enseignants et des surveillants : vers les trois équipes. */
-const STAFF_BUTTONS: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'];
+/** Catégories qui ont une page « Groupes et profils » (023) : toutes sauf « Enseignement ». */
+export const GROUP_HOME_BUTTONS = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'] as const satisfies readonly HomeButton[];
 
-/**
- * Boutons de l'administration (R20, précisé le 2026-12-09) : les quatre. « Administration » sert aux échanges entre
- * membres (l'expéditeur n'est jamais destinataire de sa propre demande).
- */
-const ADMINISTRATION_BUTTONS: readonly HomeButton[] = HOME_BUTTON_ORDER;
+export function hasGroupsPage(button: HomeButton | null): button is (typeof GROUP_HOME_BUTTONS)[number] {
+  return (GROUP_HOME_BUTTONS as readonly (HomeButton | null)[]).includes(button);
+}
 
 export interface VoiceHomeAudienceInput {
   role: Role;
-  isTeacher: boolean;
-  isSupervisor: boolean;
   /** Membre actif de la catégorie active, diffusée, reliée au bouton ADMINISTRATION. */
   administrationMember: boolean;
 }
 
 /**
- * Boutons de l'accueil vocal d'un compte (022, R20 du 2026-12-09), dans l'ordre d'affichage :
- * - employé du groupe Enseignants ou Surveillants : Administration, Surveillance, Femme de ménage ;
- * - membre de la catégorie Administration, quel que soit son rôle (hors parent) : les quatre, dont Administration
- *   pour s'adresser aux autres membres ;
- * - les deux : l'union. Aucun bouton : pas d'accueil vocal (l'accueil habituel du compte).
+ * Boutons de l'accueil vocal d'un compte, dans l'ordre d'affichage (023, D5, élargit R20) :
+ * - tout le personnel : Administration, Surveillance, Femme de ménage ;
+ * - membre de la catégorie Administration, quel que soit son rôle : aussi Enseignement ;
+ * - parent : aucun, donc pas d'accueil vocal.
  */
-export function voiceHomeAudience(input: VoiceHomeAudienceInput): HomeButton[] {
-  if (input.role === 'PARENT') return [];
-  const buttons = new Set<HomeButton>();
-  if (input.role === 'EMPLOYEE' && (input.isTeacher || input.isSupervisor)) STAFF_BUTTONS.forEach((b) => buttons.add(b));
-  if (input.administrationMember) ADMINISTRATION_BUTTONS.forEach((b) => buttons.add(b));
-  return HOME_BUTTON_ORDER.filter((b) => buttons.has(b));
+export function voiceHomeAudience({ role, administrationMember }: VoiceHomeAudienceInput): HomeButton[] {
+  if (role === 'PARENT') return [];
+  return administrationMember ? [...HOME_BUTTON_ORDER] : [...GROUP_HOME_BUTTONS];
 }
 
 /**
@@ -54,9 +45,8 @@ export async function isAdministrationMember(db: Db, userId: string): Promise<bo
   return row !== null;
 }
 
-/** Boutons de l'accueil vocal du compte, lus en base (groupes à clé système, catégorie Administration). */
+/** Boutons de l'accueil vocal du compte, lus en base (catégorie Administration). */
 export async function voiceHomeButtonsOf(db: Db, user: { id: string; role: Role; active: boolean }): Promise<HomeButton[]> {
   if (!user.active || user.role === 'PARENT') return [];
-  const [flags, administrationMember] = await Promise.all([groupFlagsOf(db, user.id), isAdministrationMember(db, user.id)]);
-  return voiceHomeAudience({ role: user.role, ...flags, administrationMember });
+  return voiceHomeAudience({ role: user.role, administrationMember: await isAdministrationMember(db, user.id) });
 }

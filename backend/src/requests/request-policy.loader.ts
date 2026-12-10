@@ -113,14 +113,21 @@ export class RequestPolicyLoader {
   /**
    * Membres actifs d'une catégorie diffusée (022, D1), demandeur exclu : ceux qui reçoivent la demande
    * (notification, temps réel) et qui peuvent la prendre. Jamais le demandeur, même s'il est destinataire.
+   * `audience` (023, D3) : message adressé à un groupe ou à une personne, restreint à ces comptes.
    */
   async broadcastMemberIds(
     categoryId: string,
     requesterId: string,
+    audience?: readonly string[],
     client: Pick<Prisma.TransactionClient, 'user'> = this.prisma,
   ): Promise<string[]> {
     const members = await client.user.findMany({
-      where: { active: true, id: { not: requesterId }, recipientOf: { some: { categoryId } } },
+      where: {
+        active: true,
+        role: { not: 'PARENT' },
+        id: { not: requesterId, ...(audience ? { in: [...audience] } : {}) },
+        recipientOf: { some: { categoryId } },
+      },
       select: { id: true },
       orderBy: { id: 'asc' },
     });

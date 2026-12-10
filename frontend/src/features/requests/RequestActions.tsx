@@ -77,7 +77,7 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
 const PRIMARY = new Set(['SUBMIT', 'APPROVE', 'ACCEPT', 'START', 'COMPLETE', 'RESUME', 'CLOSE', 'VALIDATE_FINAL']);
 const DESTRUCTIVE = new Set(['CANCEL', 'DECLINE', 'REJECT']);
 
-type Dialogs = 'priority' | 'approve' | 'reassign' | 'refuse' | 'correction' | 'cancel' | 'complete' | null;
+type Dialogs = 'priority' | 'approve' | 'reassign' | 'refuse' | 'correction' | 'cancel' | 'close' | 'complete' | null;
 
 /** Fenêtre qui porte chaque action : une réponse ne ferme que la sienne, jamais celle ouverte entre-temps. */
 const ACTION_DIALOGS: Record<string, Dialogs> = {
@@ -87,6 +87,7 @@ const ACTION_DIALOGS: Record<string, Dialogs> = {
   REJECT: 'refuse',
   REQUEST_CORRECTION: 'correction',
   CANCEL: 'cancel',
+  CLOSE: 'close',
   COMPLETE: 'complete',
 };
 
@@ -167,6 +168,8 @@ export function RequestActions({ request, hideFrozen = false }: { request: Reque
     else if (action === 'DECLINE' || action === 'REJECT') setDialog('refuse');
     else if (action === 'REQUEST_CORRECTION') setDialog('correction');
     else if (action === 'CANCEL') setDialog('cancel');
+    // Discussion vocale (023, D7) : rien ne la rouvre, on demande confirmation.
+    else if (action === 'CLOSE' && request.broadcastView) setDialog('close');
     else if (action === 'COMPLETE' && request.rulesSnapshot.photoRequired) setDialog('complete');
     else send(action);
   }
@@ -281,6 +284,18 @@ export function RequestActions({ request, hideFrozen = false }: { request: Reque
         onClose={() => setDialog(null)}
       >
         {t('La demande sera définitivement annulée et le destinataire en sera informé.')}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={dialog === 'close'}
+        title={t('Clôturer cette discussion ?')}
+        confirmLabel={t('Oui, clôturer')}
+        cancelLabel={t('Retour')}
+        pending={mutation.isPending}
+        onConfirm={() => send('CLOSE')}
+        onClose={() => setDialog(null)}
+      >
+        {t('Plus personne ne pourra y répondre. Les messages échangés restent consultables.')}
       </ConfirmDialog>
 
       <Dialog

@@ -421,8 +421,8 @@ export function CategoryFormDialog({ open, category, onClose, onSaved }: Categor
                 />
               )}
               {values.routingMode === 'BROADCAST' && (
-                // Diffusion (022, R18) : la prise clôt la demande ; la règle de clôture reste saisie mais ne s'applique pas.
-                <FormHelperText sx={{ mt: -1 }}>{t('Sans effet : une demande vocale est close dès sa prise en charge.')}</FormHelperText>
+                // Diffusion (023, D7) : la réponse ne clôt pas la demande ; la règle de clôture reste saisie mais ne s'applique pas.
+                <FormHelperText sx={{ mt: -1 }}>{t('Sans effet : une demande vocale reste ouverte après la réponse. L’expéditeur ou la personne qui l’a prise en charge peut la clôturer.')}</FormHelperText>
               )}
 
               <FormControlLabel

@@ -119,6 +119,8 @@ export interface NewRequestInput {
   description?: string;
   categoryId: string;
   recipientId?: string;
+  /** Message vocal adressé à un seul groupe de la catégorie (023) ; jamais avec `recipientId`. */
+  groupId?: string;
   priority: Priority;
   voice?: VoiceInput;
   /** Jeton des propositions automatiques (spec 009) : historique « Propositions automatiques ». */
@@ -139,6 +141,7 @@ async function createRequest(input: NewRequestInput, asDraft: boolean): Promise<
     ...(input.description ? { description: input.description } : {}),
     categoryId: input.categoryId,
     ...(input.recipientId ? { recipientId: input.recipientId } : {}),
+    ...(input.groupId ? { groupId: input.groupId } : {}),
     priority: input.priority,
     ...(voiceFileId ? { voiceFileId } : {}),
     ...(asDraft ? { asDraft: true } : {}),

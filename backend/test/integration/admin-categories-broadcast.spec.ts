@@ -290,9 +290,8 @@ describe('Catégories diffusées — administration (022)', () => {
       await setMembers(cat.body.id, [ids.surveillant, ids.surveillant2]);
       const res = await get(enseignante);
       expect(res.body[0]).toEqual({ button: 'ADMINISTRATION', categoryId: cat.body.id, available: false });
-      // Avant R20, le super administrateur (qui peut créer partout) le voyait disponible ; depuis R20 (2026-12-09), il
-      // n'a aucun bouton tant qu'il n'est pas membre de la catégorie Administration.
-      expect((await get(superadmin)).body).toEqual([]);
+      // Le super administrateur a l'accueil vocal (023, D5) et peut créer partout.
+      expect((await get(superadmin)).body[0]).toEqual({ button: 'ADMINISTRATION', categoryId: cat.body.id, available: true });
       const refused = await api()
         .post('/api/requests')
         .set('Cookie', enseignante)

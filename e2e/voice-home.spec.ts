@@ -1,8 +1,7 @@
-import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
-import { expectNoA11yViolations } from './support/axe';
+import { expect, test, type BrowserContext } from '@playwright/test';
 import { installFakeMediaRecorder } from './support/fake-media-recorder';
 import { login } from './support/login';
-import type { AccountName } from './support/accounts';
+import { BUTTONS, checkScreen, openAs, prepare, restore, type Setup } from './support/voice-home';
 
 /**
  * 022 — Accueil vocal de l'enseignante, de bout en bout, à 360 et 390 px de large : l'enseignante enregistre un message
@@ -19,152 +18,7 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ];
 
-const BUTTONS = [
-  { button: 'ADMINISTRATION', label: 'Administration' },
-  { button: 'SURVEILLANCE', label: 'Surveillance' },
-  { button: 'CLEANING', label: 'Femme de ménage' },
-] as const;
-
-const MEMBERS: AccountName[] = ['surveillant', 'surveillant2'];
-
-interface AdminCategory {
-  id: string;
-  name: string;
-  homeButton: string | null;
-}
-
-interface Setup {
-  origin: string;
-  /** Catégories créées pour ce passage (nom unique), pour la remise en état. */
-  created: AdminCategory[];
-  settingBefore: boolean;
-}
-
 let setup: Setup | null = null;
-
-/** Contexte navigateur d'un utilisateur, aux réglages du profil (appareil, langue) et au viewport demandé. */
-async function newContext(browser: Browser, testInfo: TestInfo, viewport: { width: number; height: number }): Promise<BrowserContext> {
-  const use = testInfo.project.use;
-  return browser.newContext({
-    baseURL: use.baseURL,
-    locale: use.locale,
-    timezoneId: use.timezoneId,
-    userAgent: use.userAgent,
-    deviceScaleFactor: use.deviceScaleFactor,
-    isMobile: use.isMobile,
-    hasTouch: use.hasTouch,
-    viewport,
-  });
-}
-
-async function noHorizontalScroll(page: Page, screen: string): Promise<void> {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow, `défilement horizontal sur « ${screen} »`).toBeLessThanOrEqual(0);
-}
-
-async function checkScreen(page: Page, screen: string): Promise<void> {
-  await noHorizontalScroll(page, screen);
-  await expectNoA11yViolations(page);
-}
-
-async function ok(response: Awaited<ReturnType<APIRequestContext['get']>>, what: string): Promise<unknown> {
-  expect(response.ok(), `${what} : ${response.status()} ${await response.text()}`).toBe(true);
-  return response.status() === 204 ? null : response.json();
-}
-
-async function userIds(api: APIRequestContext, usernames: string[]): Promise<string[]> {
-  const found = new Map<string, string>();
-  let cursor: string | null = null;
-  do {
-    const query: string = `limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-    const page = (await ok(await api.get(`/api/admin/users?${query}`), 'liste des comptes')) as {
-      items: Array<{ id: string; username: string }>;
-      nextCursor: string | null;
-    };
-    for (const user of page.items) found.set(user.username, user.id);
-    cursor = page.nextCursor;
-  } while (cursor);
-  return usernames.map((name) => {
-    const id = found.get(name);
-    if (!id) throw new Error(`Compte e2e introuvable : ${name}`);
-    return id;
-  });
-}
-
-/** Préparation idempotente : un passage interrompu (boutons restés reliés) est nettoyé avant de recommencer. */
-async function prepare(browser: Browser, testInfo: TestInfo): Promise<Setup> {
-  const context = await newContext(browser, testInfo, { width: 1280, height: 800 });
-  try {
-    const page = await context.newPage();
-    await login(page, 'superadmin');
-    const origin = new URL(page.url()).origin;
-    const api = context.request;
-    const headers = { Origin: origin };
-
-    const existing = (await ok(await api.get('/api/admin/categories'), 'liste des catégories')) as AdminCategory[];
-    for (const category of existing.filter((c) => c.homeButton !== null)) {
-      await ok(await api.patch(`/api/admin/categories/${category.id}`, { headers, data: { homeButton: null } }), 'libération d’un bouton');
-    }
-
-    const [first, second] = await userIds(api, MEMBERS);
-    const stamp = Date.now();
-    const created: AdminCategory[] = [];
-    for (const { button, label } of BUTTONS) {
-      const category = (await ok(
-        await api.post('/api/admin/categories', {
-          headers,
-          data: {
-            name: `${label} (e2e ${stamp})`,
-            creatorRoles: ['EMPLOYEE'],
-            routingMode: 'BROADCAST',
-            assignmentMode: 'MANUAL',
-            closureMode: 'AUTO',
-            autoCloseAfterMinutes: 1440,
-            homeButton: button,
-          },
-        }),
-        `création de la catégorie ${label}`,
-      )) as AdminCategory;
-      created.push(category);
-      await ok(await api.put(`/api/admin/categories/${category.id}/recipients`, { headers, data: { userIds: [first, second] } }), 'membres');
-    }
-
-    const settings = (await ok(await api.get('/api/admin/settings'), 'réglages')) as { teacherVoiceHomeEnabled?: boolean };
-    await ok(await api.put('/api/admin/settings', { headers, data: { teacherVoiceHomeEnabled: true } }), 'réglage de l’accueil vocal');
-
-    return {
-      origin,
-      created,
-      settingBefore: settings.teacherVoiceHomeEnabled ?? false,
-    };
-  } finally {
-    await context.close();
-  }
-}
-
-/** Remet l'accueil des enseignants et les catégories comme avant : les autres scénarios ne doivent rien voir. */
-async function restore(browser: Browser, testInfo: TestInfo, state: Setup): Promise<void> {
-  const context = await newContext(browser, testInfo, { width: 1280, height: 800 });
-  try {
-    const page = await context.newPage();
-    await login(page, 'superadmin');
-    const headers = { Origin: state.origin };
-    await context.request.put('/api/admin/settings', { headers, data: { teacherVoiceHomeEnabled: state.settingBefore } });
-    for (const category of state.created) {
-      await context.request.patch(`/api/admin/categories/${category.id}`, { headers, data: { homeButton: null, active: false } });
-    }
-  } finally {
-    await context.close();
-  }
-}
-
-async function openAs(browser: Browser, testInfo: TestInfo, account: AccountName, viewport: { width: number; height: number }): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await newContext(browser, testInfo, viewport);
-  const page = await context.newPage();
-  if (testInfo.project.name === 'iPhone 13') await installFakeMediaRecorder(page);
-  await login(page, account);
-  return { context, page };
-}
 
 test.describe('022 — accueil vocal de l’enseignante', () => {
   test.beforeAll(async ({ browser }, testInfo) => {
@@ -196,19 +50,22 @@ test.describe('022 — accueil vocal de l’enseignante', () => {
           expect(await page.evaluate(() => window.innerWidth)).toBe(viewport.width);
           await checkScreen(page, 'accueil vocal');
 
-          // 2. Enregistrement de 3 s, puis envoi.
+          // 2. Page de la catégorie (023) : premier appui enregistre, second appui envoie à toute la catégorie.
           await page.getByRole('button', { name: 'Surveillance', exact: true }).click();
           await expect(page).toHaveURL(/\/vocal\/surveillance$/);
-          await expect(page.getByRole('heading', { level: 1 })).toHaveText('Message vocal pour Surveillance');
-          await expect(page.getByText(/^Enregistrement… /)).toBeVisible();
+          await expect(page.getByTestId('voice-target')).toHaveText('Envoyer à : Tous les groupes');
+          const voiceButton = page.getByTestId('voice-message-button');
+          await voiceButton.click();
+          await expect(voiceButton).toContainText('Enregistrement… touchez pour envoyer');
           await page.waitForTimeout(3000);
           await checkScreen(page, 'enregistrement');
-          await expect(page.getByRole('button', { name: 'Annuler' })).toBeVisible();
-          await page.getByRole('button', { name: 'Envoyer', exact: true }).click();
+          const created = page.waitForResponse((r) => r.url().endsWith('/api/requests') && r.request().method() === 'POST');
+          await voiceButton.click();
+          const requestPath = `/demandes/${((await (await created).json()) as { id: string }).id}`;
+          await expect(voiceButton).toHaveText('Message envoyé ✓');
 
           // 3. « Ma demande », en attente.
-          await expect(page).toHaveURL(/\/demandes\/[0-9a-f-]{36}$/);
-          const requestPath = new URL(page.url()).pathname;
+          await page.goto(requestPath);
           await expect(page.getByRole('heading', { level: 1, name: 'Ma demande' })).toBeVisible();
           const status = page.getByRole('region', { name: 'État de la demande' });
           await expect(status).toContainText('En attente');
@@ -231,6 +88,11 @@ test.describe('022 — accueil vocal de l’enseignante', () => {
           await expect(status).toContainText('Prise en charge', { timeout: 5000 });
           await expect(page.getByText(/s’occupe de votre demande\.$/)).toBeVisible();
           await checkScreen(page, 'Ma demande (prise en charge)');
+
+          // 5 bis. La discussion reste ouverte (023, D7) : l'enseignante répond, le membre le voit sans recharger.
+          await page.getByLabel('Votre message').fill('Merci, salle 12.');
+          await page.getByRole('button', { name: 'Envoyer le message' }).click();
+          await expect(first.page.getByText('Merci, salle 12.')).toBeVisible();
 
           // 6. Deuxième membre : la demande n'est plus à lui, il voit qui l'a prise.
           const second = await openAs(browser, testInfo, 'surveillant2', viewport);

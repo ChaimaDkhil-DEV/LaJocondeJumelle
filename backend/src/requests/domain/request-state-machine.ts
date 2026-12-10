@@ -61,6 +61,11 @@ export interface RulesSnapshot {
   photoRequired: boolean;
   /** Diffusion à tous les membres de la catégorie (022) ; clé absente des anciennes demandes = faux. */
   broadcast?: boolean;
+  /**
+   * Message adressé à un groupe ou à une personne (023, D3) : comptes visés, figés à l'envoi. Clé absente : toute la
+   * catégorie. Restreint les membres, ne les élargit jamais.
+   */
+  audience?: string[];
 }
 
 export interface MachineRequest {
@@ -174,6 +179,9 @@ const closingActors = (req: MachineRequest): readonly Actor[] => {
 
 const REASSIGNABLE: readonly RequestStatus[] = ['SENT', 'ACCEPTED', 'IN_PROGRESS', 'TO_CORRECT'];
 
+/** Demande diffusée prise en charge ; « En cours » : anciennes demandes seulement. */
+const BROADCAST_CLOSABLE: readonly RequestStatus[] = ['ACCEPTED', 'IN_PROGRESS'];
+
 const TRANSITIONS: readonly Transition[] = [
   {
     id: 'T1',
@@ -217,8 +225,8 @@ const TRANSITIONS: readonly Transition[] = [
   { id: 'T5', from: 'PENDING_ADMIN_VALIDATION', action: 'CANCEL', to: 'CANCELLED', actors: only('REQUESTER') },
   { id: 'T6', from: 'SENT', action: 'ACCEPT', to: 'ACCEPTED', actors: only('ASSIGNEE') },
   {
-    // Diffusion (022, R18) : la prise accepte puis clôt la demande dans la même écriture (étape SYSTEM ajoutée par
-    // applyAction, comme T12) ; la règle de clôture de la catégorie ne s'applique pas.
+    // Diffusion : la première réponse prend la demande en charge sans la clore (023, D7, remplace R18) ; la discussion
+    // continue entre le demandeur et le preneur.
     id: 'T19',
     from: 'SENT',
     action: 'TAKE',
@@ -230,7 +238,25 @@ const TRANSITIONS: readonly Transition[] = [
   },
   { id: 'T7', from: 'SENT', action: 'DECLINE', to: 'REJECTED', actors: only('ASSIGNEE'), guards: [requiresReason] },
   { id: 'T8', from: 'SENT', action: 'CANCEL', to: 'CANCELLED', actors: only('REQUESTER') },
-  { id: 'T9', from: 'ACCEPTED', action: 'START', to: 'IN_PROGRESS', actors: only('ASSIGNEE') },
+  {
+    id: 'T9',
+    from: 'ACCEPTED',
+    action: 'START',
+    to: 'IN_PROGRESS',
+    actors: only('ASSIGNEE'),
+    when: (req) => !req.rules.broadcast,
+  },
+  // Diffusion (023, D7) : le demandeur ou le preneur met fin à la discussion ; jamais le système.
+  ...BROADCAST_CLOSABLE.map(
+    (from): Transition => ({
+      id: `T20-${from}`,
+      from,
+      action: 'CLOSE',
+      to: 'CLOSED',
+      actors: only('REQUESTER', 'ASSIGNEE'),
+      when: (req) => Boolean(req.rules.broadcast),
+    }),
+  ),
   { id: 'T10', from: 'IN_PROGRESS', action: 'COMPLETE', to: 'DONE', actors: only('ASSIGNEE'), guards: [requiresProofPhoto] },
   {
     id: 'T13',
@@ -312,11 +338,6 @@ export function applyAction(req: MachineRequest, action: RequestAction, ctx: Act
     } else {
       autoCloseAt = null;
     }
-  } else if (action === 'TAKE') {
-    // Prise d'une demande diffusée (022, R18) : close aussitôt, quelle que soit la règle de clôture de la catégorie.
-    steps.push({ from: 'ACCEPTED', to: 'CLOSED', action: 'CLOSE', actor: 'SYSTEM' });
-    to = 'CLOSED';
-    autoCloseAt = null;
   } else if (to !== 'DONE') {
     // Quitter « Terminée » (correction, clôture) annule toute clôture automatique programmée.
     autoCloseAt = null;

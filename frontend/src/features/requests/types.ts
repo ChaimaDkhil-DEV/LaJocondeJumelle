@@ -61,6 +61,8 @@ export type BroadcastView = 'FULL' | 'SUMMARY';
 
 export interface RequestDetail extends RequestSummary {
   broadcastView?: BroadcastView;
+  /** Demande vocale dont le preneur a un compte désactivé (023, D7) : personne ne répondra plus. */
+  assigneeUnavailable?: boolean;
   description: string | null;
   voice: { fileId: string; durationSeconds: number } | null;
   rulesSnapshot: {

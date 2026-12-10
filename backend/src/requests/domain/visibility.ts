@@ -12,6 +12,14 @@ export const NOT_BROADCAST: Prisma.RequestWhereInput = {
   OR: [{ rulesSnapshot: { path: ['broadcast'], equals: Prisma.AnyNull } }, { NOT: BROADCAST }],
 };
 
+/**
+ * Message adressé à toute la catégorie (clé `audience` absente : chemin JSON NULL) ou qui vise ce compte (023, D3).
+ * Même règle que isBroadcastMember.
+ */
+const addressedTo = (userId: string): Prisma.RequestWhereInput => ({
+  OR: [{ rulesSnapshot: { path: ['audience'], equals: Prisma.AnyNull } }, { rulesSnapshot: { path: ['audience'], array_contains: [userId] } }],
+});
+
 /** Modes où l'administration consulte sans agir (isObserver : tout sauf VIA_ADMIN). */
 const OBSERVED_MODES: RoutingMode[] = ['DIRECT', 'PEER', 'BROADCAST'];
 
@@ -19,7 +27,7 @@ const OBSERVED_MODES: RoutingMode[] = ['DIRECT', 'PEER', 'BROADCAST'];
  * Équivalent SQL (filtre Prisma) de canReadRequest, pour les listes, la recherche et les compteurs :
  * - brouillons : auteur uniquement ;
  * - autres statuts : demandeur, employé affecté actuel, admins de la catégorie ;
- * - demandes diffusées (022) : aussi les membres de la catégorie ;
+ * - demandes diffusées (022) : aussi les membres de la catégorie, ou les seuls comptes visés (023) ;
  * - super administrateur : toutes les demandes hors brouillons des autres.
  * Un compte désactivé ne voit rien. Les couvertures de classe (kind = COVERAGE) sont exclues :
  * elles ont leurs propres écrans et leur propre politique (coverage/).
@@ -45,7 +53,7 @@ export function visibleRequestsWhere(user: Pick<PolicyUser, 'id' | 'role' | 'act
           // Diffusée = instantané des règles (chemin JSON), comme canReadRequest ; le détail distingue
           // ensuite vue complète et résumé.
           {
-            ...BROADCAST,
+            AND: [BROADCAST, addressedTo(user.id)],
             category: { recipients: { some: { userId: user.id } } },
             requesterId: { not: user.id },
           },

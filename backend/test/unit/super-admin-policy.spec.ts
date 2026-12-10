@@ -28,6 +28,11 @@ describe('Notifications du super administrateur : règle', () => {
     }
   });
 
+  it('accepte un message vocal qui lui est adressé (023, D3), tant qu’il est à traiter', () => {
+    expect(may('VOICE_REQUEST_NEW', request({ assigneeId: null }))).toBe(true);
+    expect(may('VOICE_REQUEST_NEW', request({ assigneeId: null, status: 'CANCELLED' }))).toBe(false);
+  });
+
   it('accepte les messages seulement sur une demande urgente ou en retard', () => {
     expect(may('MESSAGE_NEW', request())).toBe(false);
     expect(may('MESSAGE_NEW', request({ priority: 'URGENT' }))).toBe(true);

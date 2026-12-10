@@ -2,11 +2,11 @@ import { Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { AppException } from '../common/errors';
 import { PrismaService } from '../common/prisma.service';
-import { voiceHomeButtonsOf } from '../common/voice-home';
+import { hasGroupsPage, voiceHomeButtonsOf } from '../common/voice-home';
 import { isCoverageAdmin } from '../coverage/domain/coverage-policy';
 import { canCreateInCategory } from '../requests/domain/access-policy';
 import { RequestPolicyLoader, toPolicyCategory } from '../requests/request-policy.loader';
-import type { CategoryOption, HomeButtonOption, RecipientOption } from './categories.controller';
+import type { CategoryOption, HomeButtonOption, HomeDirectory, RecipientOption } from './categories.controller';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -57,9 +57,37 @@ export class CategoriesService {
         const row = rows.find((r) => r.homeButton === button);
         if (!row) return { button, categoryId: null, available: false };
         const eligible = row.kind === 'WORK' && row.routingMode === 'BROADCAST' && canCreateInCategory(user, toPolicyCategory(row));
-        const available = eligible && (await this.policies.broadcastMemberIds(row.id, user.id)).length > 0;
+        // Super administrateur (023, D5) : il ouvre la page d'une catégorie encore vide pour préparer ses groupes.
+        const preparesGroups = user.role === 'SUPER_ADMIN' && hasGroupsPage(button);
+        const available = eligible && (preparesGroups || (await this.policies.broadcastMemberIds(row.id, user.id)).length > 0);
         return { button, categoryId: row.id, available };
       }),
     );
+  }
+
+  async homeDirectory(user: AuthenticatedUser, param: string): Promise<HomeDirectory> {
+    const button = (await voiceHomeButtonsOf(this.prisma, user)).find((b) => b === param) ?? null;
+    if (!hasGroupsPage(button)) throw new AppException('NOT_FOUND');
+    const [category] = await this.policies.categories({ homeButton: button, active: true, kind: 'WORK', routingMode: 'BROADCAST' });
+    if (!category || !canCreateInCategory(user, toPolicyCategory(category))) throw new AppException('NOT_FOUND');
+    const [profiles, groups] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: await this.policies.broadcastMemberIds(category.id, user.id) } },
+        select: { id: true, displayName: true, jobTitle: true },
+        orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.employeeGroup.findMany({
+        where: { homeButton: button, active: true },
+        select: { id: true, name: true, members: { select: { userId: true } } },
+        orderBy: [{ createdAt: 'asc' }, { name: 'asc' }],
+      }),
+    ]);
+    // Être dans un groupe ne fait entrer personne dans la catégorie : seuls ses destinataires comptent.
+    const listed = new Set(profiles.map((p) => p.id));
+    return {
+      categoryId: category.id,
+      groups: groups.map((g) => ({ id: g.id, name: g.name, memberIds: g.members.map((m) => m.userId).filter((id) => listed.has(id)) })),
+      profiles: profiles.map((p) => ({ ...p, jobTitle: p.jobTitle?.trim() || null })),
+    };
   }
 }

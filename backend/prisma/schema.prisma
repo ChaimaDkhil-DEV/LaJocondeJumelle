@@ -1018,14 +1018,18 @@ model Floor {
 /// Groupe d'employés. Un groupe à clé système (Enseignants, Surveillants) ne peut être ni
 /// supprimé ni désactivé (004, R7).
 model EmployeeGroup {
-  id        String          @id @default(uuid()) @db.Uuid
-  name      String          @unique @db.VarChar(60)
-  active    Boolean         @default(true)
-  systemKey GroupSystemKey? @unique
-  createdAt DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime        @updatedAt @db.Timestamptz(3)
+  id         String          @id @default(uuid()) @db.Uuid
+  name       String          @unique @db.VarChar(60)
+  active     Boolean         @default(true)
+  systemKey  GroupSystemKey? @unique
+  /// Catégorie de l'accueil vocal où le groupe est proposé (023, D1) ; null : aucune. Jamais TEACHING ni un groupe système.
+  homeButton HomeButton?
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime        @updatedAt @db.Timestamptz(3)
 
   members EmployeeGroupMember[]
+
+  @@index([homeButton])
 }
 
 model EmployeeGroupMember {

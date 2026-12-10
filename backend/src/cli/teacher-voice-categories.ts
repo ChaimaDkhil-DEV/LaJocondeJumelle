@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from '@prisma/client';
-import { DEFAULT_DEADLINES, PRIORITY_ORDER, TEACHER_VOICE_CATEGORIES } from '../categories/category-defaults';
+import { DEFAULT_DEADLINES, HOME_GROUPS, PRIORITY_ORDER, TEACHER_VOICE_CATEGORIES } from '../categories/category-defaults';
+import { GROUP_HOME_BUTTONS } from '../common/voice-home';
 import { assertNoEnvFileInProduction } from '../config/load-env-file';
 
 export { TEACHER_VOICE_CATEGORIES };
@@ -74,6 +75,47 @@ export async function ensureTeacherVoiceCategories(prisma: PrismaClient): Promis
   return { created, ...teaching };
 }
 
+export interface HomeGroupsResult {
+  created: string[];
+  /** Noms par défaut déjà pris par un autre groupe, laissé tel quel : à relier à la main si c'est le bon. */
+  taken: string[];
+}
+
+/**
+ * Groupes par défaut de l'accueil vocal (023, D1), vides : leurs membres se choisissent dans les comptes. Idempotent :
+ * une catégorie qui a déjà un groupe est laissée telle quelle (un groupe renommé n'est donc pas recréé).
+ */
+export async function ensureHomeGroups(prisma: PrismaClient): Promise<HomeGroupsResult> {
+  const result: HomeGroupsResult = { created: [], taken: [] };
+  for (const homeButton of GROUP_HOME_BUTTONS) {
+    // Une transaction par catégorie : interrompue, elle n'y laisse rien et la prochaine exécution la reprend en entier.
+    await prisma.$transaction(async (tx) => {
+      if ((await tx.employeeGroup.count({ where: { homeButton } })) > 0) return;
+      for (const name of HOME_GROUPS[homeButton]) {
+        if (await tx.employeeGroup.findFirst({ where: { name: { equals: name, mode: 'insensitive' } }, select: { id: true } })) {
+          result.taken.push(name);
+          continue;
+        }
+        await tx.employeeGroup.create({ data: { name, homeButton } });
+        result.created.push(name);
+      }
+    });
+  }
+  return result;
+}
+
+export function homeGroupsMessage({ created, taken }: HomeGroupsResult): string {
+  const lines = [
+    created.length > 0
+      ? `Groupes créés, sans membre : ${created.join(', ')}. Choisissez leurs membres dans les comptes ou dans Administration › Groupes.`
+      : 'Groupes de l’accueil vocal : rien à créer.',
+  ];
+  if (taken.length > 0) {
+    lines.push(`Noms déjà pris par un autre groupe, laissé tel quel : ${taken.join(', ')}. Reliez-le à sa catégorie dans Administration › Groupes.`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 /**
  * Message de la commande, fidèle à cette exécution : catégories créées, membres effectivement ajoutés à
  * « Enseignement » (zéro : à ajouter à la main), catégories créées sans membre.
@@ -98,13 +140,15 @@ export function creationMessage(result: TeacherVoiceCategoriesResult): string {
 
 /**
  * `node dist/cli/teacher-voice-categories.js` (ou `npm run -w backend categories:accueil-vocal`) : crée les quatre
- * catégories de l'accueil vocal qui manquent. DATABASE_URL requis ; rien n'est modifié si elles existent.
+ * catégories de l'accueil vocal qui manquent, puis leurs groupes par défaut (023). DATABASE_URL requis ; rien n'est
+ * modifié si elles existent.
  */
 async function main(): Promise<void> {
   assertNoEnvFileInProduction();
   const prisma = new PrismaClient();
   try {
     process.stdout.write(creationMessage(await ensureTeacherVoiceCategories(prisma)));
+    process.stdout.write(homeGroupsMessage(await ensureHomeGroups(prisma)));
   } finally {
     await prisma.$disconnect();
   }

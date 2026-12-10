@@ -6,9 +6,8 @@ import { AppException } from '../common/errors';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { SettingsService } from '../settings/settings.service';
 import { actorsFor, canReadRequest, isBroadcastMember } from './domain/access-policy';
-import { nextDeadlineState } from './domain/deadlines';
+import { NO_DEADLINE } from './domain/deadlines';
 import { applyAction } from './domain/request-state-machine';
 import { readRulesSnapshot, RequestPolicyLoader, toPolicyCategory, toPolicyRequest } from './request-policy.loader';
 import { RequestTransitionsService, updateFor } from './request-transitions.service';
@@ -23,8 +22,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 class TakeoverLost extends Error {}
 
 /**
- * Prise en charge d'une demande diffusée par la première réponse vocale (022, D2). La prise clôt la demande (R18) :
- * « Envoyée » → « Clôturée » (étapes TAKE puis CLOSE système), preneur, acceptation et clôture dans la même écriture.
+ * Prise en charge d'une demande diffusée par la première réponse vocale (022, D2). « Envoyée » → « Acceptée » :
+ * la discussion reste ouverte entre le demandeur et le preneur (023, D7, remplace R18).
  *
  * Une seule écriture conditionnelle décide du preneur : `UPDATE … WHERE id AND kind='WORK' AND status='SENT'
  * AND assigneeId IS NULL`. En READ COMMITTED, deux réponses simultanées visent la même ligne : la seconde
@@ -37,7 +36,6 @@ export class BroadcastTakeoverService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly policies: RequestPolicyLoader,
-    private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly realtime: RealtimeService,
@@ -84,21 +82,14 @@ export class BroadcastTakeoverService {
     const voice = await this.prisma.file.findUniqueOrThrow({ where: { id: dto.voiceFileId }, select: { durationSeconds: true } });
     await this.requests.checkBroadcastVoiceDuration(voice);
 
-    const deadline = nextDeadlineState(
-      { currentStage: request.currentStage, currentDueAt: request.currentDueAt, warnAt: request.warnAt, overdueStage: request.overdueStage },
-      result.steps,
-      readRulesSnapshot(request),
-      now,
-      await this.settings.get('deadlineWarnPercent'),
-    );
-
     let committed: { after: Request; messageId: string; pending: Awaited<ReturnType<RequestTransitionsService['recordTransition']>> };
     try {
       committed = await this.prisma.$transaction(async (tx) => {
-        // L'unique écriture qui décide (D2) : première instruction de la transaction. Elle clôt aussi la demande (R18).
+        // L'unique écriture qui décide (D2) : première instruction de la transaction.
         const { count } = await tx.request.updateMany({
           where: { id: request.id, kind: 'WORK', status: 'SENT', assigneeId: null },
-          data: { ...updateFor(result, now), ...deadline, version: { increment: 1 } },
+          // Plus aucun délai : la discussion reste ouverte sans jamais devenir « en retard » (023, D7).
+          data: { ...updateFor(result, now), ...NO_DEADLINE, version: { increment: 1 } },
         });
         if (count === 0) throw new TakeoverLost();
 
@@ -127,7 +118,7 @@ export class BroadcastTakeoverService {
     const { after, messageId, pending } = committed;
     await this.notifications.flushAfterCommit(pending);
     // Tous les membres voient la demande prise (« Prise en charge par … ») ; l'enseignante, son nouvel état.
-    const members = await this.policies.broadcastMemberIds(after.categoryId, after.requesterId);
+    const members = await this.policies.broadcastMemberIds(after.categoryId, after.requesterId, readRulesSnapshot(after).audience);
     this.realtime.emitRequestUpdated([after.requesterId, ...members], {
       requestId: after.id,
       status: after.status,

@@ -35,3 +35,10 @@ export const TEACHER_VOICE_CATEGORIES: ReadonlyArray<{ name: string; homeButton:
   { name: 'Femme de ménage', homeButton: 'CLEANING' },
   { name: 'Enseignement', homeButton: 'TEACHING' },
 ];
+
+/** Groupes par défaut des trois catégories de l'accueil vocal (023, D1), dans l'ordre des maquettes. */
+export const HOME_GROUPS: Record<Exclude<HomeButton, 'TEACHING'>, readonly string[]> = {
+  ADMINISTRATION: ['Direction', 'Secrétariat', 'Comptabilité', 'Vie scolaire'],
+  SURVEILLANCE: ['Cour et entrée', 'Premier étage', 'Deuxième étage', 'Salles d’examen'],
+  CLEANING: ['Salles de classe', 'Sanitaires', 'Bureaux', 'Espaces extérieurs'],
+};

@@ -92,7 +92,6 @@ describe('BroadcastTakeoverService — renvoi qui croise l’original', () => {
     const service = new BroadcastTakeoverService(
       prisma as never,
       policies as never,
-      { get: jest.fn() } as never,
       { flushAfterCommit: jest.fn() } as never,
       audit as never,
       { emitRequestUpdated: jest.fn(), emitToUsers: jest.fn() } as never,

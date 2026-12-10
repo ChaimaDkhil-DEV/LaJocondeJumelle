@@ -113,9 +113,9 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
       expect(messages).toHaveLength(1);
       expect(messages[0].authorId).toBe(ids[winner]);
       const row = await prisma.request.findUniqueOrThrow({ where: { id: requestId } });
-      // R18 : la prise clôt la demande, dans la même écriture.
-      expect(row.status).toBe('CLOSED');
-      expect(row.closedAt).not.toBeNull();
+      // 023, D7 : la prise laisse la discussion ouverte.
+      expect(row.status).toBe('ACCEPTED');
+      expect(row.closedAt).toBeNull();
       expect(row.assigneeId).toBe(ids[winner]);
       expect(loser.body.error.code).toBe('REQUEST_ALREADY_TAKEN');
       expect(loser.body.error.details.takenBy).toEqual({ id: ids[winner], displayName: names[winner] });
@@ -123,7 +123,7 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
     }
   }, 120_000);
 
-  it('201 : la demande est prise et close (R18), son vocal est dans le fil, la version avance d’un cran', async () => {
+  it('201 : la demande est prise et reste ouverte (023, D7), son vocal est dans le fil, la version avance d’un cran', async () => {
     const requestId = await freshRequest();
     const before = await prisma.request.findUniqueOrThrow({ where: { id: requestId } });
     const voiceFileId = await uploadVoice('surveillant');
@@ -131,17 +131,17 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
     const res = await replyAndTake('surveillant', requestId, { voiceFileId, clientId });
     expect(res.status).toBe(201);
     expect(res.body.id).toBe(requestId);
-    expect(res.body.status).toBe('CLOSED');
+    expect(res.body.status).toBe('ACCEPTED');
     expect(res.body.assignee?.id).toBe(ids.surveillant);
-    // Le preneur arrive sur une demande close : aucune action, fil en lecture seule.
-    expect(res.body.allowedActions).toEqual([]);
-    expect(res.body.canWriteInThread).toBe(false);
+    // Le preneur continue la discussion, ou y met fin.
+    expect(res.body.allowedActions).toEqual(['CLOSE']);
+    expect(res.body.canWriteInThread).toBe(true);
     const row = await prisma.request.findUniqueOrThrow({ where: { id: requestId } });
     expect(row.version).toBe(before.version + 1);
     expect(row.assignedAt).not.toBeNull();
-    // Une seule écriture : prise, acceptation et clôture au même instant ; ni « Terminée », ni échéance.
+    // Une seule écriture : prise et acceptation au même instant ; ni clôture, ni « Terminée », ni échéance.
     expect(row.acceptedAt).toEqual(row.assignedAt);
-    expect(row.closedAt).toEqual(row.assignedAt);
+    expect(row.closedAt).toBeNull();
     expect(row).toMatchObject({ doneAt: null, autoCloseAt: null, currentStage: null, currentDueAt: null, warnAt: null, overdueStage: null });
     const [message] = await voiceMessages(requestId);
     expect(message).toMatchObject({ authorId: ids.surveillant, clientId, voiceFileId });
@@ -154,14 +154,11 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
     expect(events.find((e) => e.type === 'STATUS_CHANGED' && (e.toValue as { status: string }).status === 'ACCEPTED')?.actorId).toBe(
       ids.surveillant,
     );
-    // Historique : « Envoyée → Acceptée » par le preneur, puis « Acceptée → Clôturée » par le système.
+    // Historique : « Envoyée → Acceptée » par le preneur, et rien d'autre.
     const statuses = events
       .filter((e) => e.type === 'STATUS_CHANGED')
       .map((e) => [(e.fromValue as { status: string }).status, (e.toValue as { status: string }).status, e.actorId]);
-    expect(statuses.slice(-2)).toEqual([
-      ['SENT', 'ACCEPTED', ids.surveillant],
-      ['ACCEPTED', 'CLOSED', null],
-    ]);
+    expect(statuses.at(-1)).toEqual(['SENT', 'ACCEPTED', ids.surveillant]);
   });
 
   it.each([
@@ -189,7 +186,7 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
       } finally {
         record.mockRestore();
       }
-      expect(seenInTx).toEqual({ status: 'CLOSED', assigneeId: ids.surveillant, voiceMessages: 1 });
+      expect(seenInTx).toEqual({ status: 'ACCEPTED', assigneeId: ids.surveillant, voiceMessages: 1 });
       expect(res.status).toBe(status);
       expect(res.body.error.code).toBe(code);
 
@@ -241,12 +238,12 @@ describe('Demande diffusée — répondre et prendre (D2)', () => {
 
       const notifications = await prisma.notification.findMany({ where: { requestId, type: 'VOICE_REQUEST_TAKEN' } });
       expect(notifications.map((n) => n.userId)).toEqual([ids.enseignante]);
-      // Pas de MESSAGE_NEW en plus : la notification de prise en charge suffit (D6). Pas de CLOSED non plus (R18).
+      // Pas de MESSAGE_NEW en plus : la notification de prise en charge suffit (D6).
       await expect(prisma.notification.count({ where: { requestId, type: 'MESSAGE_NEW' } })).resolves.toBe(0);
       await expect(prisma.notification.count({ where: { requestId, type: { in: ['CLOSED', 'STATUS_CHANGED'] } } })).resolves.toBe(0);
 
       const call = updated.mock.calls.find(([, payload]) => payload.requestId === requestId);
-      expect(call?.[1]).toMatchObject({ status: 'CLOSED' });
+      expect(call?.[1]).toMatchObject({ status: 'ACCEPTED' });
       expect(new Set(call?.[0])).toEqual(
         new Set([ids.enseignante, ids.surveillant, ids.surveillant2, ids.remplacant, ids.autre]),
       );

@@ -329,7 +329,7 @@ export class AdminCategoriesService {
       // aucune clôture par un administrateur — les admins qui ne sont pas membres ne peuvent pas agir sur ces demandes.
       if (values.assignmentMode !== 'MANUAL') throw invalid('assignmentMode', 'Une catégorie diffusée n’a pas d’affectation automatique : le premier membre qui répond prend la demande.');
       if (values.closureMode === 'MANAGER') {
-        throw invalid('closureMode', 'Une catégorie diffusée se clôture par le demandeur ou automatiquement, pas par un administrateur.');
+        throw invalid('closureMode', 'Une demande vocale se clôture par son expéditeur ou par la personne qui l’a prise en charge, pas par un administrateur.');
       }
     }
     if (values.routingMode !== 'VIA_ADMIN' && values.closureMode === 'MANAGER') {

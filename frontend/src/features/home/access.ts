@@ -11,10 +11,9 @@ export function hasTeacherHome(me: Me | undefined): boolean {
 }
 
 /**
- * Accueil vocal (022, D4 ; R20 du 2026-12-09 : le même accueil pour tous) : le serveur donne au compte au moins un
- * bouton (`voiceHomeButtons` : enseignants et surveillants, membres de la catégorie Administration) et le réglage
- * « teacherVoiceHomeEnabled » est allumé. Sans bouton (agent d'entretien, direction hors Administration, parent) :
- * l'accueil habituel du compte.
+ * Accueil vocal (022, D4 ; 023, D5 : tout le personnel) : le serveur donne au compte au moins un bouton
+ * (`voiceHomeButtons`) et le réglage « teacherVoiceHomeEnabled » est allumé. Sans bouton (parent) : l'accueil habituel
+ * du compte.
  */
 export function hasVoiceHome(me: Me | undefined, settings: Pick<ClientSettings, 'teacherVoiceHomeEnabled'>): boolean {
   return settings.teacherVoiceHomeEnabled && hasVoiceHomeButtons(me);

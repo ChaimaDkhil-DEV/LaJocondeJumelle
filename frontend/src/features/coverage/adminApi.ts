@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
+import type { HomeButton } from '../../api/types';
 import type { Availability, CoverageStatus, CoverageSummary, Named, Person, SchoolClass } from './types';
 
 /** Administration des couvertures (super administrateur). Préfixe « coverage » : rafraîchie en direct. */
@@ -28,6 +29,8 @@ export interface AdminGroup {
   active: boolean;
   /** Groupe utilisé par le module des affectations : ni désactivable ni supprimable. */
   systemKey: 'TEACHERS' | 'SUPERVISORS' | null;
+  /** Catégorie de l'accueil vocal où le groupe est proposé (023) ; absent des réponses en cache d'avant 023. */
+  homeButton?: HomeButton | null;
   members: Person[];
   memberCount: number;
   availableCount: number;
@@ -100,7 +103,7 @@ export function useAdminGroups() {
 export function useSaveGroup() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id?: string; name: string; active: boolean; memberIds: string[] }) =>
+    mutationFn: ({ id, ...body }: { id?: string; name: string; active: boolean; memberIds: string[]; homeButton?: HomeButton | null }) =>
       apiFetch<AdminGroup[]>(id ? `/api/admin/coverage/groups/${id}` : '/api/admin/coverage/groups', {
         method: id ? 'PATCH' : 'POST',
         body,

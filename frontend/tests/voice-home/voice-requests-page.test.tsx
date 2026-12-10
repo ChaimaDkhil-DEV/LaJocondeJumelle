@@ -187,6 +187,34 @@ describe('Page « Demandes vocales »', () => {
     expect(within(card).getByRole('link', { name: /Ouvrir/ }).getAttribute('href')).toBe('/demandes/a3');
   });
 
+  it('ma propre demande (023, D7) : « Ouvrir », en attente comme prise en charge, jamais « Écouter et répondre »', async () => {
+    const mine = { requester: { id: 'u-me', displayName: 'M. Dubois' } };
+    renderPage(() => [{ ...SENT_NEW, ...mine }, { ...TAKEN_BY_OTHER, status: 'ACCEPTED', ...mine }]);
+    await screen.findAllByRole('article');
+    for (const [card, id] of [[cards()[0]!, 'a0'], [cards()[1]!, 'a1']] as const) {
+      expect(within(card).getByRole('link', { name: 'Ouvrir' }).getAttribute('href')).toBe(`/demandes/${id}`);
+      expect(within(card).queryByText('Aucune action de votre part.')).toBeNull();
+    }
+    expect(screen.queryByRole('link', { name: /Écouter/ })).toBeNull();
+  });
+
+  it('discussion close : la carte le dit', async () => {
+    renderPage(() => [TAKEN_BY_OTHER, { ...TAKEN_BY_ME, status: 'ACCEPTED' }]);
+    await screen.findAllByRole('article');
+    expect(within(cards()[0]!).getByText('Discussion clôturée')).toBeTruthy();
+    expect(within(cards()[1]!).queryByText('Discussion clôturée')).toBeNull();
+  });
+
+  it('super administrateur (023, D8) : « Écouter » sur toutes les demandes, prises ou non', async () => {
+    renderPage(() => [SENT_NEW, TAKEN_BY_OTHER], { ...MEMBER, role: 'SUPER_ADMIN', voiceRequestMember: false });
+    await screen.findAllByRole('article');
+    for (const [card, id] of [[cards()[0]!, 'a0'], [cards()[1]!, 'a1']] as const) {
+      expect(within(card).getByRole('link', { name: 'Écouter' }).getAttribute('href')).toBe(`/demandes/${id}`);
+      expect(within(card).queryByText('Aucune action de votre part.')).toBeNull();
+    }
+    expect(screen.queryByRole('link', { name: /Écouter et répondre/ })).toBeNull();
+  });
+
   it('une demande annulée avec preneur porte son statut, pas « Prise en charge »', async () => {
     renderPage(() => [{ ...TAKEN_BY_OTHER, status: 'CANCELLED' }]);
     const card = (await screen.findAllByRole('article'))[0]!;
@@ -239,6 +267,10 @@ describe('Menu « Demandes vocales »', () => {
   it('présent pour un membre d’une catégorie diffusée, vers /demandes/vocales', () => {
     expect(labels(MEMBER)).toContain('Demandes vocales');
     expect(navItemsFor(MEMBER).find((i) => i.label === 'Demandes vocales')?.to).toBe('/demandes/vocales');
+  });
+
+  it('présent pour le super administrateur, même hors des catégories (023, D8)', () => {
+    expect(labels({ ...MEMBER, role: 'SUPER_ADMIN', voiceRequestMember: false })).toContain('Demandes vocales');
   });
 
   it.each([

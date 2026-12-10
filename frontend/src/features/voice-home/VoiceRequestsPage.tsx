@@ -25,11 +25,13 @@ export function sortVoiceRequests(items: readonly RequestSummary[]): RequestSumm
 
 const linkSx = { minHeight: 44, justifySelf: 'start', borderRadius: '14px', textTransform: 'none', fontWeight: font.semibold } as const;
 
-function RequestCard({ request, meId }: { request: RequestSummary; meId: string | undefined }) {
+function RequestCard({ request, meId, listensToAll }: { request: RequestSummary; meId: string | undefined; listensToAll: boolean }) {
   const agent = request.assignee;
   const taken = agent !== null && isTaken(request);
   const mine = taken && agent.id === meId;
   const open = request.status === 'SENT' && agent === null;
+  const sentByMe = request.requester.id === meId;
+  const canOpen = mine || sentByMe;
   return (
     <Box
       component="article"
@@ -52,17 +54,27 @@ function RequestCard({ request, meId }: { request: RequestSummary; meId: string 
       ) : (
         <StatusChip tone="neutral">{open ? t('En attente') : STATUS_LABELS[request.status]}</StatusChip>
       )}
-      {open && (
+      {taken && request.status === 'CLOSED' && (
+        <Typography component="p" sx={{ fontSize: fontSize.md, color: 'text.secondary' }}>
+          {t('Discussion clôturée')}
+        </Typography>
+      )}
+      {listensToAll && !canOpen && (
+        <Button component={RouterLink} to={`/demandes/${request.id}`} variant={open ? 'contained' : 'outlined'} sx={linkSx}>
+          {t('Écouter')}
+        </Button>
+      )}
+      {open && !listensToAll && !canOpen && (
         <Button component={RouterLink} to={`/demandes/${request.id}`} variant="contained" sx={linkSx}>
           {t('Écouter et répondre')}
         </Button>
       )}
-      {mine && (
+      {canOpen && (
         <Button component={RouterLink} to={`/demandes/${request.id}`} variant="outlined" sx={linkSx}>
           {t('Ouvrir')}
         </Button>
       )}
-      {!open && !mine && (
+      {!open && !canOpen && !listensToAll && (
         <Typography component="p" sx={{ fontSize: fontSize.md, color: 'text.secondary' }}>
           {t('Aucune action de votre part.')}
         </Typography>
@@ -73,7 +85,8 @@ function RequestCard({ request, meId }: { request: RequestSummary; meId: string 
 
 /**
  * « Demandes vocales » (022, D7 écran 6) : les messages vocaux adressés aux catégories diffusées de l'utilisateur.
- * Une demande prise par un collègue n'est plus qu'un résumé (D5), sans vocal ni action. La liste est relue à chaque
+ * Une demande prise par un collègue n'est plus qu'un résumé (D5), sans vocal ni action, sauf pour le super administrateur
+ * qui les écoute toutes (023, D8). La liste est relue à chaque
  * événement temps réel `request:updated` (SocketProvider invalide ['requests', 'list']).
  */
 export function VoiceRequestsPage() {
@@ -94,7 +107,7 @@ export function VoiceRequestsPage() {
         </Typography>
       )}
       {items.map((request) => (
-        <RequestCard key={request.id} request={request} meId={me.data?.id} />
+        <RequestCard key={request.id} request={request} meId={me.data?.id} listensToAll={me.data?.role === 'SUPER_ADMIN'} />
       ))}
       {list.hasNextPage && (
         <Button variant="outlined" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage} sx={{ minHeight: 44 }}>

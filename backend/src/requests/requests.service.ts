@@ -6,7 +6,7 @@ import { readAssistToken, type AssistTokenPayload } from '../common/assist-token
 import { AppException } from '../common/errors';
 import { buildPage, decodeCursor, parseLimit, type Page } from '../common/pagination';
 import { PrismaService } from '../common/prisma.service';
-import { voiceHomeButtonsOf } from '../common/voice-home';
+import { hasGroupsPage, voiceHomeButtonsOf } from '../common/voice-home';
 import type { AppConfig } from '../config/config';
 import { APP_CONFIG } from '../config/config.module';
 import { FileStorageService } from '../files/file-storage.service';
@@ -103,31 +103,42 @@ export class RequestsService {
     if (dto.asDraft && !(await this.settings.get('draftsEnabled'))) {
       throw fieldError('asDraft', 'Les brouillons sont désactivés.');
     }
+    // Accueil vocal (023, D3) : message adressé à un groupe ou à une personne, dans les trois catégories qui ont des groupes.
+    const targetable = broadcast && hasGroupsPage(category.homeButton);
+    if (dto.groupId && (!targetable || dto.recipientId)) throw fieldError('groupId', 'Choisissez un groupe ou une personne de cette catégorie.');
     // En circuit B, le demandeur ne choisit pas l'agent : la demande va aux admins de la catégorie. Une demande
-    // diffusée va à tous les membres : aucun destinataire à choisir (022, D1).
-    if ((category.circuit === 'B_ADMIN_VALIDATION' || broadcast) && dto.recipientId) {
+    // diffusée sans groupes va à tous les membres : aucun destinataire à choisir (022, D1).
+    if ((category.circuit === 'B_ADMIN_VALIDATION' || (broadcast && !targetable)) && dto.recipientId) {
       throw new AppException('RECIPIENT_NOT_ALLOWED');
     }
     // Le titre n'est facultatif que pour une demande diffusée, où il est toujours généré (visible dans les résumés).
     if (!broadcast && !dto.title) throw fieldError('title', 'Le titre est obligatoire.');
-    const title = broadcast ? `Message vocal — ${category.name}`.slice(0, 120) : (dto.title as string);
+    const target = broadcast ? await this.broadcastTarget(category, dto) : null;
+    const title = broadcast
+      ? `Message vocal — ${category.name}${target ? ` · ${target.name}` : ''}`.slice(0, 120)
+      : (dto.title as string);
     const priority = broadcast ? 'NORMAL' : dto.priority;
     // Une demande diffusée n'est qu'un vocal (D1) : une description envoyée par l'API n'est pas conservée.
     const description = broadcast ? null : (dto.description ?? null);
-    const recipientId = await this.routedRecipient(user, category, dto.recipientId);
+    // Diffusée : personne n'est affecté à l'envoi, même si une seule personne est visée ; elle prend la demande en répondant.
+    const recipientId = broadcast ? null : await this.routedRecipient(user, category, dto.recipientId);
 
     const voice = dto.voiceFileId ? await this.ownProvisionalVoice(user, dto.voiceFileId) : null;
     let members: string[] = [];
     if (broadcast) {
       if (!voice) throw fieldError('voiceFileId', 'Enregistrez un message vocal.');
       await this.checkBroadcastVoiceDuration(voice);
-      members = await this.policies.broadcastMemberIds(category.id, user.id);
-      if (members.length === 0) throw new AppException('NO_CATEGORY_MEMBERS');
+      members = await this.policies.broadcastMemberIds(category.id, user.id, target?.userIds);
+      if (members.length === 0) throw new AppException(dto.recipientId ? 'RECIPIENT_NOT_ALLOWED' : 'NO_CATEGORY_MEMBERS');
     }
     const recipientAllowed = await this.recipientAllowed(category, recipientId, user.id);
     if (dto.asDraft && recipientId && !recipientAllowed) throw new AppException('RECIPIENT_NOT_ALLOWED');
 
-    const rules = await this.policies.rulesSnapshot(category, priority);
+    const rules: RequestRulesSnapshot = {
+      ...(await this.policies.rulesSnapshot(category, priority)),
+      // Figés à l'envoi : un membre ajouté ensuite au groupe n'entend pas les anciens messages.
+      ...(target ? { audience: members } : {}),
+    };
     const now = new Date();
     let transition: TransitionResult | null = null;
     if (!dto.asDraft) {
@@ -628,6 +639,25 @@ export class RequestsService {
       take: 2,
     });
     return service.length === 1 ? service[0].id : null;
+  }
+
+  /** Groupe ou personne visés par un message de l'accueil vocal (023, D3) ; null : toute la catégorie. */
+  private async broadcastTarget(
+    category: CategoryWithMembers,
+    dto: Pick<CreateRequestDto, 'groupId' | 'recipientId'>,
+  ): Promise<{ name: string; userIds: string[] } | null> {
+    if (dto.groupId) {
+      const group = await this.prisma.employeeGroup.findFirst({
+        where: { id: dto.groupId, active: true, homeButton: category.homeButton },
+        select: { name: true, members: { select: { userId: true } } },
+      });
+      if (!group) throw fieldError('groupId', 'Ce groupe n’existe plus dans cette catégorie.');
+      return { name: group.name, userIds: group.members.map((m) => m.userId) };
+    }
+    if (!dto.recipientId) return null;
+    const person = await this.prisma.user.findUnique({ where: { id: dto.recipientId }, select: { displayName: true } });
+    if (!person) throw new AppException('RECIPIENT_NOT_ALLOWED');
+    return { name: person.displayName, userIds: [dto.recipientId] };
   }
 
   private async recipientAllowed(category: CategoryWithMembers, recipientId: string | null | undefined, requesterId: string) {

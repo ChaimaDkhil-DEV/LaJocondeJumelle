@@ -31,6 +31,14 @@ export interface HomeButtonOption {
   available: boolean;
 }
 
+/** Page « Groupes et profils » d'une catégorie de l'accueil vocal (023, D2) : jamais l'appelant, ni un parent. */
+export interface HomeDirectory {
+  categoryId: string;
+  /** Groupes actifs, dans l'ordre de création ; membres limités aux profils ci-dessous. */
+  groups: Array<{ id: string; name: string; memberIds: string[] }>;
+  profiles: Array<{ id: string; displayName: string; jobTitle: string | null }>;
+}
+
 @Controller('categories')
 export class CategoriesController {
   constructor(private readonly categories: CategoriesService) {}
@@ -45,6 +53,12 @@ export class CategoriesController {
   @Get('home-buttons')
   homeButtons(@CurrentUser() user: AuthenticatedUser): Promise<HomeButtonOption[]> {
     return this.categories.homeButtons(user);
+  }
+
+  /** Groupes et profils d'une catégorie de l'accueil vocal (023, D2) ; 404 hors des boutons de l'appelant. */
+  @Get('home-buttons/:button/directory')
+  homeDirectory(@CurrentUser() user: AuthenticatedUser, @Param('button') button: string): Promise<HomeDirectory> {
+    return this.categories.homeDirectory(user, button);
   }
 
   /** Destinataires possibles (circuit A) ; vide en circuit B (le demandeur ne choisit pas l'agent). */

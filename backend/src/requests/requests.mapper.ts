@@ -8,7 +8,7 @@ import { readRulesSnapshot, toPolicyRequest } from './request-policy.loader';
 export const REQUEST_INCLUDE = {
   category: { select: { id: true, name: true } },
   requester: { select: { id: true, displayName: true } },
-  assignee: { select: { id: true, displayName: true } },
+  assignee: { select: { id: true, displayName: true, active: true } },
   adminOwner: { select: { id: true, displayName: true, jobTitle: true } },
   // Proposition de transfert en attente (018) : une au plus par demande (index unique partiel).
   transfers: { where: { status: 'PENDING' }, select: { id: true } },
@@ -31,7 +31,7 @@ export function toRequestSummary(request: RequestWithRelations, unreadCount: num
     priority: request.priority,
     status: request.status,
     requester: request.requester,
-    assignee: request.assignee,
+    assignee: request.assignee && { id: request.assignee.id, displayName: request.assignee.displayName },
     /** Responsable administratif (018) : null = demande libre. Distinct de l'employé affecté. */
     adminOwner: request.adminOwner,
     adminOwnedAt: request.adminOwnedAt,
@@ -68,6 +68,8 @@ export function toRequestDetail(
   return {
     ...toRequestSummary(request, summary ? 0 : unreadCount),
     ...(view ? { broadcastView: view } : {}),
+    // Preneur dont le compte a été désactivé (023, D7) : personne ne répondra plus dans cette discussion.
+    ...(view && request.assignee?.active === false ? { assigneeUnavailable: true } : {}),
     description: summary ? null : request.description,
     voice:
       request.voiceFile && !summary
