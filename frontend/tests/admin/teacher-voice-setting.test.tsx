@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminRoutes } from '../../src/features/admin/adminRoutes';
 
 /**
- * 022 (D4) : réglage « Accueil vocal des enseignants » sur la page « Réglages » du super administrateur.
- * Désactivé par défaut ; envoyé seulement quand il change ; absent si le serveur ne le connaît pas.
+ * 022 (D4) : réglage « Accueil vocal du personnel » (023, D5 : tout le personnel) sur la page « Réglages » du super administrateur.
+ * Activé par défaut côté serveur (R19) ; envoyé seulement quand il change ; absent si le serveur ne le connaît pas.
  */
 
 function json(status: number, body?: unknown): Response {
@@ -68,15 +68,16 @@ function setup(settings: Record<string, unknown>, putResponse?: Response) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-const LABEL = 'Accueil vocal des enseignants';
+const LABEL = 'Accueil vocal du personnel';
 const SAVE = 'Enregistrer les réglages';
 
-describe('Réglages — accueil vocal des enseignants (022)', () => {
+describe('Réglages — accueil vocal du personnel (022, 023)', () => {
   it('reflète la valeur du serveur et envoie le changement, seul', async () => {
     const user = userEvent.setup();
     const { puts } = setup({ ...SETTINGS, teacherVoiceHomeEnabled: false });
     const box = await screen.findByRole('checkbox', { name: LABEL }, { timeout: 4000 });
     expect(box).not.toBeChecked();
+    expect(screen.getByText(/pour tout le personnel, jamais pour les parents/)).toBeVisible();
     await user.click(box);
     expect(box).toBeChecked();
     await user.click(screen.getByRole('button', { name: SAVE }));

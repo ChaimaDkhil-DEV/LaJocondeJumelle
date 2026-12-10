@@ -106,7 +106,7 @@ export interface AdminSettings {
   allowedPhotoTypes: string[];
   allowedDocumentTypes: string[];
   draftsEnabled: boolean;
-  /** Accueil vocal des enseignants (022, D4) ; absent d'un serveur qui ne le connaît pas. */
+  /** Accueil vocal du personnel (022, D4 ; 023, D5) ; absent d'un serveur qui ne le connaît pas. */
   teacherVoiceHomeEnabled?: boolean;
   deadlineWarnPercent: number;
   sessionIdleMinutes: number;
