@@ -291,6 +291,27 @@ describe('Comptes', () => {
     );
   });
 
+  it('groupe de l’accueil vocal sans sa catégorie (023, D4) : prévient, puis ajoute la catégorie en un appui', async () => {
+    const administration = { ...CATEGORY, id: 'c-adm', name: 'Administration', routingMode: 'BROADCAST', homeButton: 'ADMINISTRATION' };
+    const secretariat = { id: 'g-sec', name: 'Secrétariat', active: true, systemKey: null, homeButton: 'ADMINISTRATION', members: [], memberCount: 0, availableCount: 0 };
+    const { calls } = setup('/admin/comptes', (url, method) => {
+      if (url === '/api/admin/categories' && method === 'GET') return json(200, [CATEGORY, administration]);
+      if (url === '/api/admin/coverage/groups' && method === 'GET') return json(200, [...GROUPS, secretariat]);
+      return url === '/api/admin/users/e2' && method === 'PATCH' ? json(200, USERS[3]) : undefined;
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier le compte de Technicien' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier : Technicien' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Groupes' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Secrétariat' }));
+    expect(within(dialog).getByText(/n’apparaîtra pas dans le groupe « Secrétariat »/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ajouter la catégorie Administration' }));
+    expect(within(dialog).queryByText(/n’apparaîtra pas dans le groupe/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toMatchObject({ body: { groupIds: ['g-sec'], recipientCategoryIds: ['c-adm'] } }),
+    );
+  });
+
   it('signale les employés destinataires d’aucune catégorie et permet de les rattacher', async () => {
     const { calls } = setup('/admin/comptes', (url, method) =>
       url === '/api/admin/users/e2' && method === 'PATCH' ? json(200, { ...USERS[3], recipientCategories: [{ id: 'c1', name: 'Photocopies' }] }) : undefined,
@@ -410,6 +431,44 @@ describe('Catégories', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')).toBeDefined());
     const sent = calls.find((c) => c.method === 'PUT')!.body as { rules: Array<Record<string, unknown>> };
     expect(sent.rules.find((r) => r.priority === 'URGENT')).toEqual({ priority: 'URGENT', validationMinutes: null, takeoverMinutes: 5, completionMinutes: null });
+  });
+});
+
+describe('Groupes — catégorie de l’accueil vocal (023, D4)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const GROUP = { id: 'g-sec', name: 'Secrétariat', active: true, systemKey: null, homeButton: 'ADMINISTRATION', members: [], memberCount: 0, availableCount: 0 };
+  const withGroups: Handler = (url, method) => {
+    if (url === '/api/admin/coverage/groups' && method === 'GET') return json(200, [...GROUPS, GROUP]);
+    return url.startsWith('/api/admin/coverage/groups') ? json(200, [...GROUPS, GROUP]) : undefined;
+  };
+
+  it('la liste montre la catégorie ; un nouveau groupe envoie la catégorie choisie', async () => {
+    const { calls } = setup('/admin/groupes', withGroups);
+    const item = (await screen.findByText('Secrétariat')).closest('li')!;
+    expect(within(item).getByText('Accueil vocal : Administration')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Nouveau groupe' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau groupe d’employés' });
+    await userEvent.type(within(dialog).getByLabelText(/Nom du groupe/), 'Cantine');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Catégorie de l’accueil vocal' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Aucune', 'Administration', 'Surveillance', 'Femme de ménage']);
+    await userEvent.click(screen.getByRole('option', { name: 'Surveillance' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le groupe' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ body: { name: 'Cantine', homeButton: 'SURVEILLANCE' } }));
+  });
+
+  it('« Aucune » retire la catégorie ; un groupe système n’a pas le champ', async () => {
+    const { calls } = setup('/admin/groupes', withGroups);
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier le groupe Secrétariat' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Modifier : Secrétariat' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Catégorie de l’accueil vocal' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Aucune' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le groupe' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')).toMatchObject({ body: { homeButton: null } }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Modifier le groupe Surveillants' }));
+    dialog = await screen.findByRole('dialog', { name: 'Modifier : Surveillants' });
+    expect(within(dialog).queryByRole('combobox', { name: 'Catégorie de l’accueil vocal' })).not.toBeInTheDocument();
   });
 });
 

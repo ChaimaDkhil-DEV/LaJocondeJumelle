@@ -1101,24 +1101,25 @@ A teacher on a phone records a voice message for a team (Administration, Surveil
 member of that team is notified; the first member who replies by voice takes the request; the others see who took
 it. Since R20 (2026-12-09) supervisors get the same home, and the members of the Administration category get an
 « Enseignement » button that reaches every teacher the same way. Design documents: `specs/022-accueil-enseignant-vocal/`
-(contract: `contracts/rest-api.md`).
+(contract: `contracts/rest-api.md`). Section 19 (feature 023) extends it to all staff and to groups and persons.
 
 ### Routing mode `BROADCAST`
 
 - New value of `Category.routingMode` (next to `DIRECT`, `VIA_ADMIN`, `PEER`). A broadcast category is always circuit A,
   manual assignment, never closed by an administrator (`closureMode` is not `MANAGER`), no final validation. Its
-  `closureMode` and `autoCloseAfterMinutes` are otherwise ignored: the takeover closes the request (R18, below). Its
+  `closureMode` and `autoCloseAfterMinutes` are otherwise ignored: only « Clôturer » ends a request (below). Its
   recipients (`CategoryRecipient`) are the members.
 - The flag is copied into `Request.rulesSnapshot.broadcast` at creation: a later change of the category does not change
   requests in progress. Everything below reads the snapshot, never the live category.
-- Submission (`RequestsService.create`): voice required (cap `min(120, voiceMaxSeconds)` s), no `recipientId`, title and
+- Submission (`RequestsService.create`): voice required (cap `min(120, voiceMaxSeconds)` s), optional target (section 19), title and
   priority set by the server (`NORMAL`, never changeable afterwards: no `CHANGE_PRIORITY`), any `description` dropped,
   `422 NO_CATEGORY_MEMBERS` if nobody else is a member. The request is `SENT` with no assignee; each active member
   except the requester gets `VOICE_REQUEST_NEW`. Broadcast categories are never offered by the classic « Nouvelle
   demande » form (`GET /api/categories`) nor by the assistant: they cannot be submitted with a recipient.
 - Rights (`requests/domain/access-policy.ts`): `isBroadcastMember` (active, current recipient, not the requester) and
   `broadcastView` give `FULL` (content, voice, thread) or `SUMMARY` (requester, category, times, taker; no audio, no
-  thread). While the request is open every member is `FULL`; once taken, only the taker is. Audio
+  thread). While nobody has taken the request every member is `FULL`; once taken, only the taker is. A super administrator is
+  always `FULL`, read-only (023). Audio
   (`GET /api/files/:id`) has its own check mirroring `FULL`. The read-only consultation of administrators on `DIRECT`
   and `PEER` categories does not extend to broadcast ones, and no administrator is ever a `MANAGER` actor on a broadcast
   request, even if its category later moves to `VIA_ADMIN`.
@@ -1127,7 +1128,7 @@ it. Since R20 (2026-12-09) supervisors get the same home, and the members of the
 
 `BroadcastTakeoverService.replyAndTake` (`POST /api/requests/:id/reply-and-take`): inside one transaction, a single
 conditional `UPDATE … WHERE status = 'SENT' AND assigneeId IS NULL` decides the taker (state-machine action `TAKE`:
-`SENT → ACCEPTED`, then an immediate system `CLOSE`, so the row goes `SENT → CLOSED`, see R18 below); the voice reply
+`SENT → ACCEPTED`); the voice reply
 message and the history events are written in the same transaction. Under
 PostgreSQL READ COMMITTED the second concurrent writer waits for the first commit, re-reads the row and matches 0 rows:
 it gets `409 REQUEST_ALREADY_TAKEN` (taker and time in `details`), or `409 STATE_CHANGED` if the request was cancelled
@@ -1137,22 +1138,18 @@ the teacher and all members, `message:new` to the teacher and the taker. The los
 is removed by the orphan-files job. Every other transition of a broadcast request (cancellation…) also sends
 `request:updated` to all members.
 
-### The takeover closes the request (decision R18, replaces R17)
+### The discussion stays open after the takeover (023, D7, replaces R18)
 
-A broadcast request goes `SENT → CLOSED` at the takeover (every other request is unchanged):
-
-- `applyAction(…, 'TAKE')` returns two steps, like the immediate auto-close `T12`: `SENT → ACCEPTED` (`TAKE`, actor
-  `MEMBER`) and `ACCEPTED → CLOSED` (`CLOSE`, actor `SYSTEM`), `to: 'CLOSED'`, `autoCloseAt: null`. `updateFor` thus
-  sets `assignedAt`, `acceptedAt` and `closedAt` to the takeover instant and `nextDeadlineState` clears the deadline, all
-  in the single conditional `UPDATE`. `doneAt` stays `null`: dashboards count `CLOSED` in the « terminées » group by
-  status, compliance uses status and `OVERDUE` events, the takeover time is measured on the `ACCEPTED` event, and the
-  treatment durations and daily « completed » series only use `DONE` events, of which there are none.
-- Notifications are keyed on the first step (`TAKE`): `VOICE_REQUEST_TAKEN` to the teacher only, no `CLOSED`.
-- `closureMode` / `autoCloseAfterMinutes` of a `BROADCAST` category are ignored (the admin validation is unchanged, no
-  schema change). `AutoCloseJob` only closes `DONE` requests, as before 022.
-- Once taken nobody has an action and the thread is read-only. « Ma demande » shows « Prise en charge » for a taken
-  request (`CLOSED` with an assignee; `ACCEPTED` / `IN_PROGRESS` for rows taken before R18), its real status otherwise;
-  the members' summary and « Demandes vocales » show « Prise en charge par … à … ».
+- `applyAction(…, 'TAKE')` returns one step, `SENT → ACCEPTED` (actor `MEMBER`). No deadline runs afterwards
+  (`NO_DEADLINE`), so an open discussion is never late. `START` is not offered on a broadcast request.
+- The requester and the taker go on writing in the thread. Either may `CLOSE` (transitions `T20-*`, from `ACCEPTED` or
+  `IN_PROGRESS`); nothing closes the request automatically. `closureMode` / `autoCloseAfterMinutes` are ignored and
+  `AutoCloseJob` still only closes `DONE` requests.
+- A broadcast request never passes through `DONE`: the daily « completed » series of the dashboard also counts its
+  `CLOSED` event.
+- Notifications at the takeover: `VOICE_REQUEST_TAKEN` to the requester. Later messages use `MESSAGE_NEW`, which is shown
+  in the application but not pushed to a locked phone (existing rule).
+- Requests taken under R18 stay `CLOSED`; the screens show « Prise en charge » for both.
 
 ### Notifications and push
 
@@ -1169,9 +1166,9 @@ A broadcast request goes `SENT → CLOSED` at the takeover (every other request 
 - `Category.homeButton` (`HomeButton`: `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`, `TEACHING` since R20), nullable and
   unique, editable only for broadcast categories (admin « Catégories » form).
 - **Audience (R20)**: `backend/src/common/voice-home.ts` is the single place that decides an account's buttons
-  (`voiceHomeAudience`, pure; `voiceHomeButtonsOf`, reads the groups and the Administration membership): `EMPLOYEE` of the
-  Teachers or Supervisors group → `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING`; active recipient of the active broadcast
-  category holding `ADMINISTRATION`, any role but `PARENT` → the four buttons (« Administration » between members); both → the union. It feeds three places:
+  (`voiceHomeAudience`, pure; `voiceHomeButtonsOf`, reads the Administration membership): every active
+  account but `PARENT` → `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING` (023); active recipient of the active broadcast
+  category holding `ADMINISTRATION`, any role but `PARENT` → also `TEACHING`. It feeds three places:
   `MeResponse.voiceHomeButtons` (`auth.controller.ts`), `GET /api/categories/home-buttons` (only the caller's buttons,
   with `available`: category active, broadcast, at least one other active member, caller allowed to create), and
   `RequestsService.create` (a broadcast category with a `homeButton` outside the caller's buttons → `403 FORBIDDEN`;
@@ -1190,17 +1187,41 @@ A broadcast request goes `SENT → CLOSED` at the takeover (every other request 
 ### Screens (`frontend/src/features/voice-home/`)
 
 - `/`: `VoiceHome` (greeting, the account's buttons from `Me.voiceHomeButtons`) replaces the account's home when the
-  setting is on and the list is not empty (`features/home/access.ts`, `hasVoiceHome`): teachers, supervisors (their
-  #188 home when the setting is off), members of the Administration category (an `ADMIN` keeps « Mes demandes »,
+  setting is on and the list is not empty (`features/home/access.ts`, `hasVoiceHome`): all staff
+  (teachers and supervisors get their #188 home back when the setting is off; an `ADMIN` keeps « Mes demandes »,
   « Espace de travail » and « Administrateur » in the menu; a super administrator finds the dashboard at
-  `/tableau-de-bord`). The header QR icon is for teachers and supervisors only. `/vocal/:button` (`enseignement` for
-  `TEACHING`):
+  `/tableau-de-bord`). The header QR icon is for teachers and supervisors only. `/vocal/:button`
+  (`VoiceButtonScreen`): the groups page (section 19), or for `enseignement` (`TEACHING`)
   `VoiceRecordScreen`, full screen in the category colour, recording starts on mount, « Envoyer » / « Annuler »; a failed
   send keeps the audio and offers « Réessayer », network failures go to the existing outbox (same `clientId`).
 - `/demandes/:id` renders `BroadcastRequestView` for broadcast requests: « Ma demande » (requester), « Nouvelle demande »
   with « Répondre en vocal » (member, `ReplyAndTakeButton`), « Prise en charge par … à … » (other members). Push links
-  are unchanged. `/demandes/vocales`: `VoiceRequestsPage`, members only.
+  are unchanged. `/demandes/vocales`: `VoiceRequestsPage`, members and super administrator.
 - End-to-end test: `e2e/voice-home.spec.ts` at 360×760 and 390×844 on the Pixel 7 and iPhone 13 profiles (WebKit uses
   `e2e/support/fake-media-recorder.ts`); it prepares and then restores the categories and the setting through the API.
   Not covered by automated tests: real phone microphone and playback, real push delivery (VAPID keys are empty in E2E),
   lock-screen display, iOS home-screen install.
+
+## 19. Groups and profiles of the voice home (feature 023)
+
+A tap on Administration, Surveillance or Femme de ménage opens a page with the category's groups and people; the voice
+message goes to the whole category, one group or one person. Design and contract: `specs/023-groupes-profils-vocal/`.
+
+- **Groups**: `EmployeeGroup.homeButton` (migration `0036_group_home_button`, nullable, not unique) links the groups of
+  the account form to a category. These groups give no rights: `isTeacher` / `isSupervisor` only come from `systemKey`,
+  and system groups cannot be linked. A group never adds someone to a category: only members who are also recipients
+  of the category are listed (`GET /api/categories/home-buttons/:button/directory`), never the caller.
+- **Target**: `RequestsService.broadcastTarget` turns `groupId` or `recipientId` into the list of people, frozen in
+  `Request.rulesSnapshot.audience`. Absent key: whole category. The audience only narrows membership, in three places
+  that must stay equivalent: `isBroadcastMember` (`domain/access-policy.ts`), `addressedTo` (`domain/visibility.ts`, SQL)
+  and `RequestPolicyLoader.broadcastMemberIds` (notifications, realtime).
+- **Rollback**: `0036` `down.sql` refuses while a request has an `audience`, because older code would ignore it and open
+  the message to the whole category.
+- **Super administrator**: the only role that creates or renames groups (`SuperAdminGuard`, audit `GROUP_CHANGED`), and
+  reads every sent voice request without being able to reply, unless a recipient.
+- **Default groups**: four per category, created by `categories:accueil-vocal` and the demo seed
+  (`categories/category-defaults.ts`, `HOME_GROUPS`) only if the category has none.
+- **Screens**: `VoiceCategoryPage` (one component for the three categories), `VoiceMessageBar` (first tap records, second
+  tap sends; one instance per recipient, so changing recipient discards the recording), `GroupNameDialog`. If the chosen
+  person or group disappears, the page never falls back to a wider audience. The outbox keeps the target.
+- **End-to-end test**: `e2e/voice-groups.spec.ts`, teacher, supervisor and super administrator at 390 and 320 px.

@@ -233,11 +233,13 @@ export class DashboardService {
         FROM "Request" r WHERE ${inPeriod} GROUP BY 1`,
       // Demandes dont la première fin de traitement tombe dans la période, quelle que soit leur date
       // de création ; une demande terminée de nouveau après correction n'est comptée qu'une fois.
+      // Demande vocale diffusée (023) : elle ne passe pas par « Terminée », sa clôture compte.
       this.prisma.$queryRaw<Array<{ day: string; count: number }>>`
         SELECT to_char(d."at" AT TIME ZONE ${f.tz}, 'YYYY-MM-DD') AS "day", count(*)::int AS "count"
         FROM (
           SELECT min(e."createdAt") AS "at" FROM "RequestEvent" e JOIN "Request" r ON r."id" = e."requestId"
-          WHERE ${now} AND e."type" = 'STATUS_CHANGED' AND e."toValue"->>'status' = 'DONE'
+          WHERE ${now} AND e."type" = 'STATUS_CHANGED'
+            AND (e."toValue"->>'status' = 'DONE' OR (r."rulesSnapshot" @> '{"broadcast": true}' AND e."toValue"->>'status' = 'CLOSED'))
           GROUP BY e."requestId"
         ) d
         WHERE d."at" >= ${f.from} AND d."at" <= ${f.to}

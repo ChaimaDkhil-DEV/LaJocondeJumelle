@@ -106,7 +106,15 @@ export const admin: Record<string, string> = {
   "Clôture": "Closure",
   "Délai avant clôture automatique (minutes)": "Time before automatic closure (minutes)",
   "Le demandeur peut contester pendant {duration}.": "The requester can dispute for {duration}.",
-  "Sans effet : une demande vocale est close dès sa prise en charge.": "No effect: a voice request is closed as soon as it is taken.",
+  "Sans effet : une demande vocale reste ouverte après la réponse. L’expéditeur ou la personne qui l’a prise en charge peut la clôturer.":
+    "No effect: a voice request stays open after the reply. The sender or the person who took it over can close it.",
+  "Catégorie de l’accueil vocal": "Voice home category",
+  "Le groupe est proposé sur la page de cette catégorie. Seuls ses membres destinataires de la catégorie y apparaissent.":
+    "The group is offered on this category’s page. Only its members who are recipients of the category appear there.",
+  "Accueil vocal : {category}": "Voice home: {category}",
+  "Ajouter la catégorie {name}": "Add the {name} category",
+  "Sans la catégorie « {category} », ce compte n’apparaîtra pas dans le groupe « {group} » de l’accueil vocal.":
+    "Without the “{category}” category, this account will not appear in the “{group}” group of the voice home.",
   "Photo de preuve obligatoire": "Proof photo required",
   "Aucun compte": "No accounts",
   "Destinataires": "Recipients",

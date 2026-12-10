@@ -111,8 +111,8 @@ export const api: Record<string, string> = {
   'L’affectation automatique n’existe qu’en circuit B.': 'Automatic assignment only exists in circuit B.',
   'Une catégorie diffusée n’a pas d’affectation automatique : le premier membre qui répond prend la demande.':
     'A broadcast category has no automatic assignment: the first member who replies takes the request.',
-  'Une catégorie diffusée se clôture par le demandeur ou automatiquement, pas par un administrateur.':
-    'A broadcast category is closed by the requester or automatically, not by an administrator.',
+  'Une demande vocale se clôture par son expéditeur ou par la personne qui l’a prise en charge, pas par un administrateur.':
+    'A voice request is closed by its sender or by the person who took it over, not by an administrator.',
   'Retirez d’abord le bouton d’accueil.': 'Remove the home button first.',
   'Un bouton d’accueil n’est possible que pour une catégorie diffusée (« À tous les membres »).':
     'A home button is only possible for a broadcast category (“To all members”).',

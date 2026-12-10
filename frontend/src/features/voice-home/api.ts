@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../api/client';
 import type { HomeButton, Me } from '../../api/types';
 
@@ -16,6 +16,10 @@ export interface HomeButtonState {
 /** Tous les boutons, dans l'ordre d'affichage ; chaque compte n'en voit qu'une partie (`Me.voiceHomeButtons`). */
 export const HOME_BUTTONS: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING'];
 
+/** Boutons qui ouvrent la page « groupes et profils » (023) ; « Enseignement » ouvre directement l'enregistrement. */
+export type GroupHomeButton = Exclude<HomeButton, 'TEACHING'>;
+export const GROUP_HOME_BUTTONS: readonly GroupHomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'];
+
 /** Segment d'adresse de chaque bouton : les trois premiers gardent leur adresse de 022, « Enseignement » en français. */
 const SLUGS: Record<HomeButton, string> = {
   ADMINISTRATION: 'administration',
@@ -24,7 +28,11 @@ const SLUGS: Record<HomeButton, string> = {
   TEACHING: 'enseignement',
 };
 
-/** Adresse de l'écran d'enregistrement d'un bouton (route `/vocal/:button`). */
+export function hasGroupsPage(button: HomeButton): button is GroupHomeButton {
+  return button !== 'TEACHING';
+}
+
+/** Adresse de l'écran d'un bouton (route `/vocal/:button`). */
 export function voiceRecordPath(button: HomeButton): string {
   return `/vocal/${SLUGS[button]}`;
 }
@@ -47,5 +55,57 @@ export function useHomeButtons() {
     queryFn: () => apiFetch<HomeButtonState[]>('/api/categories/home-buttons'),
     staleTime: 0,
     refetchOnMount: 'always',
+  });
+}
+
+export interface DirectoryGroup {
+  id: string;
+  name: string;
+  /** Membres du groupe que l'appelant peut joindre (tous présents dans `profiles`). */
+  memberIds: string[];
+}
+
+export interface DirectoryProfile {
+  id: string;
+  displayName: string;
+  jobTitle: string | null;
+}
+
+/** Groupes et personnes d'une catégorie, sans l'appelant (GET …/home-buttons/:button/directory, 023 D2). */
+export interface VoiceDirectory {
+  categoryId: string;
+  groups: DirectoryGroup[];
+  profiles: DirectoryProfile[];
+}
+
+export const directoryKey = (button: GroupHomeButton) => ['categories', 'home-buttons', button, 'directory'] as const;
+
+export function useVoiceDirectory(button: GroupHomeButton) {
+  return useQuery({
+    queryKey: directoryKey(button),
+    queryFn: () => apiFetch<VoiceDirectory>(`/api/categories/home-buttons/${button}/directory`),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+}
+
+/**
+ * Crée un groupe vide relié à la catégorie, ou renomme un groupe (super administrateur, vérifié par le serveur).
+ * Le renommage n'envoie que le nom : les membres ne changent pas. Renvoie l'identifiant du groupe.
+ */
+export function useNameGroup(button: GroupHomeButton) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, name }: { id?: string; name: string }): Promise<string | undefined> => {
+      const all = id
+        ? await apiFetch<{ id: string; name: string }[]>(`/api/admin/coverage/groups/${id}`, { method: 'PATCH', body: { name } })
+        : await apiFetch<{ id: string; name: string }[]>('/api/admin/coverage/groups', { method: 'POST', body: { name, homeButton: button, memberIds: [] } });
+      return id ?? all.find((g) => g.name === name)?.id;
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: directoryKey(button) }),
+        queryClient.invalidateQueries({ queryKey: ['coverage', 'admin', 'groups'] }),
+      ]),
   });
 }

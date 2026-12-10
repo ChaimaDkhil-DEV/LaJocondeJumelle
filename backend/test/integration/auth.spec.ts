@@ -362,8 +362,8 @@ describe('Authentification et sessions', () => {
         isTeacher: false,
         isSupervisor: false,
         voiceRequestMember: false,
-        // 022, R20 : boutons de l'accueil vocal (aucun : ni enseignant, ni surveillant, ni membre de l'Administration).
-        voiceHomeButtons: [],
+        // 023, D5 : tout le personnel a les trois boutons de l'accueil vocal.
+        voiceHomeButtons: ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'],
       });
       expect(res.headers['x-server-time']).toBeDefined();
     });

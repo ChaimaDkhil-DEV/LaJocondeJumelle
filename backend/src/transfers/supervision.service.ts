@@ -8,8 +8,9 @@ import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { isEligibleOwner, isFinishedStatus, isOwnable } from '../requests/domain/ownership';
+import { NOT_BROADCAST } from '../requests/domain/visibility';
 import { RequestOwnershipService } from '../requests/request-ownership.service';
-import { RequestPolicyLoader, toPolicyCategory } from '../requests/request-policy.loader';
+import { readRulesSnapshot, RequestPolicyLoader, toPolicyCategory } from '../requests/request-policy.loader';
 import { REQUEST_INCLUDE, toRequestSummary, type RequestDetail, type RequestSummary } from '../requests/requests.mapper';
 import { RequestsService, type RequestContext } from '../requests/requests.service';
 import type { AllTransfersQuery, ReassignOwnerDto, SupervisedRequestsQuery } from './transfers.dto';
@@ -45,8 +46,13 @@ export interface AdministratorLoad {
   lastOperationAt: Date | null;
 }
 
-/** Demandes qui peuvent avoir un responsable : équivalent SQL de isOwnable (requests/domain/ownership.ts). */
-const OWNABLE: Prisma.RequestWhereInput = { kind: 'WORK', status: { not: 'DRAFT' }, category: { routingMode: 'VIA_ADMIN' } };
+/**
+ * Demandes qui peuvent avoir un responsable : équivalent SQL de isOwnable (requests/domain/ownership.ts), sans les demandes
+ * diffusées : elles restent à leurs seuls destinataires même si leur catégorie change de mode ensuite (023, D3).
+ */
+const OWNABLE: Prisma.RequestWhereInput = {
+  AND: [{ kind: 'WORK', status: { not: 'DRAFT' }, category: { routingMode: 'VIA_ADMIN' } }, NOT_BROADCAST],
+};
 
 /**
  * Supervision du super administrateur (018, US5) : toutes les demandes « via l'administration » et leur
@@ -165,7 +171,7 @@ export class SupervisionService {
     const request = UUID.test(requestId) ? await this.prisma.request.findUnique({ where: { id: requestId } }) : null;
     const loaded = request && (await this.policies.category(request.categoryId));
     const category = loaded && toPolicyCategory(loaded);
-    if (!request || !category || !isOwnable(request, category)) throw new AppException('NOT_FOUND');
+    if (!request || !category || !isOwnable(request, category) || readRulesSnapshot(request).broadcast === true) throw new AppException('NOT_FOUND');
     return { request, category };
   }
 

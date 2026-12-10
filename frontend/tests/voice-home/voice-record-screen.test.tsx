@@ -12,7 +12,7 @@ import { voiceHome } from '../../src/design/tokens';
 import { FakeMediaRecorder, installFakeMedia } from '../mocks/media-recorder';
 
 /**
- * 022 (Task 9) : écran d'enregistrement `/vocal/:button` : enregistrement dès l'ouverture, envoi à toute la
+ * 022 (Task 9) : écran d'enregistrement plein écran, pour « Enseignement » depuis 023 : enregistrement dès l'ouverture, envoi à toute la
  * catégorie (BROADCAST), refus du micro expliqué, échec d'envoi (« Réessayer », boîte d'envoi), annulation.
  */
 
@@ -51,16 +51,15 @@ const TEACHER: Me = {
   mustChangePassword: false,
   isTeacher: true,
   isSupervisor: false,
-  // Boutons de l'accueil vocal donnés par le serveur (R20) : ceux d'un enseignant.
-  voiceHomeButtons: ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'],
+  // Boutons de l'accueil vocal donnés par le serveur (R20) : ceux d'un membre de l'Administration.
+  voiceHomeButtons: ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING'],
 };
-/** R20 : administratrice membre de la catégorie Administration ; son seul bouton est « Enseignement ». */
-const ADMIN_MEMBER: Me = { ...TEACHER, id: 'u3', role: 'ADMIN', isTeacher: false, voiceHomeButtons: ['TEACHING'] };
 
 const ALL_AVAILABLE = [
   { button: 'ADMINISTRATION', categoryId: 'c1', available: true },
   { button: 'SURVEILLANCE', categoryId: 'c2', available: true },
   { button: 'CLEANING', categoryId: 'c3', available: true },
+  { button: 'TEACHING', categoryId: 'c4', available: true },
 ];
 
 interface Calls {
@@ -144,7 +143,7 @@ async function advance(ms: number): Promise<void> {
 }
 
 /** L'écran est ouvert et l'enregistrement a démarré. */
-async function opened(path = '/vocal/surveillance', setup: Setup = {}) {
+async function opened(path = '/vocal/enseignement', setup: Setup = {}) {
   const view = renderScreen(path, setup);
   await waitFor(() => expect(recorder()).toBeDefined());
   await waitFor(() => expect(recorder().state).toBe('recording'));
@@ -165,26 +164,18 @@ describe('Écran d’enregistrement vocal', () => {
 
   describe('enregistrement', () => {
     it('démarre dès l’ouverture, fond de la couleur de la catégorie, minuteur « Enregistrement… 0:07 »', async () => {
-      await opened('/vocal/surveillance');
+      await opened('/vocal/enseignement');
 
       expect(getUserMedia()).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Message vocal pour Surveillance');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Message vocal pour Enseignement');
       await advance(7_000);
       expect(screen.getByText('Enregistrement… 0:07')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Envoyer' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled();
 
       const surface = screen.getByTestId('voice-record-screen');
-      expect(getComputedStyle(surface).backgroundColor).toBe('rgb(168, 66, 12)'); // voiceHome.buttons.SURVEILLANCE
-      expect(voiceHome.buttons.SURVEILLANCE).toBe('#A8420C');
-    });
-
-    it.each([
-      ['administration', 'Administration'],
-      ['cleaning', 'Femme de ménage'],
-    ])('/vocal/%s annonce « %s »', async (param, label) => {
-      await opened(`/vocal/${param}`);
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(`Message vocal pour ${label}`);
+      expect(getComputedStyle(surface).backgroundColor).toBe('rgb(11, 107, 94)'); // voiceHome.buttons.TEACHING
+      expect(voiceHome.buttons.TEACHING).toBe('#0B6B5E');
     });
 
     it('s’arrête seul à 120 s, garde l’enregistrement sans l’envoyer', async () => {
@@ -200,7 +191,7 @@ describe('Écran d’enregistrement vocal', () => {
     });
 
     it('la durée maximale suit le réglage quand il est inférieur à 120 s', async () => {
-      await opened('/vocal/surveillance', { settings: { voiceMaxSeconds: 30 } });
+      await opened('/vocal/enseignement', { settings: { voiceMaxSeconds: 30 } });
 
       await advance(31_000);
 
@@ -235,7 +226,7 @@ describe('Écran d’enregistrement vocal', () => {
       await advance(3_000);
       expect(calls.files).toHaveLength(0);
       expect(calls.requests).toHaveLength(0);
-      expect(router.state.location.pathname).toBe('/vocal/surveillance');
+      expect(router.state.location.pathname).toBe('/vocal/enseignement');
       expect(screen.getByRole('button', { name: 'Réessayer' })).toBeVisible();
     });
 
@@ -275,7 +266,7 @@ describe('Écran d’enregistrement vocal', () => {
     });
 
     it('reste immobile avec prefers-reduced-motion', async () => {
-      await opened('/vocal/surveillance', { reducedMotion: true });
+      await opened('/vocal/enseignement', { reducedMotion: true });
       expect(screen.getByTestId('voice-waveform').children.length).toBeGreaterThan(0);
       expect(animated()).toBe('false');
     });
@@ -284,7 +275,7 @@ describe('Écran d’enregistrement vocal', () => {
   describe('micro refusé ou absent', () => {
     it('explique comment l’autoriser (iPhone et Android), sans bouton d’envoi', async () => {
       installFakeMedia({ permission: 'denied', supportedTypes: ['audio/mp4'] });
-      renderScreen('/vocal/surveillance');
+      renderScreen('/vocal/enseignement');
 
       expect(await screen.findByText(/Le micro est bloqué/)).toBeVisible();
       expect(screen.getByText(/iPhone/)).toBeVisible();
@@ -296,7 +287,7 @@ describe('Écran d’enregistrement vocal', () => {
 
     it('navigateur sans enregistrement : message, pas d’envoi', async () => {
       installFakeMedia({ available: false });
-      renderScreen('/vocal/surveillance');
+      renderScreen('/vocal/enseignement');
 
       expect(await screen.findByText(/ne permet pas d’enregistrer/)).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Envoyer' })).toBeNull();
@@ -305,7 +296,7 @@ describe('Écran d’enregistrement vocal', () => {
 
   describe('envoi', () => {
     it('« Envoyer » arrête l’enregistrement, téléverse le vocal, crée la demande à la catégorie puis ouvre la demande', async () => {
-      const { calls, router } = await opened('/vocal/surveillance');
+      const { calls, router } = await opened('/vocal/enseignement');
       await advance(7_000);
       const u = user();
 
@@ -318,32 +309,11 @@ describe('Écran d’enregistrement vocal', () => {
       expect((calls.files[0].get('file') as File).name).toMatch(/^message-vocal\.m4a$/);
       expect(calls.requests).toHaveLength(1);
       const body = calls.requests[0];
-      expect(body).toMatchObject({ categoryId: 'c2', voiceFileId: 'f1', priority: 'NORMAL' });
+      expect(body).toMatchObject({ categoryId: 'c4', voiceFileId: 'f1', priority: 'NORMAL' });
       expect(body.clientId).toEqual(expect.any(String));
       expect(body).not.toHaveProperty('recipientId');
       expect(body).not.toHaveProperty('asDraft');
       expect(outbox.size).toBe(0);
-    });
-
-    it('« Enseignement » (R20) : /vocal/enseignement, couleur #0B6B5E, envoi à sa catégorie', async () => {
-      const { calls, router } = await opened('/vocal/enseignement', {
-        me: ADMIN_MEMBER,
-        buttons: [{ button: 'TEACHING', categoryId: 'c4', available: true }],
-      });
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Message vocal pour Enseignement');
-      expect(getComputedStyle(screen.getByTestId('voice-record-screen')).backgroundColor).toBe('rgb(11, 107, 94)');
-      await advance(3_000);
-      await user().click(screen.getByRole('button', { name: 'Envoyer' }));
-      await waitFor(() => expect(router.state.location.pathname).toBe('/demandes/r1'));
-      expect(calls.requests[0]).toMatchObject({ categoryId: 'c4' });
-    });
-
-    it('envoie la catégorie reliée au bouton choisi', async () => {
-      const { calls, router } = await opened('/vocal/cleaning');
-      await advance(3_000);
-      await user().click(screen.getByRole('button', { name: 'Envoyer' }));
-      await waitFor(() => expect(router.state.location.pathname).toBe('/demandes/r1'));
-      expect(calls.requests[0]).toMatchObject({ categoryId: 'c3' });
     });
 
     it('un seul envoi même en cas de double appui', async () => {
@@ -357,7 +327,7 @@ describe('Écran d’enregistrement vocal', () => {
     });
 
     it('échec serveur (500) : « Réessayer » ; la nouvelle tentative réutilise le même clientId', async () => {
-      const { calls, router } = await opened('/vocal/surveillance', {
+      const { calls, router } = await opened('/vocal/enseignement', {
         requestResponses: [() => apiError(500, 'INTERNAL_ERROR', 'Une erreur inattendue est survenue. Réessayez plus tard.'), () => json(201, { id: 'r9' })],
       });
       await advance(7_000);
@@ -368,7 +338,7 @@ describe('Écran d’enregistrement vocal', () => {
       expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeVisible();
       expect(screen.getByRole('alert')).toHaveTextContent(/boîte d’envoi/);
       expect(screen.queryByRole('button', { name: 'Envoyer' })).toBeNull();
-      expect(router.state.location.pathname).toBe('/vocal/surveillance');
+      expect(router.state.location.pathname).toBe('/vocal/enseignement');
       const firstClientId = calls.requests[0].clientId;
       // Le message est déjà dans la boîte d’envoi, sous ce clientId.
       expect([...outbox.keys()]).toEqual([firstClientId]);
@@ -398,16 +368,16 @@ describe('Écran d’enregistrement vocal', () => {
       expect(calls.files).toHaveLength(1);
       expect(outbox.size).toBe(1);
       const entry = [...outbox.values()][0];
-      expect(entry.categoryName).toBe('Surveillance');
-      expect(entry.payload).toMatchObject({ categoryId: 'c2', priority: 'NORMAL' });
-      expect(entry.payload.title).toBe('Message vocal — Surveillance');
+      expect(entry.categoryName).toBe('Enseignement');
+      expect(entry.payload).toMatchObject({ categoryId: 'c4', priority: 'NORMAL' });
+      expect(entry.payload.title).toBe('Message vocal — Enseignement');
       expect(entry.id).toBe(entry.payload.clientId);
       expect(entry.payload.voice).toMatchObject({ mimeType: 'audio/mp4' });
     });
 
     it('téléversement refusé (500) : « Réessayer », boîte d’envoi ; la nouvelle tentative aboutit avec le même clientId', async () => {
       const uploads = [() => apiError(500, 'INTERNAL_ERROR', 'Une erreur inattendue est survenue. Réessayez plus tard.'), () => json(201, { id: 'f2', kind: 'VOICE', mimeType: 'audio/mp4', sizeBytes: 5 })];
-      const { calls, router } = await opened('/vocal/surveillance', { fileResponse: () => uploads.shift()!() });
+      const { calls, router } = await opened('/vocal/enseignement', { fileResponse: () => uploads.shift()!() });
       await advance(4_000);
       const u = user();
 
@@ -432,7 +402,7 @@ describe('Écran d’enregistrement vocal', () => {
       [401, 'UNAUTHENTICATED', 'Session expirée.'],
       [408, 'REQUEST_TIMEOUT', 'Délai dépassé.'],
     ])('erreur passagère %i : « Réessayer » visible, message gardé dans la boîte d’envoi (même clientId)', async (status, code, message) => {
-      const { calls, router } = await opened('/vocal/surveillance', {
+      const { calls, router } = await opened('/vocal/enseignement', {
         requestResponses: [() => apiError(status, code, message), () => json(201, { id: 'r5' })],
       });
       await advance(5_000);
@@ -459,7 +429,7 @@ describe('Écran d’enregistrement vocal', () => {
       [409, 'STATE_CHANGED', 'La demande a changé.'],
       [413, 'PAYLOAD_TOO_LARGE', 'Fichier trop volumineux.'],
     ])('autre erreur %i : le message est gardé (« Réessayer » + boîte d’envoi), jamais perdu', async (status, code, message) => {
-      const { calls, router } = await opened('/vocal/surveillance', {
+      const { calls, router } = await opened('/vocal/enseignement', {
         requestResponses: [() => apiError(status, code, message), () => json(201, { id: 'r6' })],
       });
       await advance(5_000);
@@ -479,7 +449,7 @@ describe('Écran d’enregistrement vocal', () => {
     });
 
     it('réponse illisible du serveur (exception qui n’est pas une ApiError) : le message est gardé', async () => {
-      await opened('/vocal/surveillance', {
+      await opened('/vocal/enseignement', {
         requestResponses: [() => new Response('<html>pas du JSON</html>', { status: 201 }), () => json(201, { id: 'r7' })],
       });
       await advance(5_000);
@@ -491,7 +461,7 @@ describe('Écran d’enregistrement vocal', () => {
     });
 
     it('autre erreur de validation (400) : définitive, rien dans la boîte d’envoi', async () => {
-      await opened('/vocal/surveillance', {
+      await opened('/vocal/enseignement', {
         requestResponses: [() => json(400, { error: { code: 'VALIDATION_ERROR', message: 'Certains champs sont invalides.', details: { fields: [{ field: 'categoryId', messages: ['Catégorie introuvable.'] }] } } })],
       });
       await advance(5_000);
@@ -504,7 +474,7 @@ describe('Écran d’enregistrement vocal', () => {
     });
 
     it('aucun agent dans la catégorie (422) : message clair, pas de « Réessayer », rien dans la boîte d’envoi', async () => {
-      const { calls } = await opened('/vocal/surveillance', {
+      const { calls } = await opened('/vocal/enseignement', {
         requestResponses: [() => apiError(422, 'NO_CATEGORY_MEMBERS', 'Aucun agent dans cette catégorie.')],
       });
       await advance(4_000);
@@ -519,7 +489,7 @@ describe('Écran d’enregistrement vocal', () => {
     });
 
     it('vocal refusé par le serveur (400 sur voiceFileId) : message clair, pas de « Réessayer », rien dans la boîte d’envoi', async () => {
-      await opened('/vocal/surveillance', {
+      await opened('/vocal/enseignement', {
         requestResponses: [() => json(400, { error: { code: 'VALIDATION_ERROR', message: 'Certains champs sont invalides.', details: { fields: [{ field: 'voiceFileId', messages: ['Message vocal trop long (2 minutes au plus).'] }] } } })],
       });
       await advance(4_000);
@@ -533,18 +503,15 @@ describe('Écran d’enregistrement vocal', () => {
   });
 
   describe('changement de bouton', () => {
-    it('passer de /vocal/administration à /vocal/surveillance envoie à la catégorie du nouveau bouton', async () => {
-      const { calls, router } = await opened('/vocal/administration');
+    it('passer d’« Enseignement » à la page d’une catégorie jette l’enregistrement', async () => {
+      const { calls, router } = await opened('/vocal/enseignement');
       await act(async () => {
         await router.navigate('/vocal/surveillance');
       });
-      await waitFor(() => expect(FakeMediaRecorder.instances.at(-1)!.state).toBe('recording'));
+      await waitFor(() => expect(recorder().state).toBe('inactive'));
       await advance(3_000);
-
-      await user().click(screen.getByRole('button', { name: 'Envoyer' }));
-
-      await waitFor(() => expect(router.state.location.pathname).toBe('/demandes/r1'));
-      expect(calls.requests[0]).toMatchObject({ categoryId: 'c2' });
+      expect(calls.files).toHaveLength(0);
+      expect(calls.requests).toHaveLength(0);
     });
   });
 
@@ -584,7 +551,11 @@ describe('Écran d’enregistrement vocal', () => {
       // R20 : le surveillant a l'accueil vocal ; c'est le compte sans bouton qui n'y accède pas.
       ['compte sans accueil vocal', '/vocal/surveillance', { me: { ...TEACHER, isTeacher: false, voiceHomeButtons: [] } }],
       // R20 : le serveur ne liste pas « Enseignement » pour un enseignant hors de l'Administration.
-      ['bouton hors du public du compte', '/vocal/enseignement', {}],
+      [
+        'bouton hors du public du compte',
+        '/vocal/enseignement',
+        { me: { ...TEACHER, voiceHomeButtons: ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'] }, buttons: ALL_AVAILABLE.slice(0, 3) },
+      ],
     ] as const)('%s : retour à l’accueil sans enregistrer', async (_name, path, setup) => {
       const { router } = renderScreen(path, setup as Setup);
 

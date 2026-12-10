@@ -89,7 +89,7 @@ export class AuthController {
       isVoiceRequestMember(this.prisma, user.id),
       isAdministrationMember(this.prisma, user.id),
     ]);
-    const buttons = user.active ? voiceHomeAudience({ role: user.role, ...flags, administrationMember }) : [];
+    const buttons = user.active ? voiceHomeAudience({ role: user.role, administrationMember }) : [];
     return toMeResponse(user, flags, voiceRequestMember, buttons);
   }
 

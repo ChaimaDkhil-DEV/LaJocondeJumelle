@@ -7,6 +7,7 @@ import { ALL_STATUSES } from '../requests/domain/request-state-machine';
  * à la création de chaque notification). Au titre de la supervision, il ne reçoit que :
  * - les trois alertes (urgente, sans employé affecté, en retard), une fois par demande et par type ;
  * - les nouveaux messages d'une demande urgente ou en retard.
+ * - les messages vocaux diffusés dont il est destinataire (023, D3) : VOICE_REQUEST_NEW ne vise que les membres.
  * Toujours sur une demande active. Inchangé : les gardes (kind = COVERAGE) et les demandes dont il est
  * lui-même le demandeur ou l'employé affecté (il y reçoit les notifications habituelles).
  */
@@ -47,7 +48,7 @@ export function superAdminMayReceive(
   if (request.kind !== 'WORK') return true;
   if (userId === request.requesterId || userId === request.assigneeId) return true;
   if (!isActiveWorkRequest(request)) return false;
-  if (options.alert) return true;
+  if (options.alert || type === 'VOICE_REQUEST_NEW') return true;
   if (type === 'MESSAGE_NEW') return request.priority === 'URGENT' || isLate(request, options.now);
   return false;
 }

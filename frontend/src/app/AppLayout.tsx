@@ -100,7 +100,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ];
 
-/** « Demandes vocales » (022, D7) : membres d'une catégorie diffusée seulement. */
+/** « Demandes vocales » (022, D7) : membres d'une catégorie diffusée ; le super administrateur les écoute toutes (023, D8). */
 const VOICE_REQUESTS_ITEM: NavItem = {
   to: '/demandes/vocales',
   label: t('Demandes vocales'),
@@ -169,7 +169,7 @@ const COMMUNICATIONS_ITEM: NavItem = {
   matches: (p) => p.startsWith('/communications'),
 };
 
-/** Tableau de bord à sa propre adresse, quand l'accueil `/` est l'accueil vocal (super administrateur membre, R20). */
+/** Tableau de bord à sa propre adresse, quand l'accueil `/` est l'accueil vocal (R20 ; 023, D5). */
 const MOVED_DASHBOARD_ITEM: NavItem = {
   ...DASHBOARD_ITEM,
   to: '/tableau-de-bord',
@@ -191,7 +191,7 @@ export function navItemsFor(me: Me | undefined, voiceHome = false): NavItem[] {
     ...(teacherHome && !voiceHome ? [TEACHER_HOME_ITEM] : []),
     requestsItem(!superAdmin && !teacherHome),
     ...NAV_ITEMS,
-    ...(me?.voiceRequestMember ? [VOICE_REQUESTS_ITEM] : []),
+    ...(me?.voiceRequestMember || superAdmin ? [VOICE_REQUESTS_ITEM] : []),
     ...(hasWorkspace(me) ? [WORKSPACE_ITEM] : []),
     ...(me?.isTeacher ? [TIMETABLE_ITEM] : []),
     ...(canSeeCoverage(me) ? [coverageItem(me)] : []),

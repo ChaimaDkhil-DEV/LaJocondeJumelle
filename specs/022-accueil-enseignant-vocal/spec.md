@@ -16,6 +16,10 @@ reply takes it (server-side atomic); the others see « Déjà prise en charge »
 [heure] » in real time. Push notifications app closed / screen locked (PWA + Web Push). Mock-ups:
 `docs/maquette/` (6 screens + `logo-jg.png`).
 
+> **Partly superseded by [023](../023-groupes-profils-vocal/spec.md)** (user decisions of 2026-12-10): a reply no longer
+> closes the request (replaces R18), the super administrator listens to every voice message (replaces « no audio » in
+> D5), all staff get the voice home (widens R20), and the first three buttons open a groups and profiles page.
+
 ## Context
 
 - Today a work request always targets **one** person chosen at submission (`requiresAllowedAssignee`,

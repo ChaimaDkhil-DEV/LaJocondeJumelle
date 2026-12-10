@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { formatDateTime } from '../../src/components/format';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -148,6 +149,8 @@ interface Setup {
   /** Détails successifs de GET /api/requests/r1 (le dernier est répété). */
   details: RequestDetail[];
   messages?: unknown[];
+  /** Page suivante du fil (messages plus anciens). */
+  olderMessages?: unknown[];
   settings?: Partial<typeof DEFAULT_CLIENT_SETTINGS>;
   /** Réponses successives de POST reply-and-take (la dernière est répétée). */
   replies?: (() => Response)[];
@@ -176,7 +179,8 @@ function setup(s: Setup) {
       if (url === '/api/auth/me') return json(200, s.me);
       if (url === '/api/settings/client') return json(200, { ...DEFAULT_CLIENT_SETTINGS, ...s.settings });
       if (url === '/api/requests/r1' && method === 'GET') return json(200, details.length > 1 ? details.shift() : details[0]);
-      if (url.startsWith('/api/requests/r1/messages')) return json(200, { items: s.messages ?? [], nextCursor: null });
+      if (url.startsWith('/api/requests/r1/messages'))
+        return json(200, url.includes('cursor=plus-ancien') ? { items: s.olderMessages, nextCursor: null } : { items: s.messages ?? [], nextCursor: s.olderMessages ? 'plus-ancien' : null });
       if (url === '/api/requests/r1/history') return json(200, []);
       if (url === '/api/files' && method === 'POST') {
         calls.files.push(init?.body as FormData);
@@ -286,7 +290,7 @@ describe('« Ma demande » (enseignante)', () => {
     expect(screen.queryByRole('button', { name: 'Annuler la demande' })).toBeNull();
   });
 
-  it('prise en charge (close dès la prise, R18) : « Karim s’occupe de votre demande. », sa réponse, aucune action', async () => {
+  it('ancienne demande close dès la prise (R18) : « Karim s’occupe de votre demande. », sa réponse, aucune action', async () => {
     setup({ me: TEACHER, details: [REQUESTER_TAKEN], messages: [KARIM_REPLY] });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Ma demande' })).toBeVisible();
@@ -301,6 +305,75 @@ describe('« Ma demande » (enseignante)', () => {
     expect(screen.queryByRole('button', { name: 'Annuler la demande' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Répondre/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Retour à l’accueil' })).toBeVisible();
+  });
+
+  it('discussion ouverte après la prise (023, D7) : fil des deux côtés, réponse possible, « Clôturer » facultatif', async () => {
+    const open = detail({ ...REQUESTER_TAKEN, status: 'ACCEPTED', allowedActions: ['CLOSE'], canWriteInThread: true });
+    const mine = { ...KARIM_REPLY, id: 'm2', kind: 'TEXT', author: { id: 'u1', displayName: 'Mme Durand' }, text: 'Merci, salle 12.', voice: null };
+    const { calls } = setup({ me: TEACHER, details: [open], messages: [mine, KARIM_REPLY] });
+
+    expect(await screen.findByText('Karim s’occupe de votre demande.')).toBeVisible();
+    const reply = await screen.findByText('Réponse de Karim · 10:03');
+    const own = screen.getByText('Merci, salle 12.');
+    expect(screen.getByText('Vous · 10:03')).toBeVisible();
+    expect(reply.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clôturer' })).toBeEnabled();
+
+    await u().type(screen.getByLabelText('Votre message'), 'Vous arrivez ?');
+    await u().click(screen.getByRole('button', { name: 'Envoyer le message' }));
+    await waitFor(() => expect(calls.gets).toContain('POST /api/requests/r1/messages'));
+  });
+
+  it('photo ou PDF sans texte : visible dans la discussion de l’expéditrice', async () => {
+    const open = detail({ ...REQUESTER_TAKEN, status: 'ACCEPTED', allowedActions: ['CLOSE'], canWriteInThread: true });
+    const pdf = { ...KARIM_REPLY, kind: 'TEXT', voice: null, attachments: [{ fileId: 'f-pdf', kind: 'DOCUMENT', originalName: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: 2048 }] };
+    setup({ me: TEACHER, details: [open], messages: [pdf] });
+    expect(await screen.findByText('Réponse de Karim · 10:03')).toBeVisible();
+    expect(document.querySelector('a[href*="/api/files/f-pdf"]')).not.toBeNull();
+  });
+
+  it('longue discussion : « Afficher les messages précédents » ; un message d’un autre jour porte sa date', async () => {
+    const open = detail({ ...REQUESTER_TAKEN, status: 'ACCEPTED', allowedActions: ['CLOSE'], canWriteInThread: true });
+    const later = { ...KARIM_REPLY, id: 'm9', kind: 'TEXT', text: 'Toujours là', voice: null, createdAt: new Date(Date.parse(T_TAKEN) + 48 * 3_600_000).toISOString() };
+    setup({ me: TEACHER, details: [open], messages: [later], olderMessages: [KARIM_REPLY] });
+    expect(await screen.findByText('Toujours là')).toBeVisible();
+    expect(screen.getByText(`Réponse de Karim · ${formatDateTime(later.createdAt)}`)).toBeVisible();
+    await u().click(screen.getByRole('button', { name: 'Afficher les messages précédents' }));
+    expect(await screen.findByText('Réponse de Karim · 10:03')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Afficher les messages précédents' })).toBeNull();
+  });
+
+  it('« Clôturer » une discussion vocale demande confirmation, puis elle est annoncée close', async () => {
+    const open = detail({ ...REQUESTER_TAKEN, status: 'ACCEPTED', allowedActions: ['CLOSE'], canWriteInThread: true });
+    const { calls } = setup({ me: TEACHER, details: [open], messages: [KARIM_REPLY] });
+    await u().click(await screen.findByRole('button', { name: 'Clôturer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Clôturer cette discussion ?' });
+    expect(calls.actions).toHaveLength(0);
+    await u().click(within(dialog).getByRole('button', { name: 'Oui, clôturer' }));
+    await waitFor(() => expect(calls.actions).toEqual([expect.objectContaining({ action: 'CLOSE' })]));
+  });
+
+  it('discussion close après l’échange : « Discussion clôturée », plus « s’occupe de »', async () => {
+    const closed = detail({ ...REQUESTER_TAKEN, timestamps: { ...REQUESTER_TAKEN.timestamps, closedAt: new Date(Date.parse(T_TAKEN) + 600_000).toISOString() } });
+    setup({ me: TEACHER, details: [closed], messages: [KARIM_REPLY] });
+    expect(await screen.findByText('Discussion clôturée')).toBeVisible();
+    expect(screen.getByText(/^Prise en charge par Karim/)).toBeVisible();
+    expect(screen.queryByText(/s’occupe de votre demande/)).toBeNull();
+  });
+
+  it('preneur désactivé : l’expéditrice est prévenue, sans formulaire qui n’irait à personne', async () => {
+    const open = detail({ ...REQUESTER_TAKEN, status: 'ACCEPTED', allowedActions: ['CLOSE'], canWriteInThread: true, assigneeUnavailable: true });
+    setup({ me: TEACHER, details: [open], messages: [KARIM_REPLY] });
+    expect(await screen.findByText(/Karim n’est plus disponible/)).toBeVisible();
+    expect(screen.queryByText(/s’occupe de votre demande/)).toBeNull();
+    expect(screen.queryByLabelText('Votre message')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Clôturer' })).toBeEnabled();
+  });
+
+  it('avant la prise : pas de formulaire de réponse', async () => {
+    setup({ me: TEACHER, details: [detail({ allowedActions: ['CANCEL'], canWriteInThread: true })] });
+    expect(await screen.findByText('En attente')).toBeVisible();
+    expect(screen.queryByLabelText('Votre message')).toBeNull();
   });
 
   it('toutes les actions permises au demandeur sont proposées, sans liste figée : « Clôturer » une fois terminée', async () => {
@@ -404,14 +477,12 @@ describe('Vue des autres agents', () => {
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/messages') || String(url).includes('/history'))).toBe(false);
   });
 
-  it('super administrateur avant la prise : résumé « En attente », aucun nom d’agent, aucune action', async () => {
-    setup({ me: SUPER_ADMIN, details: [detail({ broadcastView: 'SUMMARY', voice: null, hasVoice: false })] });
-
-    expect(await screen.findByText('Mme Durand')).toBeVisible();
-    expect(screen.getByText('En attente')).toBeVisible();
-    expect(screen.queryByText(/Prise en charge par/)).toBeNull();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(document.querySelector('audio')).toBeNull();
+  it('super administrateur hors de la catégorie (023, D8) : la fiche avec le vocal, sans pouvoir répondre', async () => {
+    setup({ me: SUPER_ADMIN, details: [detail()] });
+    expect(await screen.findByRole('heading', { name: 'Message vocal — Surveillance' })).toBeVisible();
+    expect(document.querySelector('audio')).not.toBeNull();
+    expect(screen.queryByLabelText('Votre message')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Répondre en vocal' })).toBeNull();
   });
 
   it('une demande annulée sans preneur n’affiche ni « Prise en charge par » ni « En attente »', async () => {
@@ -475,14 +546,14 @@ describe('Répondre en vocal', () => {
     await waitFor(() => expect(FakeMediaRecorder.instances[0].state).toBe('inactive'));
   });
 
-  it('succès : la demande est à moi et close (R18), la fiche habituelle en consultation remplace « Nouvelle demande »', async () => {
+  it('succès : la demande est à moi et reste ouverte (023, D7), la fiche habituelle et son fil remplacent « Nouvelle demande »', async () => {
     const mine = detail({
-      status: 'CLOSED',
+      status: 'ACCEPTED',
       assignee: { id: 'u2', displayName: 'Léa' },
-      allowedActions: [],
-      canWriteInThread: false,
+      allowedActions: ['CLOSE'],
+      canWriteInThread: true,
       version: 2,
-      timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN, closedAt: T_TAKEN },
+      timestamps: { ...detail().timestamps, assignedAt: T_TAKEN, acceptedAt: T_TAKEN },
     });
     setup({ me: MEMBER, details: [MEMBER_OPEN, mine], replies: [() => json(201, mine)] });
 
@@ -490,10 +561,10 @@ describe('Répondre en vocal', () => {
 
     expect(await screen.findByRole('heading', { name: 'Message vocal — Surveillance' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Nouvelle demande' })).toBeNull();
-    expect(screen.getByText('Demande terminée, consultation uniquement.')).toBeVisible();
-    // Rien que le serveur refuserait : ni action, ni envoi dans le fil.
-    expect(await screen.findByLabelText('Votre message')).toBeDisabled();
-    expect(screen.queryByRole('button', { name: /Commencer|Terminer|Clôturer|Annuler la demande|Accepter/ })).toBeNull();
+    expect(screen.queryByText('Demande terminée, consultation uniquement.')).toBeNull();
+    expect(await screen.findByLabelText('Votre message')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Clôturer' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Commencer|Terminer/ })).toBeNull();
   });
 
   it('409 REQUEST_ALREADY_TAKEN : « Déjà prise en charge par Karim à 10:03 », plus de bouton, demande relue', async () => {

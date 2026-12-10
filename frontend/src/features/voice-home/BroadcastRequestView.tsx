@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import type { Me, RequestStatus } from '../../api/types';
-import { formatTime } from '../../components/format';
+import { formatDateTime, formatTime } from '../../components/format';
 import { STATUS_LABELS } from '../../components/StatusBadge';
 import { font, fontSize, voiceHome } from '../../design/tokens';
 import { t } from '../../i18n';
@@ -14,6 +14,8 @@ import { requestKeys } from '../requests/api';
 import { RequestActions } from '../requests/RequestActions';
 import type { RequestDetail } from '../requests/types';
 import { useMessages, type ThreadMessage } from '../thread/api';
+import { AttachmentList } from '../thread/AttachmentList';
+import { MessageComposer } from '../thread/MessageComposer';
 import { formatDuration } from '../voice/recorderFormat';
 import { VoicePlayer } from '../voice/VoicePlayer';
 import { ReplyAndTakeButton } from './ReplyAndTakeButton';
@@ -23,7 +25,7 @@ export type BroadcastScreen = 'REQUESTER' | 'MEMBER' | 'SUMMARY';
 /**
  * Écran d'une demande diffusée (022, D7) : « Ma demande » pour son enseignante, « Nouvelle demande » pour le membre
  * qui peut la prendre (« TAKE »), le résumé pour les autres (SUMMARY). `null` : tout autre accès complet (le membre
- * qui l'a prise, un super administrateur membre) garde la fiche habituelle, fil et actions compris.
+ * qui l'a prise, le super administrateur qui écoute sans répondre, 023 D8) garde la fiche habituelle, fil et actions compris.
  */
 export function broadcastScreen(detail: RequestDetail, me: Me): BroadcastScreen | null {
   if (!detail.broadcastView) return null;
@@ -34,8 +36,8 @@ export function broadcastScreen(detail: RequestDetail, me: Me): BroadcastScreen 
 }
 
 /**
- * Statuts d'une demande diffusée « prise en charge » : « Clôturée » (la prise la clôt, R18) et, pour les demandes prises
- * avant R18, « Acceptée » / « En cours ». Ailleurs (annulée, refusée, terminée, à corriger…), la demande porte son statut.
+ * Statuts d'une demande diffusée « prise en charge » : « Acceptée » (la réponse la prend sans la clore, 023 D7),
+ * « Clôturée » ensuite, et « En cours » pour les plus anciennes. Ailleurs (annulée, refusée, terminée, à corriger…), la demande porte son statut.
  */
 const TAKEN: ReadonlySet<RequestStatus> = new Set(['ACCEPTED', 'IN_PROGRESS', 'CLOSED']);
 
@@ -112,7 +114,12 @@ export function takenLine(name: string, at: string | null | undefined): string {
   return at ? t('Prise en charge par {name} à {time}', { name, time: formatTime(at) }) : t('Prise en charge par {name}', { name });
 }
 
-/** Réponses des agents à l'enseignante : vocaux et textes de la discussion, du plus ancien au plus récent. */
+/** Heure seule le jour de la demande, date et heure ensuite : la discussion peut durer plusieurs jours (023, D7). */
+function messageTime(createdAt: string, detail: RequestDetail): string {
+  return new Date(createdAt).toDateString() === new Date(detail.createdAt).toDateString() ? formatTime(createdAt) : formatDateTime(createdAt);
+}
+
+/** Échanges après la prise en charge : vocaux et textes des deux côtés, du plus ancien au plus récent. */
 function Replies({ detail, me }: { detail: RequestDetail; me: Me }) {
   const messages = useMessages(detail.id);
   if (messages.isError) {
@@ -126,25 +133,37 @@ function Replies({ detail, me }: { detail: RequestDetail; me: Me }) {
     );
   }
   const replies: ThreadMessage[] = (messages.data?.pages.flatMap((page) => page.items) ?? [])
-    .filter((m) => (m.kind === 'VOICE' || m.kind === 'TEXT') && m.author !== null && m.author.id !== me.id)
+    .filter((m) => (m.kind === 'VOICE' || m.kind === 'TEXT') && m.author !== null)
     .reverse();
   return (
     <>
+      {messages.hasNextPage && (
+        <Button variant="outlined" onClick={() => void messages.fetchNextPage()} loading={messages.isFetchingNextPage} sx={{ minHeight: 44, justifySelf: 'center' }}>
+          {t('Afficher les messages précédents')}
+        </Button>
+      )}
       {replies.map((m) => (
         <Card key={m.id}>
-          <Muted>{t('Réponse de {name} · {time}', { name: m.author?.displayName ?? '', time: formatTime(m.createdAt) })}</Muted>
+          <Muted>
+            {m.author?.id === me.id
+              ? t('Vous · {time}', { time: messageTime(m.createdAt, detail) })
+              : t('Réponse de {name} · {time}', { name: m.author?.displayName ?? '', time: messageTime(m.createdAt, detail) })}
+          </Muted>
           {m.voice && <VoiceCard fileId={m.voice.fileId} durationSeconds={m.voice.durationSeconds} />}
           {m.text && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m.text}</Typography>}
+          <AttachmentList attachments={m.attachments} />
         </Card>
       ))}
     </>
   );
 }
 
-/** « Ma demande » (maquette 3) : l'enseignante suit sa demande ; elle ne peut qu'attendre, écouter ou l'annuler. */
+/** « Ma demande » (maquette 3) : attendre, écouter, annuler ; une fois prise en charge, continuer l'échange (023, D7). */
 function RequesterScreen({ detail, me }: { detail: RequestDetail; me: Me }) {
   const navigate = useNavigate();
   const agent = detail.assignee;
+  // Close après un échange (023, D7). Les demandes closes à l'instant même de la prise (022, R18) gardent leur texte.
+  const ended = detail.status === 'CLOSED' && detail.timestamps.closedAt !== detail.timestamps.acceptedAt;
   return (
     <>
       <Title>{t('Ma demande')}</Title>
@@ -155,10 +174,14 @@ function RequesterScreen({ detail, me }: { detail: RequestDetail; me: Me }) {
           sx={{ bgcolor: voiceHome.taken, color: voiceHome.surface, borderRadius: '20px', p: 2.5, display: 'grid', gap: 0.5 }}
         >
           <Typography component="p" sx={{ fontSize: '1.5rem', fontWeight: font.semibold }}>
-            {t('Prise en charge')}
+            {ended ? t('Discussion clôturée') : t('Prise en charge')}
           </Typography>
           <Typography component="p" sx={{ fontSize: fontSize.lg }}>
-            {t('{name} s’occupe de votre demande.', { name: agent.displayName })}
+            {ended
+              ? takenLine(agent.displayName, takenTime(detail))
+              : detail.assigneeUnavailable
+                ? t('{name} n’est plus disponible. Clôturez cette discussion et envoyez un nouveau message.', { name: agent.displayName })
+                : t('{name} s’occupe de votre demande.', { name: agent.displayName })}
           </Typography>
         </Box>
       ) : (
@@ -175,6 +198,11 @@ function RequesterScreen({ detail, me }: { detail: RequestDetail; me: Me }) {
         </Card>
       )}
       {agent && <Replies detail={detail} me={me} />}
+      {agent && detail.canWriteInThread && !detail.assigneeUnavailable && (
+        <Card label={t('Répondre')}>
+          <MessageComposer requestId={detail.id} requestTitle={detail.title} />
+        </Card>
+      )}
       {/* Toutes les actions que le serveur permet à l'enseignante (annuler, clôturer, corriger…) : jamais bloquée. */}
       {detail.allowedActions.length > 0 && <RequestActions request={detail} hideFrozen />}
       <Box sx={{ flex: 1 }} />

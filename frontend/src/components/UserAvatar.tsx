@@ -46,6 +46,8 @@ interface UserAvatarProps {
    * est toujours écrit à côté), donc ignoré des lecteurs d'écran.
    */
   labelled?: boolean;
+  /** Couleurs imposées des initiales (page d'une catégorie, 023) ; la photo, si elle existe, passe avant. */
+  colors?: { bg: string; fg: string };
   /** Image imposée (aperçu avant enregistrement) ; null : avatar par défaut. */
   src?: string | null;
 }
@@ -54,7 +56,7 @@ interface UserAvatarProps {
  * Avatar rond d'un compte, partout dans l'application : photo personnalisée si elle existe, sinon
  * avatar par défaut ; si la photo ne se charge pas, retour à l'avatar par défaut.
  */
-export function UserAvatar({ user, name: nameProp, id: idProp, size = 28, neutral = false, labelled = false, src }: UserAvatarProps) {
+export function UserAvatar({ user, name: nameProp, id: idProp, size = 28, neutral = false, labelled = false, colors, src }: UserAvatarProps) {
   const name = user?.displayName ?? nameProp ?? '';
   const id = user?.id ?? idProp;
   const px = typeof size === 'number' ? size : AVATAR_SIZES[size];
@@ -95,7 +97,7 @@ export function UserAvatar({ user, name: nameProp, id: idProp, size = 28, neutra
     );
   }
 
-  const { bg, fg } = colorFor(id ?? name);
+  const { bg, fg } = colors ?? colorFor(id ?? name);
   return (
     <Box
       component="span"

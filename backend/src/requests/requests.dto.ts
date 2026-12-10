@@ -61,6 +61,11 @@ export class CreateRequestDto {
   @IsUUID()
   recipientId?: string;
 
+  /** Accueil vocal (023, D3) : groupe de la catégorie à qui le message est adressé ; exclusif avec `recipientId`. */
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
+
   @IsOptional()
   @IsBoolean()
   asDraft?: boolean;

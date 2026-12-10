@@ -93,6 +93,12 @@ export function UserFormDialog({
   const groups = useAdminGroups();
   const groupOptions: CategoryOption[] = (groups.data ?? []).filter((g) => g.active).map((g) => ({ id: g.id, name: g.name }));
   const [values, setValues] = useState<Values>(initial);
+  // 023, D4 : un groupe de l'accueil vocal ne montre que les destinataires de sa catégorie ; on prévient, sans bloquer.
+  const missingCategories = (categories.data ?? []).flatMap((c) => {
+    if (!c.homeButton || values.recipientCategories.some((r) => r.id === c.id)) return [];
+    const group = values.groups.find((chosen) => groups.data?.some((g) => g.id === chosen.id && g.homeButton === c.homeButton));
+    return group ? [{ category: { id: c.id, name: c.name }, group: group.name }] : [];
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const mutation = useMutation({
@@ -284,6 +290,22 @@ export function UserFormDialog({
               />
             )}
           />
+          {missingCategories.map(({ category, group }) => (
+            <Alert
+              key={category.id}
+              severity="warning"
+              action={
+                <Button color="inherit" onClick={() => set({ recipientCategories: [...values.recipientCategories, category] })}>
+                  {t('Ajouter la catégorie {name}', { name: category.name })}
+                </Button>
+              }
+            >
+              {t('Sans la catégorie « {category} », ce compte n’apparaîtra pas dans le groupe « {group} » de l’accueil vocal.', {
+                category: category.name,
+                group,
+              })}
+            </Alert>
+          ))}
           <TextField
             select
             id="compte-etage"

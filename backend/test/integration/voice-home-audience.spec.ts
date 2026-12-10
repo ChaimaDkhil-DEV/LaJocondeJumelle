@@ -10,7 +10,7 @@ import { resetDatabase } from '../utils/test-db';
 const SAMPLE = join(__dirname, '..', 'fixtures', 'audio', 'sample.webm');
 
 /**
- * 022, R20 (décision du 2026-12-09) : même accueil vocal pour tous. Enseignants et surveillants : Administration,
+ * 022, R20, élargi par 023, D5 : même accueil vocal pour tous. Tout le personnel : Administration,
  * Surveillance, Femme de ménage ; membres de la catégorie Administration (tout rôle) : « Enseignement », diffusé à
  * tous les enseignants, le premier qui répond la prend. Droits vérifiés côté serveur : /auth/me, home-buttons, création.
  */
@@ -97,20 +97,20 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
       }
     });
 
-    it('super administrateur hors de l’Administration : aucun bouton', async () => {
-      expect((await me('superadmin')).voiceHomeButtons).toEqual([]);
+    it('super administrateur hors de l’Administration : les trois boutons du personnel (023, D5)', async () => {
+      expect((await me('superadmin')).voiceHomeButtons).toEqual(['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING']);
     });
 
     it('catégorie Administration désactivée ou plus diffusée : plus d’Enseignement', async () => {
       await prisma.category.update({ where: { id: categories.ADMINISTRATION }, data: { active: false } });
       try {
-        expect((await me('admin')).voiceHomeButtons).toEqual([]);
+        expect((await me('admin')).voiceHomeButtons).toEqual(['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING']);
       } finally {
         await prisma.category.update({ where: { id: categories.ADMINISTRATION }, data: { active: true } });
       }
       await prisma.category.update({ where: { id: categories.ADMINISTRATION }, data: { routingMode: 'DIRECT' } });
       try {
-        expect((await me('admin')).voiceHomeButtons).toEqual([]);
+        expect((await me('admin')).voiceHomeButtons).toEqual(['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING']);
       } finally {
         await prisma.category.update({ where: { id: categories.ADMINISTRATION }, data: { routingMode: 'BROADCAST' } });
       }
@@ -161,6 +161,21 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
       }
     });
 
+    it('catégorie sans autre membre : indisponible, sauf pour le super administrateur qui prépare ses groupes (023, D5)', async () => {
+      await setMembers(categories.CLEANING!, []);
+      const cleaning = async (who: string) => (await homeButtons(who)).find((b: { button: string }) => b.button === 'CLEANING').available;
+      try {
+        expect(await cleaning('enseignante')).toBe(false);
+        expect(await cleaning('admin')).toBe(false);
+        expect(await cleaning('superadmin')).toBe(true);
+        await prisma.category.update({ where: { id: categories.CLEANING }, data: { active: false } });
+        expect(await cleaning('superadmin')).toBe(false);
+      } finally {
+        await prisma.category.update({ where: { id: categories.CLEANING }, data: { active: true } });
+        await setMembers(categories.CLEANING!, ['surveillant2']);
+      }
+    });
+
     it('Enseignement non relié : le bouton est là, indisponible', async () => {
       await prisma.category.update({ where: { id: categories.TEACHING }, data: { homeButton: null } });
       try {
@@ -174,11 +189,12 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
       }
     });
 
-    it('autres comptes (super administrateur hors Administration, employé hors groupes) : aucun bouton', async () => {
+    it('autres comptes (super administrateur hors Administration, employé hors groupes) : les trois boutons du personnel (023, D5)', async () => {
       await setMembers(categories.ADMINISTRATION!, ['admin']);
       try {
-        expect(await homeButtons('superadmin')).toEqual([]);
-        expect(await homeButtons('reprographie')).toEqual([]);
+        for (const who of ['superadmin', 'reprographie']) {
+          expect((await homeButtons(who)).map((b: { button: string }) => b.button)).toEqual(['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING']);
+        }
       } finally {
         await setMembers(categories.ADMINISTRATION!, ['admin', 'reprographie']);
       }
@@ -212,7 +228,7 @@ describe('Accueil vocal pour tous (R20) — public des boutons', () => {
       };
       const first = await reply('autre');
       expect(first.status).toBe(201);
-      expect(first.body).toMatchObject({ status: 'CLOSED', assignee: { id: ids.autre } });
+      expect(first.body).toMatchObject({ status: 'ACCEPTED', assignee: { id: ids.autre } });
       const second = await reply('enseignante');
       expect(second.status).toBe(409);
       expect(second.body.error.code).toBe('REQUEST_ALREADY_TAKEN');

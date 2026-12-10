@@ -101,8 +101,8 @@ describe('Catégories — bouton de l’accueil enseignant (022)', () => {
     expect(within(dialog).queryByRole('combobox', { name: FIELD })).not.toBeInTheDocument();
   });
 
-  it('mode diffusé : la règle de clôture est signalée sans effet (R18), champs inchangés', async () => {
-    const HINT = 'Sans effet : une demande vocale est close dès sa prise en charge.';
+  it('mode diffusé : la règle de clôture est signalée sans effet (023, D7), champs inchangés', async () => {
+    const HINT = 'Sans effet : une demande vocale reste ouverte après la réponse. L’expéditeur ou la personne qui l’a prise en charge peut la clôturer.';
     setup([DIRECT]);
     const dialog = await openNew();
     expect(within(dialog).queryByText(HINT)).not.toBeInTheDocument();
@@ -138,6 +138,14 @@ describe('Catégories — bouton de l’accueil enseignant (022)', () => {
       body: { name: 'Accueil', routingMode: 'BROADCAST', circuit: 'A_DIRECT', assignmentMode: 'MANUAL', homeButton: 'CLEANING' },
     });
     expect((writes(calls)[0].body as { closureMode: string }).closureMode).not.toBe('MANAGER');
+  });
+
+  it('liste : pas de règle de clôture affichée pour une catégorie diffusée, où elle est sans effet (023, D7)', async () => {
+    setup([DIRECT, BROADCAST]);
+    expect(await screen.findAllByText(/· Clôture : /)).toHaveLength(1);
+    const card = screen.getByRole('button', { name: 'Modifier la catégorie Surveillance' }).closest('li')!;
+    expect(within(card).getAllByText(/À tous les membres/)).toHaveLength(1);
+    expect(within(card).queryByText(/Clôture/)).toBeNull();
   });
 
   it('« Enseignement » s’envoie comme TEACHING', async () => {

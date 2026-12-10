@@ -375,7 +375,9 @@ export class RequestTransitionsService {
     // Les lecteurs de la demande rafraîchissent liste et détail (contracts/realtime-events.md).
     // Demande diffusée : chaque membre la voit arriver (D6), puis changer d'état (annulation…).
     const members =
-      readRulesSnapshot(after).broadcast === true ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId) : [];
+      readRulesSnapshot(after).broadcast === true
+        ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId, readRulesSnapshot(after).audience)
+        : [];
     this.realtime.emitRequestUpdated([after.requesterId, after.assigneeId, after.adminOwnerId, ...informedManagers(after, category), ...members], {
       requestId: after.id,
       status: after.status,
@@ -452,9 +454,12 @@ export class RequestTransitionsService {
     const managers = after.adminOwnerId ? [after.adminOwnerId] : informedManagers(after, category);
     const created: Notification[] = [];
     // Demande diffusée envoyée (022, D6) : chaque membre actif de la catégorie, sauf le demandeur.
-    const broadcast = readRulesSnapshot(after).broadcast === true;
+    const { broadcast: isBroadcast, audience } = readRulesSnapshot(after);
+    const broadcast = isBroadcast === true;
     const members =
-      broadcast && result.steps[0].action === 'SUBMIT' ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId, tx) : [];
+      broadcast && result.steps[0].action === 'SUBMIT'
+        ? await this.policies.broadcastMemberIds(after.categoryId, after.requesterId, audience, tx)
+        : [];
     for (const { users, type } of transitionNotifications(result, before, { ...after, broadcast }, managers, members)) {
       created.push(...(await this.notifications.notifyInTx(tx, users, actorId, { type, requestId: after.id, priority: after.priority })));
     }

@@ -5,18 +5,14 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { keyframes } from '@mui/material/styles';
 import { Mic } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router';
+import { useNavigate } from 'react-router';
 import { useClientSettingsState } from '../../api/settings';
 import { visuallyHidden } from '../../components/a11y';
-import { ErrorState } from '../../components/ErrorState';
-import { LoadingState } from '../../components/LoadingState';
 import { font, fontSize, voiceHome } from '../../design/tokens';
 import { t } from '../../i18n';
-import { useCurrentUser } from '../auth/useCurrentUser';
-import { hasVoiceHome } from '../home/access';
 import { formatDuration } from '../voice/recorderFormat';
 import { useVoiceRecorder, type VoiceRecording } from '../voice/useVoiceRecorder';
-import { homeButtonFromParam, useHomeButtons, type HomeButton } from './api';
+import type { HomeButton } from './api';
 import { HOME_BUTTON_FACES } from './buttonLabels';
 import { useSendVoiceRequest } from './useSendVoiceRequest';
 
@@ -104,20 +100,23 @@ export function ScreenButton({ primary, accent, ...props }: { primary?: boolean;
   );
 }
 
-interface RecordingViewProps {
+interface VoiceRecordScreenProps {
   button: HomeButton;
   categoryId: string;
 }
 
-/** L'enregistrement proprement dit : démarre à l'ouverture, « Envoyer » l'arrête et l'envoie, « Annuler » le jette. */
-function RecordingView({ button, categoryId }: RecordingViewProps) {
+/**
+ * Écran d'enregistrement plein écran (022, maquette 2 ; depuis 023, pour « Enseignement » seulement) : démarre à
+ * l'ouverture, « Envoyer » l'arrête et l'envoie à toute la catégorie, « Annuler » le jette.
+ */
+export function VoiceRecordScreen({ button, categoryId }: VoiceRecordScreenProps) {
   const navigate = useNavigate();
   const { settings } = useClientSettingsState();
   const maxSeconds = Math.min(MAX_SECONDS, settings.voiceMaxSeconds);
   const color = voiceHome.buttons[button];
   const categoryName = HOME_BUTTON_FACES[button].label();
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', { noSsr: true });
-  const sender = useSendVoiceRequest();
+  const sender = useSendVoiceRequest((requestId) => navigate(`/demandes/${requestId}`));
   const [recording, setRecording] = useState<VoiceRecording | null>(null);
   // « Envoyer » demandé pendant l'enregistrement : l'envoi part dès que l'enregistreur a rendu le vocal.
   const sendWhenRecorded = useRef(false);
@@ -289,36 +288,4 @@ function RecordingView({ button, categoryId }: RecordingViewProps) {
       </Box>
     </Box>
   );
-}
-
-/**
- * Écran d'enregistrement `/vocal/:button` (022, maquette 2) : plein écran, couleur de la catégorie. Sans accueil vocal,
- * avec un bouton inconnu ou non disponible : retour à l'accueil, sans rien enregistrer.
- */
-export function VoiceRecordScreen() {
-  const { button: param } = useParams();
-  const button = homeButtonFromParam(param);
-  const me = useCurrentUser();
-  const { settings, isPending: settingsPending } = useClientSettingsState();
-  const buttons = useHomeButtons();
-  const state = buttons.data?.find((b) => b.button === button);
-  const ready = hasVoiceHome(me.data, settings) && state?.available && state.categoryId ? state.categoryId : null;
-  // Décision prise une fois : une relecture en arrière-plan ne doit pas faire perdre un enregistrement en cours.
-  const [accepted, setAccepted] = useState<{ button: HomeButton; categoryId: string } | null>(null);
-  if (button && ready && accepted === null) setAccepted({ button, categoryId: ready });
-
-  const categoryId = (accepted?.button === button ? accepted.categoryId : null) ?? ready;
-  if (!button) return <Navigate to="/" replace />;
-  if (!categoryId) {
-    if (me.isPending || settingsPending || buttons.isPending) return <LoadingState />;
-    if (!buttons.data && hasVoiceHome(me.data, settings)) {
-      return (
-        <Box sx={{ maxWidth: 560, mx: 'auto', p: 2 }}>
-          <ErrorState message={t('Impossible de charger vos boutons.')} actionLabel={t('Réessayer')} onAction={() => void buttons.refetch()} />
-        </Box>
-      );
-    }
-    return <Navigate to="/" replace />;
-  }
-  return <RecordingView key={button} button={button} categoryId={categoryId} />;
 }

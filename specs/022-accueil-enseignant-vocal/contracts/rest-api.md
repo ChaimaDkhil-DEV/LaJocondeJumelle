@@ -1,5 +1,8 @@
 # API contract — 022 Teacher voice home
 
+> Changed by the [contract of 023](../../023-groupes-profils-vocal/contracts/rest-api.md): target of a message, status after
+> `reply-and-take`, super administrator's view, audience of the buttons.
+
 Base `/api`. Session cookie authentication as everywhere; modifying requests carry the application `Origin`. Errors
 use the existing envelope (`{ error: { code, message, details? } }`). Every route checks rights on the server; a
 request the caller may not read is a `404 NOT_FOUND` (with the usual `ACCESS_DENIED` audit entry). Every route

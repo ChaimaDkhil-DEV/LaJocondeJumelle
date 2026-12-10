@@ -6,7 +6,7 @@
 -- La catégorie reste (diffusée, sans bouton), avec ses membres et ses demandes : seul le lien au bouton disparaît.
 -- Pour la désactiver aussi : UPDATE "Category" SET "active" = false WHERE "name" = 'Enseignement';
 --
--- Ordre : roll back 0035 AVANT 0034 (0035 est la dernière migration ; 0034 supprime l'énumération "HomeButton").
+-- Ordre : roll back 0036 d'abord (sa colonne utilise "HomeButton"), puis 0035, AVANT 0034 (0034 supprime l'énumération "HomeButton").
 --
 -- PostgreSQL ne sait pas retirer une valeur d'énumération : "HomeButton" est recréée sans TEACHING et la colonne
 -- "Category"."homeButton" convertie ; son index unique "Category_homeButton_key" est reconstruit avec elle.

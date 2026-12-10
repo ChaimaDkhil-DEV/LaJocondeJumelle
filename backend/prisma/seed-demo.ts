@@ -16,7 +16,8 @@
 import { PrismaClient, type Prisma, type Role } from '@prisma/client';
 import { argon2id, hash } from 'argon2';
 import { randomBytes } from 'node:crypto';
-import { DEFAULT_COVERAGE_DEADLINES, DEFAULT_DEADLINES, PRIORITY_ORDER } from '../src/categories/category-defaults';
+import { DEFAULT_COVERAGE_DEADLINES, DEFAULT_DEADLINES, HOME_GROUPS, PRIORITY_ORDER } from '../src/categories/category-defaults';
+import { ensureHomeGroups } from '../src/cli/teacher-voice-categories';
 import { atLocalTime } from '../src/common/school-time';
 import { schoolTimezoneFromEnv } from '../src/config/config';
 import { ensureFirstClassPeriods } from '../src/students/class-history';
@@ -235,6 +236,19 @@ export async function runDemoSeed(prisma: PrismaClient, options: DemoSeedOptions
         managers: { create: [{ userId: userId(headSupervisor.username) }] },
       },
     });
+  }
+  // --- Groupes de l'accueil vocal (023) : membres répartis à leur création seulement.
+  const { created: newGroups } = await ensureHomeGroups(prisma);
+  for (const home of HOME_CATEGORIES) {
+    if (home.homeButton === 'TEACHING') continue;
+    const names = HOME_GROUPS[home.homeButton];
+    const members = STAFF.filter((s) => home.recipients.includes(s.kind));
+    for (const [i, member] of members.entries()) {
+      const name = names[i % names.length];
+      if (!newGroups.includes(name)) continue;
+      const group = await prisma.employeeGroup.findUniqueOrThrow({ where: { name }, select: { id: true } });
+      await prisma.employeeGroupMember.create({ data: { groupId: group.id, userId: userId(member.username) } });
+    }
   }
   if (!(await prisma.category.findFirst({ where: { kind: 'COVERAGE' } }))) {
     await prisma.category.create({

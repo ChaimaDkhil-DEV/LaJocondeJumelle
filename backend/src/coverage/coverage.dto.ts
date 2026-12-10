@@ -1,4 +1,5 @@
-import { Availability, CoverageSource, CoverageType, RequestStatus } from '@prisma/client';
+import { Availability, CoverageSource, CoverageType, type HomeButton, RequestStatus } from '@prisma/client';
+import { OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -19,6 +20,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { GROUP_HOME_BUTTONS } from '../common/voice-home';
 import { EXTEND_MAX_MINUTES, EXTEND_MIN_MINUTES } from './domain/coverage-state-machine';
 import { MAIN_STATUSES, type MainStatus } from './domain/coverage-status';
 
@@ -388,6 +390,21 @@ export class GroupDto {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+
+  /** Catégorie de l'accueil vocal où le groupe est proposé (023, D1) ; null : aucune. */
+  @IsOptional()
+  @IsIn(GROUP_HOME_BUTTONS, { message: 'Catégorie attendue : Administration, Surveillance ou Femme de ménage.' })
+  homeButton?: HomeButton | null;
+}
+
+/** Modification : sans `memberIds`, les membres ne changent pas (renommage depuis l'accueil vocal, 023, D4). */
+export class UpdateGroupDto extends OmitType(GroupDto, ['memberIds'] as const) {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  memberIds?: string[];
 }
 
 export class ClassDto {

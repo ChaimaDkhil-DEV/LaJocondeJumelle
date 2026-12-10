@@ -85,7 +85,7 @@ describe('broadcastView — matrice D5', () => {
     ['admin non membre', admin, null, null],
     ['admin de la catégorie, non membre', responsable, null, null],
     ['admin membre', adminMembre, 'FULL', 'SUMMARY'],
-    ['super administrateur', superadmin, 'SUMMARY', 'SUMMARY'],
+    ['super administrateur', superadmin, 'FULL', 'FULL'],
     ['membre désactivé', membreInactif, null, null],
   ])('%s : avant la prise %s, après %s', (_label, who, before, after) => {
     expect(broadcastView(who, sentUnassigned, surveillance)).toBe(before);
@@ -113,14 +113,14 @@ describe('broadcastView — matrice D5', () => {
     }
   });
 
-  it('un super administrateur destinataire de la catégorie est un membre : vue complète avant la prise, résumé après', () => {
+  it('un super administrateur destinataire de la catégorie est un membre : il peut la prendre, et garde la vue complète après', () => {
     const avecSuper: PolicyCategory = { ...surveillance, recipientIds: new Set([...surveillance.recipientIds, 'superadmin']) };
     expect(isBroadcastMember(superadmin, sentUnassigned, avecSuper)).toBe(true);
     expect(broadcastView(superadmin, sentUnassigned, avecSuper)).toBe('FULL');
     expect(canReadRequestAudio(superadmin, sentUnassigned, avecSuper)).toBe(true);
     expect(allowedActions(superadmin, sentUnassigned, avecSuper)).toContain('TAKE');
-    expect(broadcastView(superadmin, accepted, avecSuper)).toBe('SUMMARY');
-    expect(canReadRequestAudio(superadmin, accepted, avecSuper)).toBe(false);
+    expect(broadcastView(superadmin, accepted, avecSuper)).toBe('FULL');
+    expect(canReadRequestAudio(superadmin, accepted, avecSuper)).toBe(true);
   });
 
   it('un membre retiré de la catégorie après avoir pris la demande la garde en entier', () => {
@@ -248,25 +248,58 @@ describe('aucun acteur MANAGER sur une demande diffusée (M7)', () => {
   });
 });
 
-describe('demande diffusée close dès sa prise (R18)', () => {
-  const closed = request('CLOSED', { assigneeId: 'membre-a' });
+describe('discussion après la prise (023, D7)', () => {
+  it('le demandeur et le preneur écrivent et peuvent clôturer ; les autres membres et le super administrateur, non', () => {
+    for (const who of [enseignante, membreA]) {
+      expect(canWriteInThread(who, accepted, surveillance)).toBe(true);
+      expect(allowedActions(who, accepted, surveillance)).toEqual(['CLOSE']);
+    }
+    for (const who of [membreB, superadmin, responsable]) {
+      expect(canWriteInThread(who, accepted, surveillance)).toBe(false);
+      expect(allowedActions(who, accepted, surveillance)).toEqual([]);
+    }
+  });
 
-  it('ni l’enseignante, ni le preneur, ni le super administrateur n’ont d’action ; personne n’écrit dans le fil', () => {
+  it('close : plus d’action ni de message ; les vues ne changent pas', () => {
+    const closed = request('CLOSED', { assigneeId: 'membre-a' });
     for (const who of [enseignante, membreA, membreB, superadmin]) {
       expect(allowedActions(who, closed, surveillance)).toEqual([]);
       expect(canWriteInThread(who, closed, surveillance)).toBe(false);
     }
-  });
-
-  it('les vues restent celles d’une demande prise : FULL pour l’enseignante et le preneur, SUMMARY pour les autres membres', () => {
     expect(broadcastView(enseignante, closed, surveillance)).toBe('FULL');
     expect(broadcastView(membreA, closed, surveillance)).toBe('FULL');
     expect(broadcastView(membreB, closed, surveillance)).toBe('SUMMARY');
-    expect(broadcastView(superadmin, closed, surveillance)).toBe('SUMMARY');
+    expect(broadcastView(superadmin, closed, surveillance)).toBe('FULL');
+  });
+});
+
+describe('message adressé à un groupe ou à une personne (023, D3)', () => {
+  const cible = { ...broadcastRules, audience: ['membre-a', 'retire'] };
+  const libre = request('SENT', { rules: cible });
+  const prise = request('ACCEPTED', { rules: cible, assigneeId: 'membre-a' });
+
+  it('la personne visée l’écoute et peut la prendre', () => {
+    expect(broadcastView(membreA, libre, surveillance)).toBe('FULL');
+    expect(allowedActions(membreA, libre, surveillance)).toEqual(['TAKE']);
   });
 
-  it('plus de « Clôturer » pour l’enseignante sur une ancienne demande diffusée « Acceptée » (R17 retirée)', () => {
-    expect(allowedActions(enseignante, accepted, surveillance)).toEqual([]);
-    expect(allowedActions(enseignante, request('IN_PROGRESS', { assigneeId: 'membre-a' }), surveillance)).toEqual([]);
+  it('un autre membre de la catégorie n’en voit rien, ni avant ni après la prise', () => {
+    for (const req of [libre, prise]) {
+      for (const who of [membreB, adminMembre]) {
+        expect(isBroadcastMember(who, req, surveillance)).toBe(false);
+        expect(broadcastView(who, req, surveillance)).toBeNull();
+        expect(canReadRequest(who, req, surveillance)).toBe(false);
+        expect(canReadRequestAudio(who, req, surveillance)).toBe(false);
+      }
+    }
+  });
+
+  it('visé mais retiré de la catégorie depuis : plus rien ; audience vide : personne', () => {
+    expect(broadcastView(user('retire', 'EMPLOYEE'), libre, surveillance)).toBeNull();
+    expect(broadcastView(membreA, request('SENT', { rules: { ...broadcastRules, audience: [] } }), surveillance)).toBeNull();
+  });
+
+  it('le demandeur et le super administrateur gardent la vue complète', () => {
+    for (const who of [enseignante, superadmin]) expect(broadcastView(who, libre, surveillance)).toBe('FULL');
   });
 });

@@ -143,11 +143,11 @@ describe('Demande diffusée — visibilité et accès à l’audio (D5)', () => 
   });
 
   describe('avant la prise en charge', () => {
-    it('le vocal : 200 pour l’enseignante et les membres, 404 pour les autres', async () => {
-      for (const who of ['enseignante', 'surveillant', 'surveillant2']) {
+    it('le vocal : 200 pour l’enseignante, les membres et le super administrateur (023, D8), 404 pour les autres', async () => {
+      for (const who of ['enseignante', 'surveillant', 'surveillant2', 'superadmin']) {
         expect({ who, status: (await get(who, `/api/files/${voiceId}`)).status }).toEqual({ who, status: 200 });
       }
-      for (const who of ['autre', 'admin', 'superadmin']) {
+      for (const who of ['autre', 'admin']) {
         expect({ who, status: (await get(who, `/api/files/${voiceId}`)).status }).toEqual({ who, status: 404 });
       }
     });
@@ -176,13 +176,15 @@ describe('Demande diffusée — visibilité et accès à l’audio (D5)', () => 
       expect(res.body.allowedActions).not.toContain('TAKE');
     });
 
-    it('super administrateur : résumé, sans vocal ni fil', async () => {
+    it('super administrateur (023, D8) : vocal, fil et pièces jointes, sans pouvoir prendre la demande', async () => {
       const res = await get('superadmin', `/api/requests/${requestId}`);
       expect(res.status).toBe(200);
-      expect(res.body.broadcastView).toBe('SUMMARY');
-      expect(res.body.voice).toBeNull();
-      expect((await get('superadmin', `/api/requests/${requestId}/messages`)).status).toBe(404);
-      expect((await get('superadmin', `/api/files/${attachmentId}`)).status).toBe(404);
+      expect(res.body.broadcastView).toBe('FULL');
+      expect(res.body.voice?.fileId).toBe(voiceId);
+      expect(res.body.allowedActions).toEqual([]);
+      expect(res.body.canWriteInThread).toBe(false);
+      expect((await get('superadmin', `/api/requests/${requestId}/messages`)).status).toBe(200);
+      expect((await get('superadmin', `/api/files/${attachmentId}`)).status).toBe(200);
     });
 
     it('autre et l’admin de la catégorie non membre : 404 sur le détail, le fil et la pièce jointe', async () => {
@@ -193,8 +195,9 @@ describe('Demande diffusée — visibilité et accès à l’audio (D5)', () => 
       }
     });
 
-    it('écrire dans le fil : 404 pour le super administrateur (résumé) et pour un non-membre', async () => {
-      for (const who of ['superadmin', 'autre', 'admin']) {
+    it('écrire dans le fil : 403 pour le super administrateur (lecture seule), 404 pour un non-membre', async () => {
+      expect((await postMessage('superadmin')).status).toBe(403);
+      for (const who of ['autre', 'admin']) {
         const res = await postMessage(who);
         expect({ who, status: res.status, code: res.body.error?.code }).toEqual({ who, status: 404, code: 'NOT_FOUND' });
       }
@@ -280,21 +283,23 @@ describe('Demande diffusée — visibilité et accès à l’audio (D5)', () => 
       expect((await listed('surveillant')).find((r) => r.id === requestId)?.unreadCount).toBe(1);
     });
 
-    it('écrire dans le fil : 404 pour surveillant2 et le super administrateur', async () => {
-      for (const who of ['surveillant2', 'superadmin']) {
+    it('écrire dans le fil : 404 pour surveillant2, 403 pour le super administrateur', async () => {
+      expect((await postMessage('superadmin')).status).toBe(403);
+      for (const who of ['surveillant2']) {
         const res = await postMessage(who);
         expect({ who, status: res.status, code: res.body.error?.code }).toEqual({ who, status: 404, code: 'NOT_FOUND' });
       }
     });
 
     it('super administrateur, admin non membre et autre : revérifiés après la prise', async () => {
-      const summary = await get('superadmin', `/api/requests/${requestId}`);
-      expect(summary.status).toBe(200);
-      expect(summary.body.broadcastView).toBe('SUMMARY');
-      expect(summary.body.voice).toBeNull();
-      expect(summary.body.description).toBeNull();
+      const full = await get('superadmin', `/api/requests/${requestId}`);
+      expect(full.status).toBe(200);
+      expect(full.body).toMatchObject({ broadcastView: 'FULL', allowedActions: [], canWriteInThread: false });
+      for (const path of [`/api/requests/${requestId}/messages`, `/api/files/${voiceId}`, `/api/files/${attachmentId}`]) {
+        expect({ path, status: (await get('superadmin', path)).status }).toEqual({ path, status: 200 });
+      }
       for (const who of ['admin', 'autre']) expect((await get(who, `/api/requests/${requestId}`)).status).toBe(404);
-      for (const who of ['superadmin', 'admin', 'autre']) {
+      for (const who of ['admin', 'autre']) {
         expect((await get(who, `/api/requests/${requestId}/messages`)).status).toBe(404);
         for (const id of [voiceId, attachmentId]) {
           expect({ who, id, status: (await get(who, `/api/files/${id}`)).status }).toEqual({ who, id, status: 404 });

@@ -100,14 +100,16 @@ function isOpenBroadcast(req: PolicyRequest): boolean {
 
 /**
  * Membre d'une demande diffusée : compte actif, destinataire actuel de la catégorie, autre que le
- * demandeur (même s'il en est aussi destinataire : on ne prend pas sa propre demande, FR-034).
+ * demandeur (même s'il en est aussi destinataire : on ne prend pas sa propre demande, FR-034). Message adressé à un
+ * groupe ou à une personne (023, D3) : seulement s'il est aussi visé.
  */
 export function isBroadcastMember(user: PolicyUser, req: PolicyRequest, category: PolicyCategory): boolean {
-  return user.active && isBroadcast(req) && category.recipientIds.has(user.id) && user.id !== req.requesterId;
+  if (!user.active || !isBroadcast(req) || user.id === req.requesterId || !category.recipientIds.has(user.id)) return false;
+  return req.rules.audience === undefined || req.rules.audience.includes(user.id);
 }
 
 /**
- * Ce qu'un utilisateur voit d'une demande diffusée — spec 022 §D5. FULL : contenu, vocal et fil ;
+ * Ce qu'un utilisateur voit d'une demande diffusée — spec 022 §D5 ; super administrateur : tout, en lecture (023, D8). FULL : contenu, vocal et fil ;
  * SUMMARY : métadonnées seulement (enseignante, catégorie, heure, preneur), ni audio, ni fil, ni pièce
  * jointe ; null : rien. Toujours null pour une demande non diffusée. Se suffit à elle-même : les
  * fichiers et le fil l'appellent sans passer par canReadRequest.
@@ -118,8 +120,8 @@ export function broadcastView(user: PolicyUser, req: PolicyRequest, category: Po
   // Un brouillon n'est visible que de son auteur.
   if (req.status === 'DRAFT') return null;
   if (req.assigneeId !== null && req.assigneeId === user.id) return 'FULL';
+  if (user.role === 'SUPER_ADMIN') return 'FULL';
   if (isBroadcastMember(user, req, category)) return isOpenBroadcast(req) ? 'FULL' : 'SUMMARY';
-  if (user.role === 'SUPER_ADMIN') return 'SUMMARY';
   return null;
 }
 
@@ -137,7 +139,7 @@ export function isCategoryReader(user: PolicyUser, req: PolicyRequest, category:
  */
 export function isObserver(user: PolicyUser, req: PolicyRequest, category: PolicyCategory): boolean {
   if (!user.active || req.kind !== 'WORK' || req.status === 'DRAFT') return false;
-  // Diffusion (022, D5) : la consultation ADMIN ne s'étend pas aux demandes diffusées ; le super administrateur en lit le résumé.
+  // Diffusion (022, D5) : la consultation ADMIN ne s'étend pas aux demandes diffusées ; le super administrateur les lit (023, D8).
   if (isBroadcast(req)) return user.role === 'SUPER_ADMIN';
   return !administrationActs(category) && isAdministration(user);
 }

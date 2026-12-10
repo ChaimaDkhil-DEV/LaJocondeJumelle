@@ -209,11 +209,21 @@ describe('Couleurs de l’accueil vocal', () => {
   it('reprend exactement les valeurs de la maquette', () => {
     expect(voiceHome.background).toBe('#E8F0F8');
     expect(voiceHome.text).toBe('#14213D');
-    expect(voiceHome.buttons).toEqual({ ADMINISTRATION: '#0A12B8', SURVEILLANCE: '#A8420C', CLEANING: '#862A91', TEACHING: '#0B6B5E' });
+    expect(voiceHome.buttons).toEqual({ ADMINISTRATION: '#0A12BC', SURVEILLANCE: '#A8420C', CLEANING: '#86288F', TEACHING: '#0B6B5E' });
   });
 
   it.each(Object.entries(voiceHome.buttons))('blanc sur %s ≥ 4,5:1', (_name, color) => {
     expect(contrast('#FFFFFF', color)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(Object.entries(voiceHome.tints))('%s : la couleur et le texte sur sa teinte claire ≥ 4,5:1 (023)', (name, tint) => {
+    expect(contrast(voiceHome.buttons[name as keyof typeof voiceHome.tints], tint)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(voiceHome.text, tint)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(voiceHome.textSecondary, tint)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('enregistrement en cours : blanc sur rouge, et rouge sur blanc, ≥ 4,5:1 (023)', () => {
+    expect(contrast('#FFFFFF', voiceHome.recording)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('textes sur fond de page, et texte vert sur fond « prise en charge » ≥ 4,5:1', () => {

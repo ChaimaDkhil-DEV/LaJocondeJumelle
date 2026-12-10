@@ -14,12 +14,11 @@ const SAMPLE = join(__dirname, '..', 'fixtures', 'audio', 'sample.webm');
 const MINUTE = 60_000;
 
 /**
- * Cycle de vie d'une demande diffusée (022, décision R18, remplace R17) : la prise par la première réponse vocale clôt
- * la demande, dans la même écriture, quelle que soit la règle de clôture de sa catégorie (closureMode et
- * autoCloseAfterMinutes ignorés pour BROADCAST). Le job de clôture automatique ne traite plus que les demandes
- * « Terminée », comme avant 022.
+ * Cycle de vie d'une demande diffusée (023, D7, remplace la décision R18 de 022) : la première réponse vocale prend la
+ * demande en charge sans la clore, quelle que soit la règle de clôture de sa catégorie. Le demandeur ou le preneur peut
+ * y mettre fin ; le job de clôture automatique, jamais.
  */
-describe('Demande diffusée — close dès sa prise (R18)', () => {
+describe('Demande diffusée — la discussion reste ouverte après la prise (023, D7)', () => {
   const prisma = new PrismaClient();
   let app: INestApplication;
   let job: AutoCloseJob;
@@ -29,7 +28,7 @@ describe('Demande diffusée — close dès sa prise (R18)', () => {
   let requesterId: string;
   let uploadLimit: jest.SpyInstance;
 
-  const USERS = ['enseignante', 'surveillant', 'surveillant2', 'reprographie'] as const;
+  const USERS = ['enseignante', 'surveillant', 'surveillant2', 'reprographie', 'superadmin'] as const;
 
   const api = () => request(app.getHttpServer());
 
@@ -114,30 +113,48 @@ describe('Demande diffusée — close dès sa prise (R18)', () => {
   it.each([
     ['AUTO (24 h)', () => autoId],
     ['REQUESTER', () => requesterId],
-  ])('catégorie en clôture %s : la prise clôt la demande, la règle de clôture est ignorée', async (_label, category) => {
+  ])('catégorie en clôture %s : la discussion continue après la prise, des deux côtés', async (_label, category) => {
     const id = await freshRequest(category());
     const taken = await take('surveillant', id);
-    expect(taken.status).toBe('CLOSED');
-    expect(taken.allowedActions).toEqual([]);
-    const row = await prisma.request.findUniqueOrThrow({ where: { id } });
-    expect(row).toMatchObject({ status: 'CLOSED', assigneeId: ids.surveillant, autoCloseAt: null, doneAt: null });
-    expect(row.closedAt).toEqual(row.acceptedAt);
-
-    // L'enseignante n'a plus rien à faire : ni « Clôturer », ni « Annuler » ; le preneur non plus.
+    expect(taken).toMatchObject({ status: 'ACCEPTED', allowedActions: ['CLOSE'] });
+    await expect(prisma.request.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({
+      status: 'ACCEPTED',
+      assigneeId: ids.surveillant,
+      autoCloseAt: null,
+      closedAt: null,
+    });
     const teacherView = await detail('enseignante', id);
-    expect(teacherView.body).toMatchObject({ status: 'CLOSED', allowedActions: [], canWriteInThread: false });
-    expect(teacherView.body.assignee?.id).toBe(ids.surveillant);
-    for (const [who, action] of [
-      ['enseignante', 'CLOSE'],
-      ['enseignante', 'CANCEL'],
-      ['surveillant', 'START'],
-      ['surveillant', 'CLOSE'],
-    ] as const) {
-      const refused = await act(who, id, { action, version: teacherView.body.version });
-      // Aucune transition depuis « Clôturée » : 409 INVALID_TRANSITION, pour l'enseignante comme pour le preneur.
-      expect({ who, action, status: refused.status, code: refused.body.error?.code }).toEqual({ who, action, status: 409, code: 'INVALID_TRANSITION' });
+    expect(teacherView.body).toMatchObject({ status: 'ACCEPTED', allowedActions: ['CLOSE'], canWriteInThread: true });
+
+    for (const who of ['enseignante', 'surveillant']) {
+      const voiceFileId = await uploadVoice(who);
+      const posted = await api()
+        .post(`/api/requests/${id}/messages`)
+        .set('Cookie', cookies[who])
+        .set('Origin', TEST_ORIGIN)
+        .send({ clientId: randomUUID(), voiceFileId });
+      expect({ who, status: posted.status }).toEqual({ who, status: 201 });
     }
-    await expect(prisma.request.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({ status: 'CLOSED', version: row.version });
+    await expect(prisma.message.count({ where: { requestId: id, kind: 'VOICE' } })).resolves.toBe(3);
+    // Un autre membre n'entre pas dans la discussion.
+    expect((await api().get(`/api/requests/${id}/messages`).set('Cookie', cookies.surveillant2)).status).toBe(404);
+  });
+
+  it.each(['enseignante', 'surveillant'])('%s peut clôturer la discussion ; plus personne n’y écrit ensuite', async (who) => {
+    const id = await freshRequest(autoId);
+    const { version } = await take('surveillant', id);
+    expect((await act('surveillant2', id, { action: 'CLOSE', version })).status).not.toBe(200);
+    expect((await act(who, id, { action: 'CLOSE', version })).status).toBe(200);
+    const view = await detail('enseignante', id);
+    expect(view.body).toMatchObject({ status: 'CLOSED', allowedActions: [], canWriteInThread: false });
+  });
+
+  it('la prise n’ouvre aucun délai de réalisation, même si la catégorie en prévoit un', async () => {
+    await prisma.deadlineRule.create({ data: { categoryId: requesterId, priority: 'NORMAL', takeoverMinutes: 30, completionMinutes: 60 } });
+    const id = await freshRequest(requesterId);
+    await expect(prisma.request.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({ currentStage: 'TAKEOVER' });
+    await take('surveillant', id);
+    await expect(prisma.request.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({ currentStage: null, currentDueAt: null });
   });
 
   it('la prise efface l’échéance et le retard en cours (prise en charge en retard)', async () => {
@@ -149,7 +166,7 @@ describe('Demande diffusée — close dès sa prise (R18)', () => {
     });
     await take('surveillant', id);
     await expect(prisma.request.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({
-      status: 'CLOSED',
+      status: 'ACCEPTED',
       currentStage: null,
       currentDueAt: null,
       warnAt: null,
@@ -157,15 +174,15 @@ describe('Demande diffusée — close dès sa prise (R18)', () => {
     });
   });
 
-  it('le job de clôture automatique ne touche pas une demande diffusée prise (déjà close)', async () => {
+  it('le job de clôture automatique ne touche pas une demande diffusée prise', async () => {
     const id = await freshRequest(autoId);
     await take('surveillant', id);
     const before = await prisma.request.findUniqueOrThrow({ where: { id } });
     await expect(job.runOnce(new Date(Date.now() + 365 * 24 * 60 * MINUTE))).resolves.toBe(0);
-    await expect(prisma.request.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({ status: 'CLOSED', version: before.version });
+    await expect(prisma.request.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({ status: 'ACCEPTED', version: before.version });
   });
 
-  it('une demande diffusée « Acceptée » d’avant R18 n’est plus clôturée par le job, même échéance passée', async () => {
+  it('une demande diffusée « Acceptée » n’est pas clôturée par le job, même échéance passée', async () => {
     const legacy = await prisma.request.create({
       data: {
         number: 90_002,
@@ -185,6 +202,26 @@ describe('Demande diffusée — close dès sa prise (R18)', () => {
     await expect(job.runOnce(new Date(Date.now() + 365 * 24 * 60 * MINUTE))).resolves.toBe(0);
     await expect(prisma.request.findUniqueOrThrow({ where: { id: legacy.id } })).resolves.toMatchObject({ status: 'ACCEPTED', version: 0 });
     await expect(prisma.requestEvent.count({ where: { requestId: legacy.id } })).resolves.toBe(0);
+  });
+
+  it('tableau de bord du super administrateur : messages envoyés, pris en charge et clôturés sont comptés (023, D8)', async () => {
+    const category = await broadcastCategory('Statistiques vocales', 'AUTO');
+    await freshRequest(category);
+    await take('surveillant', await freshRequest(category));
+    const ended = await freshRequest(category);
+    const { version } = await take('surveillant', ended);
+    expect((await act('enseignante', ended, { action: 'CLOSE', version })).status).toBe(200);
+
+    const res = await api().get(`/api/admin/dashboard/summary?categoryId=${category}`).set('Cookie', cookies.superadmin);
+    expect(res.status).toBe(200);
+    expect(res.body.counts.total).toBe(3);
+    expect(res.body.byCategory).toEqual([expect.objectContaining({ total: 3, active: 2, done: 1 })]);
+    expect(res.body.messages.voice).toBe(2);
+    // Une demande vocale ne passe jamais par « Terminée » : sa clôture compte dans la courbe.
+    expect((res.body.daily as Array<{ completed: number }>).reduce((s, d) => s + d.completed, 0)).toBe(1);
+    const staff = await api().get(`/api/admin/dashboard/employees?categoryId=${category}`).set('Cookie', cookies.superadmin);
+    const taker = (staff.body.items as Array<{ user: { id: string }; assigned: number }>).find((i) => i.user.id === ids.surveillant);
+    expect(taker?.assigned).toBe(2);
   });
 
   it('M1 : l’annulation par l’enseignante est signalée en temps réel à chaque membre', async () => {

@@ -8,12 +8,14 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { CircleOff, KeyRound, Pencil, TriangleAlert, UsersRound } from 'lucide-react';
+import { CircleOff, KeyRound, Mic, Pencil, TriangleAlert, UsersRound } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
+import type { HomeButton } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
@@ -23,6 +25,8 @@ import { SectionHeader } from '../../components/SectionHeader';
 import { useToast } from '../../components/Toast';
 import { font, icon } from '../../design/tokens';
 import { useAdminUsers } from '../admin/api';
+import { GROUP_HOME_BUTTONS } from '../voice-home/api';
+import { HOME_BUTTON_FACES } from '../voice-home/buttonLabels';
 import { useAdminGroups, useSaveGroup, type AdminGroup } from './adminApi';
 import type { Person } from './types';
 import { isPlural, t } from '../../i18n';
@@ -43,6 +47,7 @@ function GroupFormDialog({ group, onClose, onSaved }: { group: AdminGroup | null
   const save = useSaveGroup();
   const [name, setName] = useState(group?.name ?? '');
   const [active, setActive] = useState(group?.active ?? true);
+  const [homeButton, setHomeButton] = useState<HomeButton | ''>(group?.homeButton ?? '');
   const [members, setMembers] = useState<Person[]>(group?.members ?? []);
   const [nameError, setNameError] = useState<string | null>(null);
   // Tout compte actif : un admin peut être enseignant, un super administrateur surveillant (R7).
@@ -56,7 +61,14 @@ function GroupFormDialog({ group, onClose, onSaved }: { group: AdminGroup | null
     }
     setNameError(null);
     save.mutate(
-      { id: group?.id, name: name.trim(), active, memberIds: members.map((m) => m.id) },
+      {
+        id: group?.id,
+        name: name.trim(),
+        active,
+        memberIds: members.map((m) => m.id),
+        // Un groupe système n'est jamais relié à l'accueil vocal (refusé par le serveur).
+        ...(group?.systemKey ? {} : { homeButton: homeButton || null }),
+      },
       { onSuccess: () => onSaved(group ? t('Groupe enregistré.') : t('Groupe créé.')) },
     );
   }
@@ -78,6 +90,23 @@ function GroupFormDialog({ group, onClose, onSaved }: { group: AdminGroup | null
           />
           {group && !group.systemKey && (
             <FormControlLabel control={<Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />} label={t('Groupe actif')} />
+          )}
+          {!group?.systemKey && (
+            <TextField
+              select
+              id="groupe-categorie-accueil"
+              label={t('Catégorie de l’accueil vocal')}
+              value={homeButton}
+              onChange={(e) => setHomeButton(e.target.value as HomeButton | '')}
+              helperText={t('Le groupe est proposé sur la page de cette catégorie. Seuls ses membres destinataires de la catégorie y apparaissent.')}
+            >
+              <MenuItem value="">{t('Aucune')}</MenuItem>
+              {GROUP_HOME_BUTTONS.map((button) => (
+                <MenuItem key={button} value={button}>
+                  {HOME_BUTTON_FACES[button].label()}
+                </MenuItem>
+              ))}
+            </TextField>
           )}
           <Autocomplete
             multiple
@@ -156,6 +185,11 @@ export function GroupsAdminPage() {
                     {g.systemKey && (
                       <Badge tone="info" icon={KeyRound}>
                         {g.systemKey === 'SUPERVISORS' ? t('Groupe des surveillants') : t('Groupe des enseignants')}
+                      </Badge>
+                    )}
+                    {g.homeButton && (
+                      <Badge tone="info" icon={Mic}>
+                        {t('Accueil vocal : {category}', { category: HOME_BUTTON_FACES[g.homeButton].label() })}
                       </Badge>
                     )}
                     {!g.active && (

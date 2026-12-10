@@ -10,7 +10,7 @@ import { APP_CONFIG } from '../config/config.module';
 import { CoverageActionsService } from './coverage-actions.service';
 import { availabilityFor } from './coverage-availability';
 import { supervisorIds } from './coverage-groups';
-import type { ClassDto, FloorDto, GroupDto, ListCoverageQuery, UpdateFloorDto } from './coverage.dto';
+import type { ClassDto, FloorDto, GroupDto, UpdateGroupDto, ListCoverageQuery, UpdateFloorDto } from './coverage.dto';
 import { COVERAGE_INCLUDE, toCoverageSummary, type CoverageRow } from './coverage.mapper';
 import { coverageFilters } from './coverage.service';
 import { ACTIVE_GUARD_STATUSES } from './domain/coverage-state-machine';
@@ -148,6 +148,7 @@ export class CoverageAdminService {
           name: g.name,
           active: g.active,
           systemKey: g.systemKey,
+          homeButton: g.homeButton,
           members: members
             .map((u) => ({ id: u.id, displayName: u.displayName }))
             .sort((a, b) => a.displayName.localeCompare(b.displayName, 'fr')),
@@ -163,7 +164,7 @@ export class CoverageAdminService {
     try {
       await this.prisma.$transaction(async (tx) => {
         const group = await tx.employeeGroup.create({
-          data: { name: dto.name, active: dto.active ?? true, members: { create: dto.memberIds.map((userId) => ({ userId })) } },
+          data: { name: dto.name, active: dto.active ?? true, homeButton: dto.homeButton ?? null, members: { create: dto.memberIds.map((userId) => ({ userId })) } },
         });
         await this.audit.log(
           'GROUP_CHANGED',
@@ -172,7 +173,7 @@ export class CoverageAdminService {
             ip: ctx.ip,
             targetType: 'EmployeeGroup',
             targetId: group.id,
-            details: { after: { name: dto.name, memberIds: dto.memberIds } },
+            details: { after: { name: dto.name, homeButton: dto.homeButton ?? null, memberIds: dto.memberIds } },
           },
           tx,
         );
@@ -183,17 +184,28 @@ export class CoverageAdminService {
     return this.groups();
   }
 
-  async updateGroup(id: string, dto: GroupDto, ctx: AdminContext) {
+  async updateGroup(id: string, dto: UpdateGroupDto, ctx: AdminContext) {
     const current = UUID.test(id) ? await this.prisma.employeeGroup.findUnique({ where: { id }, include: { members: true } }) : null;
     if (!current) throw new AppException('NOT_FOUND');
     // Groupe à clé système : nom modifiable, jamais désactivé (R7).
     if (current.systemKey && dto.active === false) throw new AppException('SYSTEM_GROUP');
-    await this.checkMembers(dto.memberIds);
+    // Enseignants et Surveillants donnent des droits : ils ne sont pas des groupes de destinataires (023, D1).
+    if (current.systemKey && dto.homeButton) throw invalid('homeButton', 'Ce groupe ne peut pas être relié à une catégorie de l’accueil.');
+    const { memberIds } = dto;
+    if (memberIds) await this.checkMembers(memberIds);
+    const before = { name: current.name, active: current.active, homeButton: current.homeButton };
+    const after = {
+      name: dto.name,
+      active: dto.active ?? current.active,
+      homeButton: dto.homeButton === undefined ? current.homeButton : dto.homeButton,
+    };
     try {
       await this.prisma.$transaction(async (tx) => {
-        await tx.employeeGroup.update({ where: { id }, data: { name: dto.name, active: dto.active ?? current.active } });
-        await tx.employeeGroupMember.deleteMany({ where: { groupId: id } });
-        await tx.employeeGroupMember.createMany({ data: dto.memberIds.map((userId) => ({ groupId: id, userId })) });
+        await tx.employeeGroup.update({ where: { id }, data: after });
+        if (memberIds) {
+          await tx.employeeGroupMember.deleteMany({ where: { groupId: id } });
+          await tx.employeeGroupMember.createMany({ data: memberIds.map((userId) => ({ groupId: id, userId })) });
+        }
         await this.audit.log(
           'GROUP_CHANGED',
           {
@@ -202,8 +214,8 @@ export class CoverageAdminService {
             targetType: 'EmployeeGroup',
             targetId: id,
             details: {
-              before: { name: current.name, active: current.active, memberIds: current.members.map((m) => m.userId).sort() },
-              after: { name: dto.name, active: dto.active ?? current.active, memberIds: [...dto.memberIds].sort() },
+              before: { ...before, ...(memberIds ? { memberIds: current.members.map((m) => m.userId).sort() } : {}) },
+              after: { ...after, ...(memberIds ? { memberIds: [...memberIds].sort() } : {}) },
             },
           },
           tx,

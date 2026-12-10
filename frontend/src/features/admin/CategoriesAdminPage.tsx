@@ -164,14 +164,17 @@ export function CategoriesAdminPage() {
                     </>
                   ) : (
                     <>
-                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                        {t('{routing} · Clôture : {closure}', {
-                          routing: ROUTING_LABELS[category.routingMode],
-                          closure: CLOSURE_LABELS[category.closureMode].toLowerCase(),
-                        })}
-                        {category.finalValidation ? t(' · validation finale') : ''}
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                      {/* Catégorie diffusée : la pastille dit déjà tout, la règle de clôture est sans effet (023, D7). */}
+                      {category.routingMode !== 'BROADCAST' && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                          {t('{routing} · Clôture : {closure}', {
+                            routing: ROUTING_LABELS[category.routingMode],
+                            closure: CLOSURE_LABELS[category.closureMode].toLowerCase(),
+                          })}
+                          {category.finalValidation ? t(' · validation finale') : ''}
+                        </Typography>
+                      )}
+                      <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', mt: category.routingMode === 'BROADCAST' ? 0.5 : 0 }}>
                         {t('Destinataires : {recipients} · Admins : {managers}', { recipients: names(category.recipients), managers: names(category.managers) })}
                       </Typography>
                     </>

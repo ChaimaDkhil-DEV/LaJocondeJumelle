@@ -7,7 +7,7 @@ import { clientIp } from '../common/request-info';
 import { AdministrationGuard } from '../audit/administration.guard';
 import { SuperAdminGuard } from '../audit/super-admin.guard';
 import { CoverageAdminService } from './coverage-admin.service';
-import { FloorDto, GroupDto, ListCoverageQuery, UpdateFloorDto } from './coverage.dto';
+import { FloorDto, GroupDto, ListCoverageQuery, UpdateFloorDto, UpdateGroupDto } from './coverage.dto';
 
 /**
  * Tableau de suivi des affectations, export et groupes : super administrateur uniquement.
@@ -41,7 +41,7 @@ export class CoverageAdminController {
   }
 
   @Patch('groups/:id')
-  updateGroup(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string, @Body() dto: GroupDto, @Req() req: Request) {
+  updateGroup(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string, @Body() dto: UpdateGroupDto, @Req() req: Request) {
     return this.admin.updateGroup(id, dto, { actor, ip: clientIp(req) });
   }
 
