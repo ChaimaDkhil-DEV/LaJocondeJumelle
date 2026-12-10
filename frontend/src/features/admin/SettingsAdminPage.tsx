@@ -139,7 +139,7 @@ function changes(draft: Draft, current: AdminSettings): { body: Partial<AdminSet
     if ([...draft[key]].sort().join() !== [...current[key]].sort().join()) body[key] = draft[key];
   }
   if (draft.draftsEnabled !== current.draftsEnabled) body.draftsEnabled = draft.draftsEnabled;
-  // Accueil vocal des enseignants (022) : seulement si le serveur le connaît.
+  // Accueil vocal du personnel (022, 023) : seulement si le serveur le connaît.
   if (current.teacherVoiceHomeEnabled !== undefined && draft.teacherVoiceHomeEnabled !== current.teacherVoiceHomeEnabled) {
     body.teacherVoiceHomeEnabled = draft.teacherVoiceHomeEnabled;
   }
@@ -349,9 +349,9 @@ function SettingsForm({ settings }: { settings: AdminSettings }) {
         <FormControl component="fieldset">
           <FormControlLabel
             control={<Checkbox checked={draft.teacherVoiceHomeEnabled} onChange={(e) => set({ teacherVoiceHomeEnabled: e.target.checked })} />}
-            label={t('Accueil vocal des enseignants')}
+            label={t('Accueil vocal du personnel')}
           />
-          <FormHelperText>{t('Accueil à grands boutons d’envoi d’un message vocal : Administration, Surveillance et Femme de ménage pour les enseignants et les surveillants ; Enseignement pour les membres de la catégorie Administration.')}</FormHelperText>
+          <FormHelperText>{t('Accueil à grands boutons d’envoi d’un message vocal, pour tout le personnel, jamais pour les parents : Administration, Surveillance et Femme de ménage ; Enseignement en plus pour les membres de la catégorie Administration.')}</FormHelperText>
         </FormControl>
       )}
       <PushWindowFields draft={draft} errors={errors} set={set} />

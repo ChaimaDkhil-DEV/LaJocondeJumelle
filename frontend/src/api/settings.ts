@@ -6,7 +6,7 @@ export interface ClientSettings {
   attachmentMaxBytes: number;
   attachmentMaxPerMessage: number;
   draftsEnabled: boolean;
-  /** Accueil vocal des enseignants (spec 022, D4) : désactivé par défaut ; l'interface de l'enseignant s'y conforme. */
+  /** Accueil vocal du personnel (spec 022, D4 ; 023, D5) : activé par défaut côté serveur (R19). */
   teacherVoiceHomeEnabled: boolean;
   /** Assistance (spec 009) : propositions et transcription disponibles sur ce serveur. */
   assistSuggestions: boolean;
