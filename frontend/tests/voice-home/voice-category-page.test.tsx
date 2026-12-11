@@ -12,8 +12,9 @@ import { ToastProvider } from '../../src/components/Toast';
 import { FakeMediaRecorder, installFakeMedia } from '../mocks/media-recorder';
 
 /**
- * 023 (D4, D6) : page d'une catégorie de l'accueil vocal. Groupes à gauche, profils à droite, barre « Envoyer à » et
- * message vocal en deux appuis ; « + Groupe » et « Nom » pour le seul super administrateur.
+ * 023 (D4, D6) : page d'une catégorie de l'accueil vocal, la même pour les quatre boutons (« Enseignement » compris
+ * depuis le 11 décembre 2026). Groupes à gauche, profils à droite, barre « Envoyer à » et message vocal en deux appuis ;
+ * « + Groupe » et « Nom » pour le seul super administrateur.
  */
 
 vi.mock('socket.io-client', () => ({ io: () => ({ on() { return this; }, disconnect() { return this; } }) }));
@@ -80,6 +81,7 @@ interface Setup {
   /** Réponses successives de POST /api/requests (la dernière est répétée). */
   responses?: (() => Response | Promise<Response>)[];
   groups?: (method: string, url: string, body: Record<string, unknown>) => Response;
+  settings?: Partial<typeof DEFAULT_CLIENT_SETTINGS>;
 }
 
 function renderPage(path = '/vocal/administration', setup: Setup = {}) {
@@ -93,9 +95,9 @@ function renderPage(path = '/vocal/administration', setup: Setup = {}) {
       const method = init.method ?? 'GET';
       urls.push(`${method} ${url}`);
       if (url === '/api/auth/me') return json(200, setup.me ?? TEACHER);
-      if (url === '/api/settings/client') return json(200, { ...DEFAULT_CLIENT_SETTINGS, teacherVoiceHomeEnabled: true });
+      if (url === '/api/settings/client') return json(200, { ...DEFAULT_CLIENT_SETTINGS, teacherVoiceHomeEnabled: true, ...setup.settings });
       if (url === '/api/categories/home-buttons')
-        return json(200, ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'].map((button, i) => ({ button, categoryId: `c${i + 1}`, available: true })));
+        return json(200, ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING'].map((button, i) => ({ button, categoryId: `c${i + 1}`, available: true })));
       if (url.endsWith('/directory')) {
         const result = setup.directory ? setup.directory() : DIRECTORY;
         return result instanceof Response ? result : json(200, result);
@@ -167,6 +169,7 @@ describe('Page d’une catégorie : groupes et profils', () => {
     ['/vocal/administration', 'Administration', 'ADMINISTRATION', 'rgb(10, 18, 188)'],
     ['/vocal/surveillance', 'Surveillance', 'SURVEILLANCE', 'rgb(168, 66, 12)'],
     ['/vocal/cleaning', 'Femme de ménage', 'CLEANING', 'rgb(134, 40, 143)'],
+    ['/vocal/enseignement', 'Enseignement', 'TEACHING', 'rgb(11, 107, 94)'],
   ])('%s : titre, couleur et annuaire de la catégorie, sans enregistrer à l’ouverture', async (path, title, button, color) => {
     const { urls } = await opened(path);
     const heading = screen.getByRole('heading', { level: 1, name: title });
@@ -444,6 +447,52 @@ describe('Message vocal en deux appuis', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it.each([
+    ['429', () => apiError(429, 'RATE_LIMITED', 'Trop de demandes.')],
+    ['401', () => apiError(401, 'UNAUTHENTICATED', 'Session expirée.')],
+    ['408', () => apiError(408, 'REQUEST_TIMEOUT', 'Délai dépassé.')],
+    ['403', () => apiError(403, 'PASSWORD_CHANGE_REQUIRED', 'Changez votre mot de passe.')],
+    ['404', () => apiError(404, 'NOT_FOUND', 'Introuvable.')],
+    ['409', () => apiError(409, 'STATE_CHANGED', 'La demande a changé.')],
+    ['413', () => apiError(413, 'PAYLOAD_TOO_LARGE', 'Trop volumineux.')],
+    ['réponse illisible', () => new Response('<html>pas du JSON</html>', { status: 201 })],
+  ])('erreur %s : jamais perdu, gardé dans la boîte d’envoi ; « Réessayer » reprend le même clientId', async (_name, response) => {
+    const { requests } = await opened('/vocal/enseignement', { responses: [response, () => json(201, { id: 'r1' })] });
+    const u = user();
+    await record(u);
+    await u.click(micButton());
+    await waitFor(() => expect(micButton()).toHaveTextContent('Réessayer'));
+    expect([...outbox.keys()]).toEqual([requests[0]!.clientId]);
+    await u.click(micButton());
+    await waitFor(() => expect(micButton()).toHaveTextContent('Message envoyé ✓'));
+    expect(requests[1]!.clientId).toBe(requests[0]!.clientId);
+    expect(outbox.size).toBe(0);
+  });
+
+  it.each([
+    ['catégorie vide (422)', () => apiError(422, 'NO_CATEGORY_MEMBERS'), /Personne n’est disponible/],
+    ['vocal refusé (400 sur voiceFileId)', () => apiError(400, 'VALIDATION_ERROR', 'x', { fields: [{ field: 'voiceFileId', messages: ['Trop long.'] }] }), /trop long ou illisible/],
+    ['autre erreur de validation (400)', () => apiError(400, 'VALIDATION_ERROR', 'Certains champs sont invalides.', { fields: [{ field: 'categoryId', messages: ['x'] }] }), /./],
+  ])('%s : refus définitif, pas de « Réessayer », rien dans la boîte d’envoi', async (_name, response, message) => {
+    await opened('/vocal/enseignement', { responses: [response] });
+    const u = user();
+    await record(u);
+    await u.click(micButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(micButton()).not.toHaveTextContent('Réessayer');
+    expect(outbox.size).toBe(0);
+  });
+
+  it('la durée maximale suit le réglage quand il est inférieur à 120 s ; avertit près de la limite', async () => {
+    await opened('/vocal/enseignement', { settings: { voiceMaxSeconds: 30 } });
+    const u = user();
+    await record(u, 25_000);
+    expect(await screen.findByText(/Plus que \d+ secondes/)).toBeVisible();
+    await tick(9_000);
+    await waitFor(() => expect(lastRecorder().state).toBe('inactive'));
+    expect(micButton()).toHaveTextContent('Envoyer le message');
+  });
+
   it('micro refusé : explication, rien n’est envoyé', async () => {
     const { requests } = await opened();
     (navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new DOMException('non', 'NotAllowedError'));
@@ -519,6 +568,25 @@ describe('Groupes : réservés au super administrateur', () => {
           url: '/api/admin/coverage/groups',
           body: { name: 'Archives', homeButton: 'ADMINISTRATION', memberIds: ['p-samir', 'p-nadia'], addToCategory: true },
         },
+      ]),
+    );
+  });
+
+  it('« Enseignement » : « + Groupe » relie le groupe à Enseignement ; aucune mention d’un autre bouton', async () => {
+    const { groupCalls } = await opened('/vocal/enseignement', { me: SUPER_ADMIN, groups: () => json(201, [{ id: 'g-new', name: 'Maths' }]) });
+    const u = user();
+    await u.click(screen.getByRole('button', { name: 'Créer un groupe' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau groupe' });
+    await u.type(within(dialog).getByLabelText(/Nom du groupe/), 'Maths');
+    await u.click(within(dialog).getByRole('combobox', { name: 'Personnes du groupe' }));
+    await u.click(await screen.findByRole('option', { name: /Nadia/ }));
+    const notice = within(dialog).getByText(/aussi dans la catégorie/);
+    expect(notice).toHaveTextContent('Enseignement');
+    expect(notice).not.toHaveTextContent(/bouton « Enseignement »/);
+    await u.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    await waitFor(() =>
+      expect(groupCalls).toEqual([
+        { method: 'POST', url: '/api/admin/coverage/groups', body: { name: 'Maths', homeButton: 'TEACHING', memberIds: ['p-nadia'], addToCategory: true } },
       ]),
     );
   });

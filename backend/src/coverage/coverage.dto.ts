@@ -20,7 +20,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
-import { GROUP_HOME_BUTTONS } from '../common/voice-home';
+import { HOME_BUTTON_ORDER } from '../common/voice-home';
 import { EXTEND_MAX_MINUTES, EXTEND_MIN_MINUTES } from './domain/coverage-state-machine';
 import { MAIN_STATUSES, type MainStatus } from './domain/coverage-status';
 
@@ -393,7 +393,7 @@ export class GroupDto {
 
   /** Catégorie de l'accueil vocal où le groupe est proposé (023, D1) ; null : aucune. */
   @IsOptional()
-  @IsIn(GROUP_HOME_BUTTONS, { message: 'Catégorie attendue : Administration, Surveillance ou Femme de ménage.' })
+  @IsIn(HOME_BUTTON_ORDER, { message: 'Catégorie attendue : Administration, Surveillance, Femme de ménage ou Enseignement.' })
   homeButton?: HomeButton | null;
 
   /** Ajoute aussi `memberIds` aux destinataires de la catégorie du groupe (023, D4) ; n'en retire jamais. */

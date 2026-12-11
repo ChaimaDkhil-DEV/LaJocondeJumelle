@@ -25,7 +25,7 @@ import { SectionHeader } from '../../components/SectionHeader';
 import { useToast } from '../../components/Toast';
 import { font, icon } from '../../design/tokens';
 import { useAdminUsers } from '../admin/api';
-import { GROUP_HOME_BUTTONS } from '../voice-home/api';
+import { HOME_BUTTONS } from '../voice-home/api';
 import { HOME_BUTTON_FACES } from '../voice-home/buttonLabels';
 import { useAdminGroups, useSaveGroup, type AdminGroup } from './adminApi';
 import type { Person } from './types';
@@ -101,7 +101,7 @@ function GroupFormDialog({ group, onClose, onSaved }: { group: AdminGroup | null
               helperText={t('Le groupe est proposé sur la page de cette catégorie. Seuls ses membres destinataires de la catégorie y apparaissent.')}
             >
               <MenuItem value="">{t('Aucune')}</MenuItem>
-              {GROUP_HOME_BUTTONS.map((button) => (
+              {HOME_BUTTONS.map((button) => (
                 <MenuItem key={button} value={button}>
                   {HOME_BUTTON_FACES[button].label()}
                 </MenuItem>

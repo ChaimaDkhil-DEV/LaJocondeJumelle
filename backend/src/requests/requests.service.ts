@@ -103,7 +103,7 @@ export class RequestsService {
     if (dto.asDraft && !(await this.settings.get('draftsEnabled'))) {
       throw fieldError('asDraft', 'Les brouillons sont désactivés.');
     }
-    // Accueil vocal (023, D3) : message adressé à un groupe ou à une personne, dans les trois catégories qui ont des groupes.
+    // Accueil vocal (023, D3) : message adressé à un groupe ou à une personne, dans les catégories reliées à un bouton.
     const targetable = broadcast && hasGroupsPage(category.homeButton);
     if (dto.groupId && (!targetable || dto.recipientId)) throw fieldError('groupId', 'Choisissez un groupe ou une personne de cette catégorie.');
     // En circuit B, le demandeur ne choisit pas l'agent : la demande va aux admins de la catégorie. Une demande

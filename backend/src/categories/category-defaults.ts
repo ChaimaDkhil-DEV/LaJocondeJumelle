@@ -36,9 +36,13 @@ export const TEACHER_VOICE_CATEGORIES: ReadonlyArray<{ name: string; homeButton:
   { name: 'Enseignement', homeButton: 'TEACHING' },
 ];
 
-/** Groupes par défaut des trois catégories de l'accueil vocal (023, D1), dans l'ordre des maquettes. */
-export const HOME_GROUPS: Record<Exclude<HomeButton, 'TEACHING'>, readonly string[]> = {
+/**
+ * Groupes par défaut des catégories de l'accueil vocal (023, D1), dans l'ordre des maquettes. « Enseignement » n'en a
+ * aucun (décision du 11 décembre 2026) : le super administrateur crée les siens depuis la page.
+ */
+export const HOME_GROUPS: Record<HomeButton, readonly string[]> = {
   ADMINISTRATION: ['Direction', 'Secrétariat', 'Comptabilité', 'Vie scolaire'],
   SURVEILLANCE: ['Cour et entrée', 'Premier étage', 'Deuxième étage', 'Salles d’examen'],
   CLEANING: ['Salles de classe', 'Sanitaires', 'Bureaux', 'Espaces extérieurs'],
+  TEACHING: [],
 };

@@ -19,10 +19,6 @@ export interface HomeButtonState {
 /** Tous les boutons, dans l'ordre d'affichage ; chaque compte n'en voit qu'une partie (`Me.voiceHomeButtons`). */
 export const HOME_BUTTONS: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING'];
 
-/** Boutons qui ouvrent la page « groupes et profils » (023) ; « Enseignement » ouvre directement l'enregistrement. */
-export type GroupHomeButton = Exclude<HomeButton, 'TEACHING'>;
-export const GROUP_HOME_BUTTONS: readonly GroupHomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'];
-
 /** Segment d'adresse de chaque bouton : les trois premiers gardent leur adresse de 022, « Enseignement » en français. */
 const SLUGS: Record<HomeButton, string> = {
   ADMINISTRATION: 'administration',
@@ -30,10 +26,6 @@ const SLUGS: Record<HomeButton, string> = {
   CLEANING: 'cleaning',
   TEACHING: 'enseignement',
 };
-
-export function hasGroupsPage(button: HomeButton): button is GroupHomeButton {
-  return button !== 'TEACHING';
-}
 
 /** Adresse de l'écran d'un bouton (route `/vocal/:button`). */
 export function voiceRecordPath(button: HomeButton): string {
@@ -81,9 +73,9 @@ export interface VoiceDirectory {
   profiles: DirectoryProfile[];
 }
 
-export const directoryKey = (button: GroupHomeButton) => ['categories', 'home-buttons', button, 'directory'] as const;
+export const directoryKey = (button: HomeButton) => ['categories', 'home-buttons', button, 'directory'] as const;
 
-export function useVoiceDirectory(button: GroupHomeButton) {
+export function useVoiceDirectory(button: HomeButton) {
   return useQuery({
     queryKey: directoryKey(button),
     queryFn: () => apiFetch<VoiceDirectory>(`/api/categories/home-buttons/${button}/directory`),
@@ -112,7 +104,7 @@ export function useGroupMembers(id: string) {
  * `memberIds` (renommage), les membres ne changent pas ; avec, ils entrent aussi dans la catégorie s'il le faut.
  * Renvoie l'identifiant du groupe.
  */
-export function useSaveHomeGroup(button: GroupHomeButton) {
+export function useSaveHomeGroup(button: HomeButton) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, name, memberIds }: { id?: string; name: string; memberIds?: string[] }): Promise<string | undefined> => {

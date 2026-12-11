@@ -1,6 +1,6 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import { DEFAULT_DEADLINES, HOME_GROUPS, PRIORITY_ORDER, TEACHER_VOICE_CATEGORIES } from '../categories/category-defaults';
-import { GROUP_HOME_BUTTONS } from '../common/voice-home';
+import { HOME_BUTTON_ORDER } from '../common/voice-home';
 import { assertNoEnvFileInProduction } from '../config/load-env-file';
 
 export { TEACHER_VOICE_CATEGORIES };
@@ -87,7 +87,8 @@ export interface HomeGroupsResult {
  */
 export async function ensureHomeGroups(prisma: PrismaClient): Promise<HomeGroupsResult> {
   const result: HomeGroupsResult = { created: [], taken: [] };
-  for (const homeButton of GROUP_HOME_BUTTONS) {
+  for (const homeButton of HOME_BUTTON_ORDER) {
+    if (HOME_GROUPS[homeButton].length === 0) continue;
     // Une transaction par catégorie : interrompue, elle n'y laisse rien et la prochaine exécution la reprend en entier.
     await prisma.$transaction(async (tx) => {
       if ((await tx.employeeGroup.count({ where: { homeButton } })) > 0) return;

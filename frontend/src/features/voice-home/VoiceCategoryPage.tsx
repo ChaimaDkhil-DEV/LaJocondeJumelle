@@ -11,7 +11,7 @@ import { LoadingState } from '../../components/LoadingState';
 import { UserAvatar } from '../../components/UserAvatar';
 import { font, fontSize, voiceHome } from '../../design/tokens';
 import { isPlural, t } from '../../i18n';
-import { directoryKey, useVoiceDirectory, type DirectoryProfile, type GroupHomeButton, type VoiceDirectory } from './api';
+import { directoryKey, useVoiceDirectory, type DirectoryProfile, type HomeButton, type VoiceDirectory } from './api';
 import { HOME_BUTTON_FACES } from './buttonLabels';
 import { GroupDialog, type GroupDialogMode } from './GroupDialog';
 import type { VoiceTarget } from './useSendVoiceRequest';
@@ -148,7 +148,7 @@ function ProfileButton({ profile, selected, disabled, color, tint, onToggle }: P
 }
 
 interface Props {
-  button: GroupHomeButton;
+  button: HomeButton;
   /** « + Groupe » et « Nom » ; le serveur refuse ces routes à tout autre rôle que le super administrateur. */
   canManageGroups: boolean;
 }
@@ -318,7 +318,8 @@ function Directory({ button, canManageGroups, directory, sending, onLockChange }
 }
 
 /**
- * Page d'une catégorie de l'accueil vocal (023, D6), la même pour Administration, Surveillance et Femme de ménage :
+ * Page d'une catégorie de l'accueil vocal (023, D6), la même pour les quatre boutons (« Enseignement » depuis le
+ * 11 décembre 2026) :
  * groupes à gauche, profils à droite, barre d'envoi en bas. Les deux colonnes défilent séparément, sans défilement
  * horizontal dès 320 px. Couleurs fixes, comme l'accueil vocal.
  */

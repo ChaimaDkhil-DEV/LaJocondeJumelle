@@ -222,6 +222,10 @@ describe('Couleurs de l’accueil vocal', () => {
     expect(contrast(voiceHome.textSecondary, tint)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('chaque bouton a sa teinte claire, « Enseignement » compris (U3 révisée)', () => {
+    expect(Object.keys(voiceHome.tints).sort()).toEqual(Object.keys(voiceHome.buttons).sort());
+  });
+
   it('enregistrement en cours : blanc sur rouge, et rouge sur blanc, ≥ 4,5:1 (023)', () => {
     expect(contrast('#FFFFFF', voiceHome.recording)).toBeGreaterThanOrEqual(4.5);
   });

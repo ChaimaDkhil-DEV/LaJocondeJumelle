@@ -128,7 +128,7 @@ describe('Accueil vocal — groupes, profils et message ciblé', () => {
       expect(body.groups.flatMap((g) => g.memberIds)).not.toContain(ids.surveillant);
     });
 
-    it('404 pour « Enseignement », un bouton inconnu ou sans catégorie ; 401 sans session', async () => {
+    it('404 pour « Enseignement » hors de l’Administration, un bouton inconnu ou sans catégorie ; 401 sans session', async () => {
       for (const button of ['TEACHING', 'AUTRE', 'CLEANING']) expect((await directory('enseignante', button)).status).toBe(404);
       expect((await http().get('/api/categories/home-buttons/SURVEILLANCE/directory')).status).toBe(401);
     });
@@ -266,5 +266,61 @@ describe('Accueil vocal — groupes, profils et message ciblé', () => {
     });
     expect((await send({ categoryId: plain.id, recipientId: ids.surveillant })).res.body.error.code).toBe('RECIPIENT_NOT_ALLOWED');
     expect((await send({ categoryId: plain.id, groupId: cour })).res.status).toBe(400);
+  });
+
+  /**
+   * « Enseignement » a la même page que les trois autres catégories (023, U3 révisée le 11 décembre 2026) : seuls les
+   * membres de la catégorie Administration y ont accès (R20). Enseignement : enseignante et surveillant2, groupe Maths
+   * avec l'enseignante seule.
+   */
+  describe('« Enseignement » : groupes et profils, comme les autres', () => {
+    let teaching: string;
+    let maths: string;
+
+    beforeAll(async () => {
+      const broadcast = (name: string, homeButton: 'ADMINISTRATION' | 'TEACHING', members: string[]) =>
+        prisma.category.create({
+          data: { name, circuit: 'A_DIRECT', routingMode: 'BROADCAST', creatorRoles: ['EMPLOYEE'], closureMode: 'AUTO', homeButton, recipients: { create: members.map((userId) => ({ userId })) } },
+        });
+      // Administration : l'admin (rôle ADMIN) et l'agent de reprographie (employé).
+      await broadcast('Administration (accueil test)', 'ADMINISTRATION', [ids.admin, ids.reprographie]);
+      teaching = (await broadcast('Enseignement (accueil test)', 'TEACHING', [ids.enseignante, ids.surveillant2])).id;
+      maths = (await prisma.employeeGroup.create({ data: { name: 'Maths', homeButton: 'TEACHING', members: { create: [{ userId: ids.enseignante }] } } })).id;
+    });
+
+    it.each(['admin', 'reprographie'])('%s, membre de l’Administration : les enseignants et les groupes d’Enseignement', async (who) => {
+      const res = await directory(who, 'TEACHING');
+      expect(res.status).toBe(200);
+      const body = res.body as Directory;
+      expect(body.categoryId).toBe(teaching);
+      expect(body.profiles.map((p) => p.id).sort()).toEqual([ids.enseignante, ids.surveillant2].sort());
+      expect(body.groups).toEqual([{ id: maths, name: 'Maths', memberIds: [ids.enseignante] }]);
+    });
+
+    it('hors de l’Administration : toujours 404', async () => {
+      for (const who of ['enseignante', 'surveillant']) expect((await directory(who, 'TEACHING')).status).toBe(404);
+    });
+
+    it('message au groupe Maths : l’enseignante l’entend, pas l’autre membre ; le super administrateur l’entend', async () => {
+      const { res, id, voiceFileId } = await send({ categoryId: teaching, groupId: maths }, 'reprographie');
+      expect(res.status).toBe(201);
+      expect(res.body.title).toBe('Message vocal — Enseignement (accueil test) · Maths');
+      expect(await access('enseignante', id, voiceFileId)).toEqual(ALL);
+      expect(await access('surveillant2', id, voiceFileId)).toEqual(NOTHING);
+      expect(await access('superadmin', id, voiceFileId)).toEqual(ALL);
+      const row = await prisma.request.findUniqueOrThrow({ where: { id } });
+      expect(row.rulesSnapshot).toMatchObject({ audience: [ids.enseignante] });
+    });
+
+    it('message à une seule enseignante', async () => {
+      const { res, id, voiceFileId } = await send({ categoryId: teaching, recipientId: ids.surveillant2 }, 'admin');
+      expect(res.status).toBe(201);
+      expect(await access('surveillant2', id, voiceFileId)).toEqual(ALL);
+      expect(await access('enseignante', id, voiceFileId)).toEqual(NOTHING);
+    });
+
+    it('un groupe d’une autre catégorie est refusé', async () => {
+      expect((await send({ categoryId: teaching, groupId: cour }, 'admin')).res.status).toBe(400);
+    });
   });
 });

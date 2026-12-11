@@ -14,7 +14,7 @@ import { t } from '../../i18n';
 import { replyAndTake, requestKeys, uploadVoice } from '../requests/api';
 import { formatDuration } from '../voice/recorderFormat';
 import { useVoiceRecorder, type VoiceRecording } from '../voice/useVoiceRecorder';
-import { MicBlocked, ScreenButton, Waveform } from './VoiceRecordScreen';
+import { MicBlocked, ScreenButton, Waveform } from './VoiceControls';
 
 /** Durée maximale d'une réponse (022) : la même que celle d'un message envoyé à la catégorie ; le réglage peut la réduire. */
 const MAX_SECONDS = 120;

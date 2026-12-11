@@ -28,14 +28,11 @@ export const home: Record<string, string> = {
   'Touchez un bouton pour envoyer un message vocal': 'Tap a button to send a voice message',
   'Pas encore disponible': 'Not available yet',
   'Impossible de charger vos boutons.': 'Unable to load your buttons.',
-  // Voice recording screen (022).
-  'Message vocal pour': 'Voice message for',
+  // Voice recording (022, 023).
   'Message vocal — {category}': 'Voice message — {category}',
   'Enregistrement… {elapsed}': 'Recording… {elapsed}',
   'Envoyer': 'Send',
   'Envoi en cours…': 'Sending…',
-  'Enregistrement interrompu (durée {duration}). Envoyez-le tel quel ou refaites-le avec « Réessayer ».':
-    'Recording interrupted (length {duration}). Send it as it is or redo it with “Try again”.',
   'Autorisez le micro pour commencer l’enregistrement.': 'Allow the microphone to start recording.',
   'Le micro est bloqué': 'The microphone is blocked',
   'Pour envoyer un message vocal, autorisez le micro pour ce site :': 'To send a voice message, allow the microphone for this site:',

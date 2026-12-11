@@ -451,7 +451,7 @@ describe('Groupes — catégorie de l’accueil vocal (023, D4)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Nouveau groupe d’employés' });
     await userEvent.type(within(dialog).getByLabelText(/Nom du groupe/), 'Cantine');
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Catégorie de l’accueil vocal' }));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Aucune', 'Administration', 'Surveillance', 'Femme de ménage']);
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Aucune', 'Administration', 'Surveillance', 'Femme de ménage', 'Enseignement']);
     await userEvent.click(screen.getByRole('option', { name: 'Surveillance' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Enregistrer le groupe' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ body: { name: 'Cantine', homeButton: 'SURVEILLANCE' } }));

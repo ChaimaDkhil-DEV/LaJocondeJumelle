@@ -22,7 +22,9 @@ the category and address only the right group or person.
   ~~No member picker is added to the new page.~~ Revised by U9.
 - **U2** The voice home is for all staff, never for parents. The buttons depend on the role as decided on 2026-12-09
   (022, R20).
-- **U3** « Enseignement » stays as it is, with its current recording screen.
+- **U3** ~~« Enseignement » stays as it is, with its current recording screen.~~ Revised on 2026-12-11: « Enseignement »
+  has the same groups and profiles page as the three other categories, with no default group. Who sees the button is
+  unchanged (R20: recipients of the Administration category).
 - **U4** Only the super administrator sees « + Groupe » and « Nom »; the server enforces it; changes apply to everyone.
 - **U5** The connected user is never listed as a recipient.
 - **U6** After sending, « Message envoyé ✓ »; changing the recipient resets the button.
@@ -48,7 +50,8 @@ and a missed one would open the audio. (C) Recompute from the group: someone add
 ### D1 — Data (migration `0036_group_home_button`, with `down.sql`)
 
 `EmployeeGroup.homeButton HomeButton?` (nullable, indexed, **not** unique). Null: the group does not appear on the
-page, as for Enseignants, Surveillants and every existing group. `TEACHING` and system groups are refused by the server.
+page, as for Enseignants, Surveillants and every existing group. System groups are refused by the server. `TEACHING` is
+accepted since U3 was revised.
 Group names stay unique across the school.
 
 Default groups, created by `categories:accueil-vocal` and by the demo seed, never by the migration:
@@ -58,6 +61,7 @@ Default groups, created by `categories:accueil-vocal` and by the demo seed, neve
 | Administration | Direction, Secrétariat, Comptabilité, Vie scolaire |
 | Surveillance | Cour et entrée, Premier étage, Deuxième étage, Salles d’examen |
 | Femme de ménage | Salles de classe, Sanitaires, Bureaux, Espaces extérieurs |
+| Enseignement | none: the super administrator creates them (decision of 2026-12-11) |
 
 The command creates a category's defaults only if no group is linked to it, so a renamed group is not recreated. If a
 name is already used, the existing group is left untouched and reported; the super administrator links it
@@ -73,11 +77,11 @@ on the « Groupes » page (D4).
 
 `GET /api/categories/home-buttons/:button/directory` →
 `{ categoryId, groups: [{ id, name, memberIds }], profiles: [{ id, displayName, jobTitle }] }`. Only for a button the
-caller has, and never `TEACHING`; otherwise 404.
+caller has, `TEACHING` included; otherwise 404.
 
 ### D3 — Sending to a group or a person
 
-`POST /api/requests` accepts, for the three categories, at most one of `groupId` and the existing `recipientId`.
+`POST /api/requests` accepts, for the four categories linked to a button, at most one of `groupId` and the existing `recipientId`.
 Neither: the whole category, as today.
 
 - The server computes the audience (D2 rules). Group of another category, inactive group, person outside the category,
@@ -118,8 +122,8 @@ Neither: the whole category, as today.
 
 ### D6 — Page
 
-One component, `/vocal/administration`, `/vocal/surveillance`, `/vocal/cleaning`; it replaces the full-screen recorder
-for these three. `/vocal/enseignement` keeps it.
+One component, `/vocal/administration`, `/vocal/surveillance`, `/vocal/cleaning` and, since U3 was revised,
+`/vocal/enseignement`; it replaces the full-screen recorder, which is removed.
 
 - Header in the category colour, back arrow, title. Left: « Tous » then groups, with counts; selected = solid, others =
   light tint with an outline. Right: two-column grid. Each column scrolls vertically on its own.
@@ -161,7 +165,7 @@ for these three. `/vocal/enseignement` keeps it.
 
 ## Out of scope
 
-Deleting groups from the page, choosing several people, a page for « Enseignement », text messages, changes to parents.
+Deleting groups from the page, choosing several people, text messages, changes to parents.
 
 ## Verification (tests first)
 
@@ -174,7 +178,7 @@ Deleting groups from the page, choosing several people, a page for « Enseigneme
   dashboard counts; `down.sql`.
 - **Frontend**: filtering, selection, recorder states, reset, failure and outbox with target, super-admin-only buttons.
 - **E2E, mobile emulation** (390 × 844 and 320 px): teacher, supervisor and super administrator on the three categories,
-  with a simulated microphone, plus axe checks.
+  an Administration member on « Enseignement », with a simulated microphone, plus axe checks.
 - **Not testable here**: real phones, real microphones, real push delivery.
 
 ## Deployment

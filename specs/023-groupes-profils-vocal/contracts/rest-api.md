@@ -15,11 +15,12 @@ category has no other member, as long as it is linked, active and broadcast.
 
 - `profiles`: active recipients of the category, without the caller and without parents.
 - `groups`: active groups linked to the button; `memberIds` only contains ids present in `profiles`.
-- `404 NOT_FOUND`: `TEACHING`, unknown button, button the caller does not have, or no linked category.
+- `404 NOT_FOUND`: unknown button, button the caller does not have, or no linked category. `TEACHING` is served like
+  the others since 2026-12-11 (U3 revised).
 
 ## `POST /api/requests` — target of a voice message
 
-For a category linked to one of the three buttons, the body accepts at most one of `groupId` and `recipientId`. Neither:
+For a category linked to one of the four buttons, the body accepts at most one of `groupId` and `recipientId`. Neither:
 the whole category.
 
 | Status | When |
