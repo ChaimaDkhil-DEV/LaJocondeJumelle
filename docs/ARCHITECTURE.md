@@ -1204,7 +1204,8 @@ is removed by the orphan-files job. Every other transition of a broadcast reques
 
 ## 19. Groups and profiles of the voice home (feature 023)
 
-A tap on Administration, Surveillance or Femme de ménage opens a page with the category's groups and people; the voice
+A tap on Administration, Surveillance, Femme de ménage or Enseignement (since 2026-12-11) opens a page with the
+category's groups and people; the voice
 message goes to the whole category, one group or one person. Design and contract: `specs/023-groupes-profils-vocal/`.
 
 - **Groups**: `EmployeeGroup.homeButton` (migration `0036_group_home_button`, nullable, not unique) links the groups of
@@ -1221,9 +1222,10 @@ message goes to the whole category, one group or one person. Design and contract
   `addToCategory`: the people also become recipients of the category, in the same transaction (audit `CATEGORY_CHANGED`).
 - **Super administrator**: the only role that creates or changes groups (`SuperAdminGuard`, audit `GROUP_CHANGED`), and
   reads every sent voice request without being able to reply, unless a recipient.
-- **Default groups**: four per category, created by `categories:accueil-vocal` and the demo seed
-  (`categories/category-defaults.ts`, `HOME_GROUPS`) only if the category has none.
-- **Screens**: `VoiceCategoryPage` (one component for the three categories), `VoiceMessageBar` (first tap records, second
+- **Default groups**: four per category, none for « Enseignement », created by `categories:accueil-vocal` and the demo
+  seed (`categories/category-defaults.ts`, `HOME_GROUPS`) only if the category has none.
+- **Screens**: `VoiceCategoryPage` (one component for the four categories; the 022 full-screen recorder is removed), `VoiceMessageBar` (first tap records, second
   tap sends; one instance per recipient, so changing recipient discards the recording), `GroupDialog`. If the chosen
   person or group disappears, the page never falls back to a wider audience. The outbox keeps the target.
-- **End-to-end test**: `e2e/voice-groups.spec.ts`, teacher, supervisor and super administrator at 390 and 320 px.
+- **End-to-end test**: `e2e/voice-groups.spec.ts`, teacher, supervisor and super administrator at 390 and 320 px, and
+  an Administration member on « Enseignement ».

@@ -67,10 +67,14 @@ describe('Groupes de l’accueil vocal — administration', () => {
     expect(named(unlinked.body, group.name)?.homeButton).toBeNull();
   });
 
-  it('refuse « Enseignement », une catégorie inconnue, un groupe système, un nom vide ou déjà pris', async () => {
-    for (const homeButton of ['TEACHING', 'AUTRE']) {
-      expect((await send('superadmin', 'post', PATH, { name: `G ${homeButton}`, memberIds: [], homeButton })).status).toBe(400);
-    }
+  it('accepte « Enseignement », comme les trois autres catégories (U3 révisée)', async () => {
+    const res = await send('superadmin', 'post', PATH, { name: 'Sciences', memberIds: [], homeButton: 'TEACHING' });
+    expect(res.status).toBe(201);
+    expect(named(res.body, 'Sciences')?.homeButton).toBe('TEACHING');
+  });
+
+  it('refuse une catégorie inconnue, un groupe système, un nom vide ou déjà pris', async () => {
+    expect((await send('superadmin', 'post', PATH, { name: 'G AUTRE', memberIds: [], homeButton: 'AUTRE' })).status).toBe(400);
     const system = await prisma.employeeGroup.findFirstOrThrow({ where: { systemKey: 'SUPERVISORS' } });
     expect((await send('superadmin', 'patch', `${PATH}/${system.id}`, { name: system.name, homeButton: 'SURVEILLANCE' })).status).toBe(400);
     expect((await send('superadmin', 'post', PATH, { name: '  ', memberIds: [], homeButton: 'CLEANING' })).status).toBe(400);
@@ -176,7 +180,7 @@ describe('ensureHomeGroups — groupes par défaut', () => {
   const linked = async () => {
     const rows = await prisma.employeeGroup.findMany({ where: { homeButton: { not: null } }, orderBy: { createdAt: 'asc' } });
     const of = (button: string) => rows.filter((r) => r.homeButton === button).map((r) => r.name).sort();
-    return { ADMINISTRATION: of('ADMINISTRATION'), SURVEILLANCE: of('SURVEILLANCE'), CLEANING: of('CLEANING') };
+    return { ADMINISTRATION: of('ADMINISTRATION'), SURVEILLANCE: of('SURVEILLANCE'), CLEANING: of('CLEANING'), TEACHING: of('TEACHING') };
   };
 
   it('crée les quatre groupes de chaque catégorie, vides ; une seconde exécution ne crée rien', async () => {
@@ -185,6 +189,8 @@ describe('ensureHomeGroups — groupes par défaut', () => {
       ADMINISTRATION: ['Comptabilité', 'Direction', 'Secrétariat', 'Vie scolaire'],
       SURVEILLANCE: ['Cour et entrée', 'Deuxième étage', 'Premier étage', 'Salles d’examen'],
       CLEANING: ['Bureaux', 'Espaces extérieurs', 'Salles de classe', 'Sanitaires'],
+      // « Enseignement » : aucun groupe par défaut (décision du 11 décembre 2026), le super administrateur crée les siens.
+      TEACHING: [],
     });
     await expect(ensureHomeGroups(prisma)).resolves.toEqual({ created: [], taken: [] });
   });

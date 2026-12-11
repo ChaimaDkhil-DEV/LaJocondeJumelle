@@ -170,8 +170,8 @@ export const voiceHome = {
   textSecondary: '#4A5568',
   /** Couleur de chaque bouton (blanc dessus ≥ 4,5:1) ; « Enseignement » (R20) : vert sarcelle foncé. */
   buttons: { ADMINISTRATION: '#0A12BC', SURVEILLANCE: '#A8420C', CLEANING: '#86288F', TEACHING: '#0B6B5E' },
-  /** Teinte claire de chaque catégorie à groupes (023) : groupe non choisi, rond d'un profil ; sa couleur dessus ≥ 4,5:1. */
-  tints: { ADMINISTRATION: '#E2E2F8', SURVEILLANCE: '#F8E6DA', CLEANING: '#F2E0F5' },
+  /** Teinte claire de chaque catégorie (023) : groupe non choisi, rond d'un profil ; sa couleur dessus ≥ 4,5:1. */
+  tints: { ADMINISTRATION: '#E2E2F8', SURVEILLANCE: '#F8E6DA', CLEANING: '#F2E0F5', TEACHING: '#DDF0EC' },
   /** Enregistrement en cours (023) : rouge, blanc dessus ≥ 4,5:1. */
   recording: '#B3261E',
   /** Demande prise en charge : vert foncé (texte, bouton « Répondre ») et son fond clair. */

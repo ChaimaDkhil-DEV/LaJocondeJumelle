@@ -7,13 +7,12 @@ import { LoadingState } from '../../components/LoadingState';
 import { t } from '../../i18n';
 import { useCurrentUser } from '../auth/useCurrentUser';
 import { hasVoiceHome } from '../home/access';
-import { hasGroupsPage, homeButtonFromParam, useHomeButtons, type HomeButton } from './api';
+import { homeButtonFromParam, useHomeButtons, type HomeButton } from './api';
 import { VoiceCategoryPage } from './VoiceCategoryPage';
-import { VoiceRecordScreen } from './VoiceRecordScreen';
 
 /**
- * Écran d'un bouton de l'accueil vocal, `/vocal/:button` : page « groupes et profils » (023) ou, pour « Enseignement »,
- * enregistrement plein écran (022). Sans accueil vocal, avec un bouton inconnu ou non disponible : retour à l'accueil,
+ * Écran d'un bouton de l'accueil vocal, `/vocal/:button` : page « groupes et profils » (023), la même pour les quatre
+ * boutons. Sans accueil vocal, avec un bouton inconnu ou non disponible : retour à l'accueil,
  * sans rien enregistrer.
  */
 export function VoiceButtonScreen() {
@@ -41,9 +40,5 @@ export function VoiceButtonScreen() {
     }
     return <Navigate to="/" replace />;
   }
-  return hasGroupsPage(button) ? (
-    <VoiceCategoryPage key={button} button={button} canManageGroups={me.data.role === 'SUPER_ADMIN'} />
-  ) : (
-    <VoiceRecordScreen key={button} button={button} categoryId={categoryId} />
-  );
+  return <VoiceCategoryPage key={button} button={button} canManageGroups={me.data.role === 'SUPER_ADMIN'} />;
 }

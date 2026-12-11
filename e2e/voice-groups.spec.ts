@@ -3,7 +3,8 @@ import { BUTTONS, checkScreen, MEMBERS, newContext, ok, openAs, prepare, restore
 import { login } from './support/login';
 
 /**
- * 023 — Page « groupes et profils » : enseignante, surveillant et super administrateur sur les trois catégories, en format
+ * 023 — Page « groupes et profils » : enseignante, surveillant et super administrateur sur les trois catégories, et
+ * « Enseignement » pour un membre de l'Administration (U3 révisée), en format
  * téléphone (390 et 320 px). Filtre par groupe, choix d'une personne, envoi ciblé, confidentialité, écoute par le super
  * administrateur, gestion des groupes réservée au super administrateur, y compris en appelant l'API directement.
  * Captures jointes au rapport.
@@ -122,6 +123,48 @@ test.describe('023 — groupes et profils de l’accueil vocal', () => {
         } finally {
           await context.close();
         }
+      }
+    });
+
+    test(`${size} : « Enseignement » a la même page pour un membre de l’Administration`, async ({ browser }, testInfo) => {
+      test.slow();
+      if (!setup) throw new Error('préparation manquante');
+      const headers = { Origin: setup.origin };
+      const admin = await openAs(browser, testInfo, 'superadmin', { width: 1280, height: 800 });
+      let teaching: { id: string } | null = null;
+      try {
+        const api = admin.page.request;
+        const [, second] = await userIds(api, MEMBERS);
+        // Enseignement : les deux membres de l'Administration (surveillant, surveillant2) ; surveillant l'ouvre.
+        teaching = (await ok(
+          await api.post('/api/admin/categories', {
+            headers,
+            data: { name: `Enseignement (e2e ${stamp} ${size})`, creatorRoles: ['EMPLOYEE'], routingMode: 'BROADCAST', assignmentMode: 'MANUAL', closureMode: 'AUTO', autoCloseAfterMinutes: 1440, homeButton: 'TEACHING' },
+          }),
+          'catégorie Enseignement',
+        )) as { id: string };
+        await ok(await api.put(`/api/admin/categories/${teaching.id}/recipients`, { headers, data: { userIds: await userIds(api, MEMBERS) } }), 'membres d’Enseignement');
+        const name = groupName(`Enseignement ${size}`);
+        await ok(await api.post('/api/admin/coverage/groups', { headers, data: { name, homeButton: 'TEACHING', memberIds: [second] } }), 'groupe d’Enseignement');
+
+        const { context, page } = await openAs(browser, testInfo, 'surveillant', viewport);
+        try {
+          await page.goto('/');
+          await page.getByRole('button', { name: 'Enseignement', exact: true }).click();
+          await expect(page).toHaveURL(/\/vocal\/enseignement$/);
+          await expect(page.getByRole('heading', { level: 1, name: 'Enseignement' })).toBeVisible();
+          await expect(profiles(page).getByRole('button')).toHaveCount(1);
+          await groups(page).getByRole('button', { name: new RegExp(name) }).click();
+          await expect(page.getByTestId('voice-target')).toHaveText(`Envoyer à : Groupe ${name}`);
+          await checkScreen(page, `Enseignement (${size})`);
+          await testInfo.attach(`${size}-enseignement`, { body: await page.screenshot(), contentType: 'image/png' });
+          await sendVoice(page);
+        } finally {
+          await context.close();
+        }
+      } finally {
+        if (teaching) await admin.page.request.patch(`/api/admin/categories/${teaching.id}`, { headers, data: { homeButton: null, active: false } });
+        await admin.context.close();
       }
     });
 

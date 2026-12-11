@@ -10,7 +10,7 @@ import { font, fontSize, voiceHome } from '../../design/tokens';
 import { t } from '../../i18n';
 import { formatDuration } from '../voice/recorderFormat';
 import { useVoiceRecorder, type VoiceRecording } from '../voice/useVoiceRecorder';
-import { MicBlocked } from './VoiceRecordScreen';
+import { MicBlocked } from './VoiceControls';
 import { isTerminalRefusal, useSendVoiceRequest, type VoiceTarget } from './useSendVoiceRequest';
 
 /** Durée maximale d'un message (022) ; le réglage de l'école peut la réduire. */

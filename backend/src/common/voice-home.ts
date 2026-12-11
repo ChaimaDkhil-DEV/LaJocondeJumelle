@@ -5,11 +5,12 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /** Ordre d'affichage des boutons de l'accueil vocal (022, D3 ; « Enseignement » depuis R20). */
 export const HOME_BUTTON_ORDER: readonly HomeButton[] = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING', 'TEACHING'];
 
-/** Catégories qui ont une page « Groupes et profils » (023) : toutes sauf « Enseignement ». */
-export const GROUP_HOME_BUTTONS = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'] as const satisfies readonly HomeButton[];
+/** Boutons de tout le personnel (022) ; « Enseignement » s'y ajoute pour les membres de l'Administration (R20). */
+export const STAFF_HOME_BUTTONS = ['ADMINISTRATION', 'SURVEILLANCE', 'CLEANING'] as const satisfies readonly HomeButton[];
 
-export function hasGroupsPage(button: HomeButton | null): button is (typeof GROUP_HOME_BUTTONS)[number] {
-  return (GROUP_HOME_BUTTONS as readonly (HomeButton | null)[]).includes(button);
+/** Catégories qui ont une page « Groupes et profils » (023) : toutes, « Enseignement » compris (U3 révisée). */
+export function hasGroupsPage(button: HomeButton | null): button is HomeButton {
+  return button !== null;
 }
 
 export interface VoiceHomeAudienceInput {
@@ -26,7 +27,7 @@ export interface VoiceHomeAudienceInput {
  */
 export function voiceHomeAudience({ role, administrationMember }: VoiceHomeAudienceInput): HomeButton[] {
   if (role === 'PARENT') return [];
-  return administrationMember ? [...HOME_BUTTON_ORDER] : [...GROUP_HOME_BUTTONS];
+  return administrationMember ? [...HOME_BUTTON_ORDER] : [...STAFF_HOME_BUTTONS];
 }
 
 /**

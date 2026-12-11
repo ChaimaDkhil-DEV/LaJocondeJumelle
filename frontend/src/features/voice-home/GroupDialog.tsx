@@ -16,7 +16,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
 import { t } from '../../i18n';
 import { useAdminUsers } from '../admin/api';
-import { useGroupMembers, useSaveHomeGroup, type GroupHomeButton } from './api';
+import { useGroupMembers, useSaveHomeGroup, type HomeButton } from './api';
 import { HOME_BUTTON_FACES } from './buttonLabels';
 
 interface Person {
@@ -25,7 +25,7 @@ interface Person {
 }
 
 interface PeopleFieldProps {
-  button: GroupHomeButton;
+  button: HomeButton;
   categoryId: string;
   value: Person[];
   onChange: (people: Person[]) => void;
@@ -111,7 +111,7 @@ export type GroupDialogMode = 'create' | 'rename' | 'people';
 
 interface Props {
   mode: GroupDialogMode;
-  button: GroupHomeButton;
+  button: HomeButton;
   categoryId: string;
   /** Groupe à modifier ; absent : création. */
   group?: { id: string; name: string };

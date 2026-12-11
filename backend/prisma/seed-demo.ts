@@ -240,8 +240,8 @@ export async function runDemoSeed(prisma: PrismaClient, options: DemoSeedOptions
   // --- Groupes de l'accueil vocal (023) : membres répartis à leur création seulement.
   const { created: newGroups } = await ensureHomeGroups(prisma);
   for (const home of HOME_CATEGORIES) {
-    if (home.homeButton === 'TEACHING') continue;
     const names = HOME_GROUPS[home.homeButton];
+    if (names.length === 0) continue;
     const members = STAFF.filter((s) => home.recipients.includes(s.kind));
     for (const [i, member] of members.entries()) {
       const name = names[i % names.length];
