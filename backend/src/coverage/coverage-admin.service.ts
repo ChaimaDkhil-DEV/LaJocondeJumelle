@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type RequestStatus } from '@prisma/client';
+import { type HomeButton, Prisma, type RequestStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { toCsv } from '../common/csv';
@@ -177,6 +177,7 @@ export class CoverageAdminService {
           },
           tx,
         );
+        if (dto.addToCategory) await this.addToCategory(tx, dto.homeButton ?? null, dto.memberIds, ctx);
       });
     } catch (error) {
       throw this.uniqueName(error, 'Ce nom de groupe existe déjà.');
@@ -220,11 +221,38 @@ export class CoverageAdminService {
           },
           tx,
         );
+        if (dto.addToCategory && memberIds) await this.addToCategory(tx, after.homeButton, memberIds, ctx);
       });
     } catch (error) {
       throw this.uniqueName(error, 'Ce nom de groupe existe déjà.');
     }
     return this.groups();
+  }
+
+  /**
+   * Personnes choisies depuis la page d'une catégorie de l'accueil vocal (023, D4) : elles en deviennent aussi
+   * destinataires, sinon elles n'apparaîtraient pas dans leur groupe. Même transaction que le groupe : tout ou rien.
+   */
+  private async addToCategory(tx: Prisma.TransactionClient, homeButton: HomeButton | null, userIds: string[], ctx: AdminContext): Promise<void> {
+    const category = homeButton && (await tx.category.findUnique({ where: { homeButton }, select: { id: true, recipients: { select: { userId: true } } } }));
+    if (!category) throw invalid('homeButton', 'Ce groupe n’est relié à aucune catégorie de l’accueil vocal.');
+    const before = category.recipients.map((r) => r.userId).sort();
+    const added = userIds.filter((id) => !before.includes(id));
+    if (added.length === 0) return;
+    // Un compte parent (015) n'est jamais destinataire d'une catégorie.
+    if ((await tx.user.count({ where: { id: { in: added }, role: 'PARENT' } })) > 0) throw invalid('memberIds', 'Un compte parent ne peut pas recevoir les messages d’une catégorie.');
+    await tx.categoryRecipient.createMany({ data: added.map((userId) => ({ categoryId: category.id, userId })), skipDuplicates: true });
+    await this.audit.log(
+      'CATEGORY_CHANGED',
+      {
+        actorId: ctx.actor.id,
+        ip: ctx.ip,
+        targetType: 'Category',
+        targetId: category.id,
+        details: { before: { recipientIds: before }, after: { recipientIds: [...before, ...added].sort() } },
+      },
+      tx,
+    );
   }
 
   /** Membres : comptes actifs (un admin ou un super administrateur peut être enseignant ou surveillant, R7). */

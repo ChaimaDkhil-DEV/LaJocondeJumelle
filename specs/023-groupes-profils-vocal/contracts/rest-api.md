@@ -53,3 +53,6 @@ A super administrator who is a recipient gets `VOICE_REQUEST_NEW` like any membe
 - `homeButton`: `ADMINISTRATION`, `SURVEILLANCE`, `CLEANING` or null. Refused (`400`) on the Enseignants and Surveillants
   groups.
 - `memberIds` is optional on `PATCH`: without it, the members do not change.
+- `addToCategory` (optional boolean): `memberIds` also become recipients of the category linked to the group's
+  `homeButton`, in the same transaction; nobody is ever removed from it. Audit: `CATEGORY_CHANGED` in addition to
+  `GROUP_CHANGED`. `400` if the group has no linked category or if a parent account is added.

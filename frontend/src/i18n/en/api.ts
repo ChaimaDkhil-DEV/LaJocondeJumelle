@@ -116,6 +116,8 @@ export const api: Record<string, string> = {
   'Retirez d’abord le bouton d’accueil.': 'Remove the home button first.',
   'Un bouton d’accueil n’est possible que pour une catégorie diffusée (« À tous les membres »).':
     'A home button is only possible for a broadcast category (“To all members”).',
+  'Ce groupe n’est relié à aucune catégorie de l’accueil vocal.': 'This group is not linked to any voice home category.',
+  'Un compte parent ne peut pas recevoir les messages d’une catégorie.': 'A parent account cannot receive the messages of a category.',
   'Ce bouton est déjà relié à une autre catégorie.': 'This button is already linked to another category.',
   'Choisissez l’employé qui recevra automatiquement les demandes.':
     'Choose the employee who will automatically receive the requests.',

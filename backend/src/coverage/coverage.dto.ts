@@ -395,6 +395,11 @@ export class GroupDto {
   @IsOptional()
   @IsIn(GROUP_HOME_BUTTONS, { message: 'Catégorie attendue : Administration, Surveillance ou Femme de ménage.' })
   homeButton?: HomeButton | null;
+
+  /** Ajoute aussi `memberIds` aux destinataires de la catégorie du groupe (023, D4) ; n'en retire jamais. */
+  @IsOptional()
+  @IsBoolean()
+  addToCategory?: boolean;
 }
 
 /** Modification : sans `memberIds`, les membres ne changent pas (renommage depuis l'accueil vocal, 023, D4). */

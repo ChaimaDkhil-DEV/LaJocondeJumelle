@@ -1209,7 +1209,7 @@ message goes to the whole category, one group or one person. Design and contract
 
 - **Groups**: `EmployeeGroup.homeButton` (migration `0036_group_home_button`, nullable, not unique) links the groups of
   the account form to a category. These groups give no rights: `isTeacher` / `isSupervisor` only come from `systemKey`,
-  and system groups cannot be linked. A group never adds someone to a category: only members who are also recipients
+  and system groups cannot be linked. Being in a group is not enough to be in the category: only members who are also recipients
   of the category are listed (`GET /api/categories/home-buttons/:button/directory`), never the caller.
 - **Target**: `RequestsService.broadcastTarget` turns `groupId` or `recipientId` into the list of people, frozen in
   `Request.rulesSnapshot.audience`. Absent key: whole category. The audience only narrows membership, in three places
@@ -1217,11 +1217,13 @@ message goes to the whole category, one group or one person. Design and contract
   and `RequestPolicyLoader.broadcastMemberIds` (notifications, realtime).
 - **Rollback**: `0036` `down.sql` refuses while a request has an `audience`, because older code would ignore it and open
   the message to the whole category.
-- **Super administrator**: the only role that creates or renames groups (`SuperAdminGuard`, audit `GROUP_CHANGED`), and
+- **People of a group**: chosen in the account form, on « Groupes », or on the category page (`GroupDialog`), which sends
+  `addToCategory`: the people also become recipients of the category, in the same transaction (audit `CATEGORY_CHANGED`).
+- **Super administrator**: the only role that creates or changes groups (`SuperAdminGuard`, audit `GROUP_CHANGED`), and
   reads every sent voice request without being able to reply, unless a recipient.
 - **Default groups**: four per category, created by `categories:accueil-vocal` and the demo seed
   (`categories/category-defaults.ts`, `HOME_GROUPS`) only if the category has none.
 - **Screens**: `VoiceCategoryPage` (one component for the three categories), `VoiceMessageBar` (first tap records, second
-  tap sends; one instance per recipient, so changing recipient discards the recording), `GroupNameDialog`. If the chosen
+  tap sends; one instance per recipient, so changing recipient discards the recording), `GroupDialog`. If the chosen
   person or group disappears, the page never falls back to a wider audience. The outbox keeps the target.
 - **End-to-end test**: `e2e/voice-groups.spec.ts`, teacher, supervisor and super administrator at 390 and 320 px.
